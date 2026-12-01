@@ -20,7 +20,7 @@ overrides:
   'defu': '6.1.7'
   'effect': '3.22.1'
   'esbuild@>=0.27.3 <0.28.1': '0.28.1'
-  '@fastify/static@<10.1.2': '10.1.2'
+  '@fastify/static@<10.1.10': '10.1.10'
   fastify: '5.12.8'
   'fast-uri': '3.1.8'
   'find-my-way@<9.7.0': '9.7.0'

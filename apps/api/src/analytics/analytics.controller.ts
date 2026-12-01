@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { analyticsConsentSchema, analyticsEventSchema, JwtPayload, Role, type AnalyticsEventInput } from '@botparty/shared';
+import { analyticsConsentSchema, analyticsEventSchema, Role, type AnalyticsEventInput, type JwtPayload } from '@botparty/shared';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
