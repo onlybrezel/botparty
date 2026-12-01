@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { JwtPayload, updateNotificationPreferencesSchema, type UpdateNotificationPreferencesInput } from '@botparty/shared';
+import { updateNotificationPreferencesSchema, type JwtPayload, type UpdateNotificationPreferencesInput } from '@botparty/shared';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';

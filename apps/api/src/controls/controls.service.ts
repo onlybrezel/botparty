@@ -50,6 +50,11 @@ interface ControlsDatabase {
   robot: Pick<PrismaService['robot'], 'findUnique'>;
 }
 
+interface ControlsRedis {
+  duplicate: RedisService['duplicate'];
+  publish: RedisService['publish'];
+}
+
 const ENABLED_BUTTON_CACHE_TTL_MS = 5_000;
 
 @Injectable()
@@ -63,7 +68,7 @@ export class ControlsService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     @Inject(PrismaService) private readonly prisma: ControlsDatabase,
-    @Inject(RedisService) private readonly redis: Pick<RedisService, 'duplicate' | 'publish'>,
+    @Inject(RedisService) private readonly redis: ControlsRedis,
     @Inject(FeatureFlagsService) private readonly features: Pick<FeatureFlagsService, 'assertEnabled'>,
   ) {
     // Sweep expired entries every 60s to prevent unbounded Map growth.

@@ -2,6 +2,8 @@
   "extends": "../packages/tsconfig/base.json",
   "compilerOptions": {
     "noEmit": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
     "types": ["node"],
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
