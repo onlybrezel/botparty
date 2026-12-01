@@ -14,6 +14,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { WalletService } from './wallet.service';
 import { PlatformUserService } from './platform-user.service';
+import { FeatureFlagsService } from '../common/feature-flags.service';
+
 type DonationDatabase = {
   robot: Pick<PrismaService['robot'], 'findUnique'>;
   walletIdempotencyKey: Pick<PrismaService['walletIdempotencyKey'], 'findUnique'>;
@@ -31,7 +33,16 @@ interface DonationWallet {
     options: Parameters<WalletService['transferInTransaction']>[4],
   ): ReturnType<WalletService['transferInTransaction']>;
 }
-import { FeatureFlagsService } from '../common/feature-flags.service';
+interface DonationRedis {
+  decr: RedisService['decr'];
+  decrby: RedisService['decrby'];
+  expire: RedisService['expire'];
+  incr: RedisService['incr'];
+  incrby: RedisService['incrby'];
+}
+interface DonationPlatform {
+  isPlatformUser: PlatformUserService['isPlatformUser'];
+}
 
 const DONATION_RATE_HOUR_KEY = (userId: string) => `wallet:donations:hour:${userId}`;
 const DONATION_DAILY_TOTAL_KEY = (userId: string) => `wallet:donations:dailytotal:${userId}`;
@@ -42,9 +53,9 @@ export class DonationService {
 
   constructor(
     @Inject(PrismaService) private readonly prisma: DonationDatabase,
-    @Inject(RedisService) private readonly redis: Pick<RedisService, 'decr' | 'decrby' | 'expire' | 'incr' | 'incrby'>,
+    @Inject(RedisService) private readonly redis: DonationRedis,
     @Inject(WalletService) private readonly wallet: DonationWallet,
-    @Inject(PlatformUserService) private readonly platform: Pick<PlatformUserService, 'isPlatformUser'>,
+    @Inject(PlatformUserService) private readonly platform: DonationPlatform,
     @Inject(FeatureFlagsService) private readonly features: Pick<FeatureFlagsService, 'assertEnabled'>,
   ) {}
 
