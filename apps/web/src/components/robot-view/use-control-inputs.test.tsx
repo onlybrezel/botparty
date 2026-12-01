@@ -1,4 +1,5 @@
 import { act, fireEvent, renderHook } from '@testing-library/react';
+import { useState } from 'react';
 import {
   useControlKeyboard,
   useGamepadControl,
@@ -102,15 +103,17 @@ describe('robot control input hooks', () => {
     const triggerEStop = vi.fn();
     const releaseLocalControls = vi.fn();
     const activeMotionKeysRef = { current: new Set<string>() };
-    const setActiveKeys = vi.fn();
-    const setActiveCommands = vi.fn();
-    const chatInput = document.createElement('input');
+    const chatInputRef = { current: document.createElement('input') };
+    const controlButtons = [forwardButton, customButton];
 
-    const { unmount } = renderHook(() =>
+    const { result, unmount } = renderHook(() => {
+      const [activeKeys, setActiveKeys] = useState(() => new Set<string>());
+      const [activeCommands, setActiveCommands] = useState(() => new Set<string>());
+
       useControlKeyboard({
-        controlButtons: [forwardButton, customButton],
+        controlButtons,
         focusMode: 'controls',
-        chatInputRef: { current: chatInput },
+        chatInputRef,
         activeMotionKeysRef,
         setActiveKeys,
         setActiveCommands,
@@ -118,8 +121,10 @@ describe('robot control input hooks', () => {
         sendCommand,
         triggerEStop,
         releaseLocalControls,
-      }),
-    );
+      });
+
+      return { activeKeys, activeCommands };
+    });
 
     fireEvent.keyDown(window, { key: 'w' });
     expect(sendCommand).toHaveBeenCalledWith('forward', {
@@ -128,7 +133,12 @@ describe('robot control input hooks', () => {
       buttonId: 'button-forward',
     });
     expect(activeMotionKeysRef.current.has('w')).toBe(true);
+    expect(result.current.activeKeys).toEqual(new Set(['w']));
+    expect(result.current.activeCommands).toEqual(new Set(['forward']));
+
     fireEvent.keyUp(window, { key: 'w' });
+    expect(result.current.activeKeys.size).toBe(0);
+    expect(result.current.activeCommands.size).toBe(0);
     expect(sendCommand).toHaveBeenLastCalledWith('stop', {
       cooldownMs: 0,
       access: 'QUEUE_TURN',
