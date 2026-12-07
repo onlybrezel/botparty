@@ -7,7 +7,7 @@
 # ----------------------------------------------
 
 # ─── deps: install workspace dependencies ─────
-FROM node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd AS deps
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS deps
 RUN corepack enable && corepack prepare pnpm@11.21.0 --activate
 WORKDIR /app
 
@@ -29,7 +29,7 @@ EXPOSE 3000
 CMD ["pnpm", "--filter", "@botparty/web", "dev"]
 
 # ─── builder: compile shared, then Next.js ────
-FROM node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd AS builder
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS builder
 RUN corepack enable && corepack prepare pnpm@11.21.0 --activate
 WORKDIR /app
 ARG NEXT_PUBLIC_APP_VERSION=dev
@@ -89,7 +89,7 @@ RUN --mount=type=cache,id=next-build-cache,target=/app/apps/web/.next/cache \
     pnpm --filter @botparty/web build
 
 # ─── runner: minimal production image ─────────
-FROM node:24-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a908f81e6f1a95432d679c54fbfd AS runner
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS runner
 WORKDIR /app
 
 ARG NEXT_PUBLIC_APP_VERSION=dev
