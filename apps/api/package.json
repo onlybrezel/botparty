@@ -106,7 +106,7 @@
     "@nestjs/testing": "^12.6.3",
     "@testcontainers/postgresql": "^12.2.2",
     "@types/jest": "^30.0.0",
-    "@types/node": "^24.13.3",
+    "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.1",
     "@types/passport-jwt": "^4.0.2",
     "@types/ws": "^8.18.2",
