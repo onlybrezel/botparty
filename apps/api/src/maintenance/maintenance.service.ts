@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '@botparty/prisma';
 import { RedisService } from '../redis/redis.service';
-import { Counter, Gauge, register } from 'prom-client';
+import { Counter, Gauge, register } from '@prometheus-io/client';
 import { StorageDeletionService } from '../storage/storage-deletion.service';
 
 // AnalyticsEvent rows older than this are deleted during maintenance sweeps.

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { collectDefaultMetrics, Gauge, register } from 'prom-client';
+import { collectDefaultMetrics, Gauge, register } from '@prometheus-io/client';
 
 import { BotGateway } from '../gateway/bot.gateway';
 import { HealthService } from './health.service';

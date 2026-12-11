@@ -1,5 +1,5 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
-import { Counter, Histogram, register } from 'prom-client';
+import { Counter, Histogram, register } from '@prometheus-io/client';
 import { Observable, finalize } from 'rxjs';
 
 const requestCounter = (register.getSingleMetric('botparty_http_requests_total') as Counter<'method' | 'route' | 'status'> | undefined)

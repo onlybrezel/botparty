@@ -2,7 +2,7 @@ import { DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Prisma } from '@botparty/prisma';
-import { Gauge, register } from 'prom-client';
+import { Gauge, register } from '@prometheus-io/client';
 import {
   createS3CompatibleStorageClient,
   resolveS3CompatibleStorageConfig,

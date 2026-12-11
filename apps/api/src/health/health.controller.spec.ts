@@ -1,4 +1,4 @@
-import { register } from 'prom-client';
+import { register } from '@prometheus-io/client';
 import { PayloadTooLargeException } from '@nestjs/common';
 import { HealthController } from './health.controller';
 import { HealthMetricsService } from './health-metrics.service';
