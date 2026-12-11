@@ -46,7 +46,7 @@ The robot client is maintained separately at [onlybrezel/botparty-client](https:
 ## Requirements
 
 - Node.js 24.15+ (24.x) or 26+
-- pnpm 11.21 or later
+- pnpm 11.29.1 or later
 - Docker Engine with Docker Compose
 - See [botparty-client](https://github.com/onlybrezel/botparty-client#readme) for robot client runtime and platform requirements
 

@@ -15,7 +15,7 @@ import { ConfigService } from '@nestjs/config';
 import { RouteConfig } from '@nestjs/platform-fastify';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
-import { register } from 'prom-client';
+import { register } from '@prometheus-io/client';
 
 import { hasBasicAuthCredentials, isAuthorizedBasicAuth } from '../common/http-basic-auth';
 import { HealthMetricsService } from './health-metrics.service';

@@ -73,7 +73,7 @@ export class StripeProvider implements PaymentProvider {
   constructor(@Inject(ConfigService) private readonly config: StripeConfig) {
     const key = this.config.get('STRIPE_SECRET_KEY');
     this.client = key
-      ? new StripeSDK(key, { apiVersion: '2026-07-29.dahlia' })
+      ? new StripeSDK(key, { apiVersion: '2026-11-18.endive' })
       : null;
     this.webhookSecret = this.config.get('STRIPE_WEBHOOK_SECRET') ?? null;
     if (!this.client) {
@@ -92,7 +92,7 @@ export class StripeProvider implements PaymentProvider {
     const { intent, successUrl, cancelUrl } = input;
     const session = (await this.client.checkout.sessions.create({
       mode: 'payment',
-      payment_method_types: ['card'],
+      allowed_payment_method_types: ['card'],
       success_url: `${successUrl}?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: cancelUrl,
       client_reference_id: intent.id,
@@ -132,7 +132,7 @@ export class StripeProvider implements PaymentProvider {
     const { intent, successUrl, cancelUrl } = input;
     const session = (await this.client.checkout.sessions.create({
       mode: 'subscription',
-      payment_method_types: ['card'],
+      allowed_payment_method_types: ['card'],
       success_url: `${successUrl}?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: cancelUrl,
       client_reference_id: intent.id,
