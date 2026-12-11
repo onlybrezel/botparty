@@ -7,7 +7,7 @@ SECRET_DIR="$(mktemp -d)"
 RESULT_DIR="${E2E_RESULT_DIR:-$(mktemp -d)}"
 FAILOVER_SIGNAL_DIR="${RESULT_DIR}/failover-signals"
 # Match @playwright/test in apps/web/package.json.
-RUNNER_IMAGE="mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579"
+RUNNER_IMAGE="mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe"
 RESULT_DIR_IS_TEMP=true
 if [[ -n "${E2E_RESULT_DIR:-}" ]]; then
   RESULT_DIR_IS_TEMP=false

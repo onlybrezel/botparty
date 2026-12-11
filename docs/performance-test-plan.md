@@ -21,11 +21,11 @@ Reproducible profile from `docker-compose.yml` and `docker-compose.performance.y
 | Service        | Image or runtime                       | Limit               |
 | -------------- | -------------------------------------- | ------------------- |
 | Nginx          | Reverse proxy and load balancer        | 0.5 CPU, 256 MiB    |
-| API            | Node.js 24.18.0, NestJS and Fastify    | 1 CPU, 768 MiB each |
+| API            | Node.js 26.15.0, NestJS and Fastify    | 1 CPU, 768 MiB each |
 | PostgreSQL     | PostgreSQL 16.14, `max_connections=80` | 2 CPU, 2 GiB        |
 | Redis          | Rate limits, queues, and Pub/Sub       | 0.5 CPU, 256 MiB    |
 | Web            | Next.js                                | 1 CPU, 768 MiB      |
-| Load generator | Node.js 24 Alpine                      | 2 CPU, 1 GiB        |
+| Load generator | Node.js 26 Alpine                      | 2 CPU, 1 GiB        |
 | Mailpit        | Local SMTP sink                        | 0.25 CPU, 128 MiB   |
 
 PostgreSQL uses `shared_buffers=128MB`, `work_mem=4MB`, `effective_cache_size=4GB`, `pg_stat_statements`, and `track_io_timing`. Each API instance has a Prisma pool capped at 10 connections, a 3-second pool timeout, and a 5-second connection timeout. Two API instances therefore reserve at most 20 of the 80 database connections.

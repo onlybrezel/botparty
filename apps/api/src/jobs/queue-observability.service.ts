@@ -1,7 +1,7 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { Queue } from 'bullmq';
-import { Gauge, register } from 'prom-client';
+import { Gauge, register } from '@prometheus-io/client';
 import { JOBS_QUEUE_AUDIT_CLEANUP, JOBS_QUEUE_MAIL, JOBS_QUEUE_WEBHOOK } from './jobs.constants';
 
 function getGauge(name: string, help: string) {

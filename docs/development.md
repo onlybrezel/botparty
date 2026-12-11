@@ -3,7 +3,7 @@
 ## Start here
 
 BotParty is a pnpm/Turbo monorepo. Docker is the supported runtime for development, integration
-tests, and production. Install Docker Engine with the Compose plugin, Node 24.15+ (24.x) or 26+, and pnpm 11.21.
+tests, and production. Install Docker Engine with the Compose plugin, Node 24.15+ (24.x) or 26+, and pnpm 11.29.1.
 
 ```bash
 pnpm install
@@ -19,6 +19,17 @@ capture service when testing mail. Production requires a reachable SMTP server.
 
 Use `pnpm dev:smoke` to build an isolated development stack and prove API and Web hot reload. The
 script creates temporary secrets and volumes and removes them when it finishes.
+
+## Dependency updates
+
+Use Node 26 for the Docker images and local development. Node 26 ships without Corepack, so
+the Dockerfiles install the pnpm version pinned in `package.json` directly. Keep the Playwright
+image digest in both `docker/ci/Dockerfile` and `scripts/test-e2e-docker.sh` aligned with
+`@playwright/test`.
+
+Before moving to TypeScript 7 or `@fastify/static` 11, check the peer ranges of `ts-jest`
+and `@nestjs/platform-fastify` respectively. The current versions require TypeScript 6 or
+earlier and `@fastify/static` 10. Run `pnpm peers check` after updating the lockfile.
 
 ## Repository map
 

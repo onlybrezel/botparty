@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { Counter, Gauge, register } from 'prom-client';
+import { Counter, Gauge, register } from '@prometheus-io/client';
 
 const activeRequests =
   (register.getSingleMetric('botparty_http_active_requests') as Gauge | undefined) ??
