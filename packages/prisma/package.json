@@ -18,9 +18,9 @@
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
-    "argon2": "^0.45.2",
+    "argon2": "^0.45.3",
     "prisma": "7.10.1",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@botparty/tsconfig": "workspace:*",
