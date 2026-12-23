@@ -184,6 +184,9 @@ orchestrate_api_failover() (
 if [[ "${E2E_SKIP_BUILD:-false}" != true ]]; then
   "${COMPOSE[@]}" build api web
 fi
+if [[ "${E2E_BUILD_ONLY:-false}" == true ]]; then
+  exit 0
+fi
 "${COMPOSE[@]}" up -d --scale api=2 --scale web=2 nginx
 wait_for_replicas api 2
 wait_for_replicas web 2
