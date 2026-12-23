@@ -143,18 +143,21 @@ Fast local feedback uses the repository's pinned Node runtime:
 ```bash
 pnpm lint
 pnpm typecheck
-pnpm --filter @botparty/api test
-pnpm --filter @botparty/web test
+pnpm --parallel --filter @botparty/api --filter @botparty/web test
 pnpm architecture:check
 ```
 
 Production behavior is verified with isolated Docker projects:
 
 ```bash
-pnpm test:e2e:docker
+pnpm test:e2e:parallel
 pnpm dev:smoke
 pnpm test:backup
 ```
+
+`pnpm test:e2e:parallel` builds the images once and runs Chromium, Firefox, WebKit and the
+responsive, visual and failover suites in four separate stacks. It needs about four times the
+memory of `pnpm test:e2e:docker`, which runs the same browser suites one after another.
 
 Tests for auth, roles, ownership, queueing, wallet mutations, WebSocket coordination, migrations and
 storage should assert observable behavior. Add characterization coverage before changing a poorly

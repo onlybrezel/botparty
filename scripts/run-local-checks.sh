@@ -25,15 +25,14 @@ fi
 
 if [[ "$phase" == checks || "$phase" == all ]]; then
   pnpm audit --prod --audit-level high
-  pnpm lint
   pnpm env:check
-  pnpm production:preflight:test
   sh scripts/test-dotenv-loader.sh
   pnpm architecture:check
-  pnpm typecheck
-  pnpm test
-  pnpm --filter @botparty/api test:coverage
-  pnpm --filter @botparty/web test:coverage
+  pnpm exec turbo run lint typecheck
+  pnpm exec tsc --noEmit -p scripts/tsconfig.json
+  # Coverage runs the complete unit and integration suites.
+  pnpm --parallel --filter @botparty/api --filter @botparty/web test:coverage
+  node --test scripts/*.test.mjs
 fi
 
 if [[ "$phase" == database || "$phase" == checks || "$phase" == all ]]; then
@@ -60,6 +59,8 @@ if [[ "$phase" == compose || "$phase" == all ]]; then
 fi
 
 if [[ "$phase" == lighthouse || "$phase" == all ]]; then
+  # Build before exporting test settings so the all phase reuses the cached build.
+  pnpm build
   export NODE_ENV=test CORS_ORIGIN=http://127.0.0.1:3000 PUBLIC_WEB_URL=http://127.0.0.1:3000
   export JWT_SECRET=local-ci-jwt-secret-at-least-32-characters
   export JWT_REFRESH_SECRET=local-ci-refresh-secret-at-least-32-characters
@@ -72,7 +73,6 @@ if [[ "$phase" == lighthouse || "$phase" == all ]]; then
   export SEED_E2E_FIXTURES=true LHCI_ADMIN_EMAIL="$SEED_ADMIN_EMAIL" LHCI_ADMIN_PASSWORD="$SEED_ADMIN_PASSWORD"
   pnpm --filter @botparty/prisma db:migrate:prod
   pnpm --filter @botparty/prisma db:seed
-  pnpm build
   export CHROME_PATH="$(pnpm --filter @botparty/web exec node -e 'process.stdout.write(require("@playwright/test").chromium.executablePath())')"
   TMPDIR=/tmp pnpm --filter @botparty/web performance:lighthouse
   cp -a apps/web/.lighthouseci data/local-ci/lighthouse

@@ -33,6 +33,7 @@
     "openapi:export": "pnpm --filter @botparty/api build && node apps/api/dist/openapi/export-openapi.js docs/openapi.json",
     "test:coverage": "turbo run test:coverage",
     "test:e2e:docker": "./scripts/test-e2e-docker.sh",
+    "test:e2e:parallel": "./scripts/test-e2e-parallel.sh",
     "test:backup": "./scripts/test-backup-url.sh && ./scripts/test-backup-crypto.sh",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
     "docker:build:api": "docker compose build api",
@@ -64,7 +65,7 @@
     "typecheck": "turbo run typecheck && pnpm exec tsc --noEmit -p scripts/tsconfig.json"
   },
   "devDependencies": {
-    "prettier": "^3.10.2",
-    "turbo": "^2.11.14"
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17"
   }
 }
