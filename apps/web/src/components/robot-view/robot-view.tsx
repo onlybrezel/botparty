@@ -206,7 +206,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                   <ExtraButtons state={state} />
                 </div>
                 </div>
-                <div className="order-5 flex items-end justify-between gap-4 px-4 pb-4 empty:hidden lg:contents">
+                <div className="order-5 flex items-end justify-between gap-4 px-4 pb-4 pt-4 empty:hidden lg:contents">
                   {steering && (
                     <div className="lg:order-1">
                       <Arrows state={state} />
