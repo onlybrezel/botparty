@@ -7,6 +7,8 @@ async function updateViewerRole(adminPage: Page, role: 'USER' | 'MOD') {
   const sections = adminPage.getByRole('navigation', { name: 'Moderation sections' });
   await sections.getByRole('button', { name: 'Users' }).click();
   await adminPage.getByLabel('Search users').fill('e2e_viewer');
+  // The list moves when the result arrives, a click before that can miss.
+  await expect(adminPage.getByRole('main').getByRole('listitem')).toHaveCount(1);
   await adminPage.getByRole('button').filter({ hasText: 'viewer@botparty.test' }).click();
 
   const roleSelect = adminPage.getByLabel('Role');
