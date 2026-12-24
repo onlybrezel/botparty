@@ -125,12 +125,18 @@ export function useControlKeyboard({
       }
     };
 
+    // The keyup is lost when another window takes the focus.
+    const onBlur = () => {
+      if (activeMotionKeysRef.current.size > 0) releaseLocalControls(true);
+    };
+
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      releaseLocalControls(false);
+      window.removeEventListener('blur', onBlur);
     };
   }, [
     activeMotionKeysRef,

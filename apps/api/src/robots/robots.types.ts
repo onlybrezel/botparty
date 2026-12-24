@@ -54,7 +54,8 @@ export type RobotActionType =
   | 'restart_control'
   | 'restart_chat'
   | 'update_client'
-  | 'set_log_stream';
+  | 'set_log_stream'
+  | 'reset_safety';
 
 export interface RobotActionPayload {
   type: RobotActionType;

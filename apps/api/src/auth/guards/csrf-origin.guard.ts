@@ -10,6 +10,7 @@ interface CsrfRequest {
 }
 
 interface CsrfExecutionContext {
+  getType?(): string;
   switchToHttp(): { getRequest(): CsrfRequest };
 }
 
@@ -30,6 +31,7 @@ export class CsrfOriginGuard implements CanActivate {
   constructor(@Inject(ConfigService) private readonly configService: CsrfConfig) {}
 
   canActivate(context: CsrfExecutionContext): boolean {
+    if (context.getType?.() === 'ws') return true;
     const request = context.switchToHttp().getRequest();
     const origin = typeof request.headers['origin'] === 'string' ? request.headers['origin'] : undefined;
     const referer = typeof request.headers['referer'] === 'string' ? request.headers['referer'] : undefined;

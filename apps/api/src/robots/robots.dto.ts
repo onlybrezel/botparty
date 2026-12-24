@@ -106,7 +106,7 @@ export class IngestRobotLogsDto {
   declare lines: string[];
 }
 
-const ROBOT_ACTION_TYPES = ['restart_video', 'restart_control', 'restart_chat', 'update_client', 'set_log_stream'] as const;
+const ROBOT_ACTION_TYPES = ['restart_video', 'restart_control', 'restart_chat', 'update_client', 'set_log_stream', 'reset_safety'] as const;
 
 export class EnqueueActionDto {
   @IsIn(ROBOT_ACTION_TYPES)

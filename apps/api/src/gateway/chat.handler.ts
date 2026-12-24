@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { WS_EVENTS, LIMITS, chatMessageSchema } from '@botparty/shared';
 import { isStaffRole } from '../common/robot-access';
@@ -126,10 +127,6 @@ export class ChatHandler {
       }
     }
 
-    const isRobotOwner = Boolean(client.userId) && client.userId === robot.ownerId;
-    const isSiteAdmin = client.role === 'ADMIN';
-    const isSiteModerator = isStaffRole(client.role) && !isSiteAdmin;
-
     this.ctx.broadcastToRoom(data.robotId, WS_EVENTS.CHAT_MESSAGE, {
       userId: client.userId,
       username: client.username,
@@ -148,21 +145,12 @@ export class ChatHandler {
         JSON.stringify({
           event: WS_EVENTS.CONTROL_COMMAND,
           data: {
+            commandId: randomUUID(),
             command: 'chat',
             value: {
               message: sanitized,
               sender: client.username,
               anonymous: client.isGuest,
-              user: {
-                id: client.userId ?? null,
-                username: client.username ?? null,
-                role: client.role ?? null,
-                isGuest: Boolean(client.isGuest),
-                isRobotOwner,
-                isSiteAdmin,
-                isSiteModerator,
-              },
-              robotId: data.robotId,
             },
             metadata: this.ctx.buildCommandMetadata(client, data.robotId, robot.ownerId),
             timestamp: now,

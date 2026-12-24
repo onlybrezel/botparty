@@ -13,13 +13,8 @@ export class RobotClaimLockHandler {
 
   async acquire(robotId: string, clientId: string): Promise<boolean> {
     const lockKey = this.claimKey(robotId);
-    const existingOwner = await this.redis.get(lockKey);
-    if (existingOwner === clientId) {
-      await this.refresh(robotId, clientId);
-      return true;
-    }
-
-    const acquired = await this.redis.set(lockKey, clientId, 'PX', ROBOT_CLAIM_TTL_MS, 'NX');
+    // The claim is authenticated and device-bound, so the newest connection wins.
+    const acquired = await this.redis.set(lockKey, clientId, 'PX', ROBOT_CLAIM_TTL_MS);
     return acquired === 'OK';
   }
 

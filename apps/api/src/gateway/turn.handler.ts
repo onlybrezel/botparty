@@ -179,10 +179,11 @@ export class TurnHandler {
   }
 
   async handleTurnTimeout(robotId: string, userId: string) {
-    await this.clearTurnState(robotId, 'timeout');
+    // Leave the queue first, otherwise a held button is still accepted after the stop.
     await this.queueService.leave(robotId, userId).catch((error: unknown) => {
       this.logger.warn(`Failed to remove timed-out user ${userId} from robot ${robotId}: ${(error as Error).message}`);
     });
+    await this.clearTurnState(robotId, 'timeout');
   }
 
   async clearTurnState(robotId: string, reason: 'handoff' | 'timeout' | 'clear' = 'handoff') {

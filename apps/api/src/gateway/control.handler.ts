@@ -91,24 +91,6 @@ export class ControlHandler {
       return;
     }
     const data = parsed.data;
-    const receivedAt = Date.now();
-    const commandAgeMs = receivedAt - data.timestamp;
-    if (
-      commandAgeMs < -LIMITS.MAX_CONTROL_CLOCK_SKEW_MS
-      || commandAgeMs > LIMITS.LATENCY_EMERGENCY_STOP_MS
-    ) {
-      this.ctx.triggerEmergencyStop(data.robotId, 'stale_control_command');
-      client.send(JSON.stringify({
-        event: WS_EVENTS.ERROR,
-        data: {
-          code: 'STALE_CONTROL_COMMAND',
-          message: 'Control command arrived too late.',
-          commandAgeMs,
-        },
-      }));
-      return;
-    }
-
     const command = typeof data.command === 'string' ? data.command.trim() : '';
     if (!command) {
       client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Invalid control command' } }));
@@ -329,9 +311,11 @@ export class ControlHandler {
     const parsed = z.object({
       commandId: z.string().uuid(),
       status: z.enum(['ACK', 'NACK']),
-      message: z.string().max(256).optional(),
-    }).strict().safeParse(rawPayload);
+      state: z.string().max(32).optional(),
+      message: z.string().max(256).nullish(),
+    }).safeParse(rawPayload);
     if (!parsed.success || !client.isRobot || !client.robotId) return;
+    if (parsed.data.state === 'accepted') return;
 
     const pending = this.pending.get(parsed.data.commandId);
     const command = await this.walletService.runSerializable(async (tx) => {

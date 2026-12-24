@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
@@ -488,6 +489,7 @@ export class GatewayRuntimeSupport {
       JSON.stringify({
         event: WS_EVENTS.CONTROL_COMMAND,
         data: {
+          commandId: randomUUID(),
           command: 'stop',
           value: { reason },
           metadata: {

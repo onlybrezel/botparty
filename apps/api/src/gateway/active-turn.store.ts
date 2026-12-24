@@ -6,6 +6,8 @@ import { isRecord } from '../common/json-value';
 type ActiveTurnRedis = Pick<RedisService, 'eval' | 'get'>;
 
 const TURN_LEASE_MS = 15_000;
+// Keep an ended turn readable long enough for the timeout handler to finish it.
+const TURN_END_GRACE_MS = 5_000;
 
 const ACQUIRE_LUA = `
 if redis.call('EXISTS', KEYS[1]) == 1 then return nil end
@@ -65,7 +67,7 @@ export class ActiveTurnStore {
   }
 
   remember(robotId: string, state: ActiveTurnState): void {
-    if (state.expiresAt <= Date.now()) {
+    if (state.expiresAt + TURN_END_GRACE_MS <= Date.now()) {
       this.localTurns.delete(robotId);
       return;
     }
@@ -74,7 +76,7 @@ export class ActiveTurnStore {
 
   getLocal(robotId: string): ActiveTurnState | null {
     const current = this.localTurns.get(robotId) ?? null;
-    if (!current || current.expiresAt <= Date.now()) {
+    if (!current || current.expiresAt + TURN_END_GRACE_MS <= Date.now()) {
       this.localTurns.delete(robotId);
       return null;
     }
@@ -96,7 +98,7 @@ export class ActiveTurnStore {
 
   async acquire(robotId: string, candidate: ActiveTurnState): Promise<ActiveTurnState | null> {
     const now = Date.now();
-    const ttlMs = Math.max(1, Math.min(TURN_LEASE_MS, candidate.expiresAt - now));
+    const ttlMs = Math.max(1, Math.min(TURN_LEASE_MS, candidate.expiresAt + TURN_END_GRACE_MS - now));
     const payload = { ...candidate, ownerId: this.instanceId, fencingToken: 0, leaseExpiresAt: now + ttlMs };
     try {
       const raw = await this.redis.eval(
@@ -121,11 +123,11 @@ export class ActiveTurnStore {
   async renewOwned(): Promise<void> {
     const now = Date.now();
     await Promise.all([...this.localTurns.entries()].map(async ([robotId, state]) => {
-      if (state.ownerId !== this.instanceId || state.expiresAt <= now) {
+      if (state.ownerId !== this.instanceId || state.expiresAt + TURN_END_GRACE_MS <= now) {
         this.localTurns.delete(robotId);
         return;
       }
-      const ttlMs = Math.max(1, Math.min(TURN_LEASE_MS, state.expiresAt - now));
+      const ttlMs = Math.max(1, Math.min(TURN_LEASE_MS, state.expiresAt + TURN_END_GRACE_MS - now));
       try {
         const raw = await this.redis.eval(
           RENEW_LUA,
@@ -175,7 +177,7 @@ export class ActiveTurnStore {
         typeof parsed['sessionId'] !== 'string' || typeof parsed['userId'] !== 'string' ||
         typeof parsed['startedAt'] !== 'number' || typeof parsed['expiresAt'] !== 'number' ||
         typeof parsed['ownerId'] !== 'string' || typeof parsed['fencingToken'] !== 'number' ||
-        typeof parsed['leaseExpiresAt'] !== 'number' || parsed['expiresAt'] <= Date.now()
+        typeof parsed['leaseExpiresAt'] !== 'number' || parsed['expiresAt'] + TURN_END_GRACE_MS <= Date.now()
       ) return null;
       return {
         sessionId: parsed['sessionId'],
