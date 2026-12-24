@@ -22,6 +22,7 @@ function buildCsp(nonce: string, pathname: string): string {
     ...parseOrigins(process.env['NEXT_PUBLIC_API_URL']),
     ...parseOrigins(process.env['NEXT_PUBLIC_WS_URL']),
     ...parseOrigins(process.env['NEXT_PUBLIC_LIVEKIT_URL']),
+    ...parseOrigins(process.env['NEXT_PUBLIC_ARENA_WS_URL']),
     ...parseOrigins(process.env['NEXT_PUBLIC_APP_URL']),
     ...parseOrigins(process.env['CSP_EXTRA_CONNECT_ORIGINS']),
   ];

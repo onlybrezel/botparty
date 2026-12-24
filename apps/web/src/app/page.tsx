@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { RobotPublic } from '@botparty/shared';
+import Image from 'next/image';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 import RobotCard, { OfflineRobotRow } from '@/components/robot-card';
@@ -128,6 +129,24 @@ export default async function HomePage({
             </section>
           ) : null}
         </>
+      )}
+
+      {filtered ? null : (
+        <section className="mt-10 grid items-center gap-x-8 gap-y-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <Link href="/arena" prefetch={false} tabIndex={-1} aria-hidden className="block overflow-hidden rounded-lg">
+            <Image src="/arena/preview.webp" alt="" width={1200} height={560} className="h-auto w-full" />
+          </Link>
+          <div>
+            <h2 className="text-[22px] font-bold leading-tight">Robot football</h2>
+            <p className="mt-1.5 max-w-prose text-[15px] text-[var(--muted-foreground)]">
+              Three against three on a workbench, played live with everyone who is here. Bots fill the empty places, so
+              there is always a match. No account needed.
+            </p>
+            <Link href="/arena" prefetch={false} className={buttonVariants({ className: 'mt-4 h-11' })}>
+              Go to the arena
+            </Link>
+          </div>
+        </section>
       )}
 
       <section className="mt-12 flex flex-col gap-4 border-t border-[var(--border)] pt-7 sm:flex-row sm:items-center sm:justify-between">

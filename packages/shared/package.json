@@ -26,6 +26,10 @@
       "browser": "./dist/browser/constants/index.js",
       "default": "./dist/constants/index.js"
     },
+    "./arena": {
+      "browser": "./dist/browser/arena.js",
+      "default": "./dist/arena.js"
+    },
     "./validation": {
       "browser": "./dist/browser/validation.js",
       "default": "./dist/validation.js"

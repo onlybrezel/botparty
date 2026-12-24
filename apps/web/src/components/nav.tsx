@@ -205,6 +205,7 @@ export default function Nav() {
   const isStaff = role === 'ADMIN' || role === 'MOD';
   const navLinks = [
     { href: '/', label: 'Robots', active: pathname === '/' },
+    { href: '/arena', label: 'Arena', active: pathname === '/arena' },
     signedIn
       ? { href: '/dashboard', label: 'My robots', active: pathname.startsWith('/dashboard') }
       : { href: loginPath('/dashboard#new-robot', 'register'), label: 'Host a robot', active: false },
