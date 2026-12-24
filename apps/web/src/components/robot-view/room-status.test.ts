@@ -8,6 +8,7 @@ const free: RoomStatusInput = {
   connection: 'open',
   reconnectSeconds: null,
   stoppedBy: null,
+  stoppedByMe: false,
   canReset: false,
   signedIn: true,
   queueEnabled: true,
@@ -34,7 +35,18 @@ describe('getRoomStatus', () => {
     ['next', { driverName: 'alice', turnLeftMs: 5000, waitingPosition: 1 }, 'You are next · about 1 min', 'Leave queue'],
     ['own turn', { isDriver: true, turnLeftMs: 58_000 }, ' · 0:58 left', 'End turn'],
     ['turn over', { turnJustEnded: true, driverName: 'bob' }, 'Your turn is over.', 'Drive again'],
-    ['stopped', { stoppedBy: 'alice' }, 'Stopped by alice.', undefined],
+    [
+      'stopped',
+      { stoppedBy: 'alice' },
+      'Stopped by alice. Only the owner or a moderator can allow driving again.',
+      undefined,
+    ],
+    [
+      'stopped by yourself',
+      { stoppedBy: 'alice', stoppedByMe: true },
+      'You stopped the robot. Only the owner or a moderator can allow driving again.',
+      undefined,
+    ],
     ['stopped for the owner', { stoppedBy: 'alice', canReset: true }, 'Stopped by alice.', 'Allow driving again'],
     ['connection lost', { connection: 'lost' }, 'Connection lost. Reconnecting…', undefined],
     [

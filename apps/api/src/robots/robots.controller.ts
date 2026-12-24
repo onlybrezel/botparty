@@ -16,6 +16,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { JwtPayload } from '@botparty/shared';
 import { Role } from '@botparty/shared';
 import type { FastifyReply } from 'fastify';
@@ -42,6 +43,8 @@ export class RobotsController {
     private readonly configService: ConfigService,
   ) {}
 
+  // The web server asks for every visitor from one address.
+  @Throttle({ default: { limit: 1200, ttl: 60_000 } })
   @Get()
   @ApiOperation({ summary: 'List all public robots' })
   async findAll(
@@ -90,6 +93,8 @@ export class RobotsController {
     return this.robotsService.findPrivateByUsernameAndSlugForUser(username, slug, user.sub);
   }
 
+  // The web server asks for every visitor from one address.
+  @Throttle({ default: { limit: 1200, ttl: 60_000 } })
   @Get(':slug')
   @ApiOperation({ summary: 'Get robot by slug (legacy route)' })
   async findBySlug(@Param('slug') slug: string) {
@@ -268,6 +273,8 @@ export class RobotsController {
     });
   }
 
+  // The web server asks for every visitor from one address.
+  @Throttle({ default: { limit: 1200, ttl: 60_000 } })
   @Get(':username/:slug')
   @ApiOperation({ summary: 'Get robot by owner username + slug' })
   async findByUsernameAndSlug(@Param('username') username: string, @Param('slug') slug: string) {

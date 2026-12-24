@@ -94,13 +94,13 @@ export function useRobotPicture(
   const [busy, setBusy] = useState<PictureOperation | null>(null);
 
   const savePicture = useCallback(
-    async (dataUrl: string, operation: 'upload' | 'snapshot') => {
+    async (dataUrl: string, operation: 'upload' | 'snapshot', silent = false) => {
       setBusy(operation);
       try {
         onRobotUpdated(await api.robots.uploadRobotThumbnail(robot.id, dataUrl));
-        pushToast('Picture saved.', 'success');
+        if (!silent) pushToast('Picture saved.', 'success');
       } catch (error) {
-        pushToast(error instanceof Error ? error.message : 'Could not save the picture.', 'error', 3200);
+        if (!silent) pushToast(error instanceof Error ? error.message : 'Could not save the picture.', 'error', 3200);
       } finally {
         setBusy(null);
       }
@@ -184,7 +184,7 @@ export function useRobotPicture(
       }
 
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      await savePicture(canvas.toDataURL('image/jpeg', 0.82), 'snapshot');
+      await savePicture(canvas.toDataURL('image/jpeg', 0.82), 'snapshot', silent);
     },
     [savePicture],
   );

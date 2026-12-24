@@ -637,7 +637,7 @@ export class RobotsService {
           kind: 'ROBOT_OFFLINE',
           category: 'ROBOT',
           title: `${updated.name} is offline`,
-          body: 'The robot stopped reporting. Check its connection and power before reopening control.',
+          body: 'Check its power and internet connection.',
           actionUrl: '/dashboard',
           dedupeKey: `robot-offline:${updated.id}:${Date.now()}`,
         });

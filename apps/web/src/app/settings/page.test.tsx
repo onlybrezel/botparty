@@ -5,6 +5,7 @@ import SettingsPage from './page';
 const mocks = vi.hoisted(() => ({
   deleteMe: vi.fn(),
   changePassword: vi.fn(),
+  updatePreferences: vi.fn(),
   router: { push: vi.fn(), replace: vi.fn() },
 }));
 
@@ -18,7 +19,7 @@ vi.mock('@/lib/api', () => ({
       deleteMe: mocks.deleteMe,
     },
     auth: { changePassword: mocks.changePassword },
-    notifications: { preferences: () => new Promise(() => undefined) },
+    notifications: { preferences: () => new Promise(() => undefined), updatePreferences: mocks.updatePreferences },
     analytics: { consent: () => new Promise(() => undefined) },
   },
 }));
@@ -36,6 +37,10 @@ test('deletes the account only with the password', async () => {
   const dialog = await screen.findByRole('dialog', { name: 'Delete account?' });
   const confirm = Array.from(dialog.querySelectorAll('button')).find((entry) => entry.textContent === 'Delete account')!;
   expect(confirm).toBeDisabled();
+  mocks.deleteMe.mockRejectedValueOnce(new Error('Password is wrong.'));
+  fireEvent.change(dialog.querySelector('input')!, { target: { value: 'nope' } });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(dialog).toHaveTextContent('Password is wrong.'));
   fireEvent.change(dialog.querySelector('input')!, { target: { value: 'my-password' } });
   fireEvent.click(confirm);
   await waitFor(() => expect(mocks.deleteMe).toHaveBeenCalledWith('my-password'));
@@ -49,4 +54,10 @@ test('changes the password and shows no payment mail switch while payments are o
   fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
   await waitFor(() => expect(mocks.changePassword).toHaveBeenCalledWith('old-password', 'new-password'));
   expect(screen.queryByLabelText(/payments/i)).not.toBeInTheDocument();
+});
+
+test('keeps the other notifications when queue messages are turned off', () => {
+  render(<SettingsPage />);
+  fireEvent.click(screen.getByLabelText('My place in the queue changes'));
+  expect(mocks.updatePreferences).not.toHaveBeenCalled();
 });
