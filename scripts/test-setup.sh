@@ -106,6 +106,18 @@ grep -q UNUSED_KEY .env && fail 'a setting nobody uses'
 printf '\n\n\n\n\n\n\n\n' | setup
 same 'own web server, again' ./docker/nginx/nginx.conf "$(env_value NGINX_CONF)"
 
+# The secrets can be in another folder.
+cd "$ROOT"
+new_copy elsewhere
+sed 's/^NGINX_CONF=.*/NGINX_CONF=.\/docker\/nginx\/nginx.conf/' "$ROOT/scripts/fixtures/env-0.1.3" > .env
+mkdir "$WORK/own-secrets"
+echo "BOTPARTY_SECRET_DIR=$WORK/own-secrets" >> .env
+printf 'old-password' > "$WORK/own-secrets/db_password"
+printf '\n\n\n\n\n\n\n\n' | setup
+same 'folder of the secrets' "$WORK/own-secrets" "$(env_value BOTPARTY_SECRET_DIR)"
+same 'password in that folder' old-password "$(<"$WORK/own-secrets/db_password")"
+[[ -s "$WORK/own-secrets/jwt_secret" && ! -e docker/secrets/jwt_secret ]] || fail 'secrets in the wrong folder'
+
 cd "$ROOT"
 new_copy local
 printf '\n' | setup

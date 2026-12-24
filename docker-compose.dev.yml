@@ -31,8 +31,6 @@ services:
       - '127.0.0.1:${LIVEKIT_INGRESS_WHIP_HOST_PORT:-8080}:8080'
 
   migrate:
-    build:
-      target: dev
     image: botparty-api:dev
     environment:
       NODE_ENV: development
