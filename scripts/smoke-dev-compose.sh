@@ -77,7 +77,7 @@ wait_for_reload() {
     fi
     if docker logs "${container}" 2>&1 \
       | tail -n "+${first_new_line}" \
-      | grep -Eq "${log_pattern}"; then
+      | grep -E "${log_pattern}" >/dev/null; then
       return 0
     fi
     sleep 1

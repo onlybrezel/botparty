@@ -113,7 +113,7 @@ check_certificate() {
     note 'Temporary certificate, browsers show a warning. Let'\''s Encrypt replaces it once the domain points here: docker compose logs certbot'
   elif ! openssl x509 -in "$certificate" -noout -checkend 0 >/dev/null; then
     problem 'The certificate has expired. See: docker compose logs certbot'
-  elif ! openssl x509 -in "$certificate" -noout -checkhost "$domain" | grep -q 'does match'; then
+  elif ! openssl x509 -in "$certificate" -noout -checkhost "$domain" | grep 'does match' >/dev/null; then
     problem "The certificate is not for $domain."
   elif ! openssl x509 -in "$certificate" -noout -checkend 1209600 >/dev/null; then
     problem 'The certificate expires within two weeks. See: docker compose logs certbot'

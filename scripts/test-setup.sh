@@ -41,7 +41,7 @@ same address 'Street 1 #2, 12345 City' "$(env_value LEGAL_ADDRESS)"
 same profiles letsencrypt "$(env_value COMPOSE_PROFILES)"
 same 'mail password' 'mail pass' "$(<docker/secrets/smtp_password)"
 same 'file rights' '600 600' "$(stat -c %a .env docker/secrets/jwt_secret | xargs)"
-openssl x509 -in docker/nginx/ssl/fullchain.pem -noout -checkhost robots.example.com | grep -q 'does match' || fail 'no first certificate'
+openssl x509 -in docker/nginx/ssl/fullchain.pem -noout -checkhost robots.example.com | grep 'does match' >/dev/null || fail 'no first certificate'
 (($(grep -c '=' .env) <= 13)) || fail '.env is too long'
 
 before="$(secrets_sum)"
@@ -110,6 +110,7 @@ cd "$ROOT"
 new_copy local
 printf '\n' | setup
 same 'local files' docker-compose.yml:docker-compose.dev.yml "$(env_value COMPOSE_FILE)"
-docker compose config --format json | grep -q '"APP_URL": "http://localhost:3000"' || fail 'local address'
+# Not grep -q: it stops reading early, and Compose then fails now and then.
+docker compose config --format json | grep '"APP_URL": "http://localhost:3000"' >/dev/null || fail 'local address'
 
 echo 'Setup test passed.'

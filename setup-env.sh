@@ -87,7 +87,7 @@ while :; do
 done
 
 temporary_certificate() {
-  openssl x509 -in "$SSL_DIR/fullchain.pem" -noout -subject 2>/dev/null | grep -q 'BotParty temporary'
+  openssl x509 -in "$SSL_DIR/fullchain.pem" -noout -subject 2>/dev/null | grep 'BotParty temporary' >/dev/null
 }
 
 # Another web server provides HTTPS: no certificate here, and NGINX_CONF stays.
