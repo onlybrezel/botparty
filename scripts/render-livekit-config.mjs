@@ -33,6 +33,8 @@ const configurations = {
       port_range_end: 50100,
       tcp_port: 7881,
       ...address,
+      // Recording and OBS run next to it and connect directly.
+      advertise_internal_ip: true,
     },
     logging: { level: 'warn', pion_level: 'error' },
     room: { auto_create: true, empty_timeout: 300, max_participants: 1000 },

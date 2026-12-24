@@ -121,7 +121,7 @@ groups:
         annotations:
           summary: API event-loop p99 lag exceeds 100 ms
       - alert: BotPartyContainerMemoryHigh
-        expr: container_memory_working_set_bytes{name=~"botparty-.+"} / clamp_min(container_spec_memory_limit_bytes{name=~"botparty-.+"}, 1) > 0.9
+        expr: container_memory_working_set_bytes{name=~"botparty-.+"} / (container_spec_memory_limit_bytes{name=~"botparty-.+"} > 0) > 0.9
         for: 10m
         labels: { severity: warning, owner: platform }
         annotations:
