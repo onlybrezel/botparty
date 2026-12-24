@@ -1,18 +1,35 @@
-# ─────────────────────────────────────────────────────
-# BotParty – Docker Compose Dev Overrides
-# ─────────────────────────────────────────────────────
-# Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+# Local use without a domain: live reload, plain HTTP, no nginx.
 #
-# Differences from production:
-#   - API and Web run with hot-reload / dev mode
-#   - Source code is bind-mounted for instant changes
-#   - No nginx (access API on :4000, web on :3000 directly)
-#   - Debug logging enabled
-#   - cAdvisor and livekit egress/ingress are not included
-# ─────────────────────────────────────────────────────
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+#
+# Web on http://localhost:3000, API on http://localhost:4000.
+# setup writes this combination to .env when no domain is given.
 
 services:
+  # The frontend network makes the ports below reachable from this computer.
+  postgres:
+    networks:
+      - internal
+      - frontend
+    ports:
+      - '127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432'
+
+  redis:
+    networks:
+      - internal
+      - frontend
+    ports:
+      - '127.0.0.1:${REDIS_HOST_PORT:-6379}:6379'
+
+  livekit-config:
+    environment:
+      LIVEKIT_WHIP_BASE_URL: http://localhost:8080
+      LIVEKIT_NODE_IP: ${LIVEKIT_NODE_IP:-127.0.0.1}
+
+  livekit-ingress:
+    ports:
+      - '127.0.0.1:${LIVEKIT_INGRESS_WHIP_HOST_PORT:-8080}:8080'
+
   migrate:
     build:
       target: dev
@@ -27,19 +44,16 @@ services:
     image: botparty-api:dev
     environment:
       NODE_ENV: development
-      NODE_OPTIONS: --max-old-space-size=${DEV_API_MAX_OLD_SPACE_MB:-1152}
       APP_URL: ${APP_URL:-http://localhost:3000}
-      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:3000}
+      PUBLIC_WEB_URL: ${APP_URL:-http://localhost:3000}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000,http://127.0.0.1:3000}
-      AUTH_COOKIE_SECURE: 'false'
-      LIVEKIT_PUBLIC_URL: ${NEXT_PUBLIC_LIVEKIT_URL:-ws://localhost:7880}
-      THUMBNAIL_PUBLIC_BASE_URL: ${THUMBNAIL_PUBLIC_BASE_URL:-http://localhost:9000/botparty-thumbnails}
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
+      THUMBNAIL_PUBLIC_BASE_URL: http://localhost:9000/botparty-thumbnails
     read_only: false
     volumes:
-      - ${API_SOURCE_DIR:-./apps/api/src}:/app/apps/api/src:delegated
+      - ${API_SOURCE_DIR:-./apps/api/src}:/app/apps/api/src
     ports:
       - '127.0.0.1:${API_HOST_PORT:-4000}:4000'
-    # Override the prod command with dev server (ts-node / nest start --watch)
     command: ['pnpm', '--filter', '@botparty/api', 'dev']
 
   web:
@@ -48,18 +62,20 @@ services:
     image: botparty-web:dev
     environment:
       NODE_ENV: development
-      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      NEXT_PUBLIC_APP_URL: ${APP_URL:-http://localhost:3000}
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
       NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-ws://localhost:4000}
-      NEXT_PUBLIC_LIVEKIT_URL: ${NEXT_PUBLIC_LIVEKIT_URL:-ws://localhost:7880}
-      NEXT_PUBLIC_LEGAL_OPERATOR_NAME: ${NEXT_PUBLIC_LEGAL_OPERATOR_NAME:-BotParty Local}
-      NEXT_PUBLIC_LEGAL_OPERATOR_EMAIL: ${NEXT_PUBLIC_LEGAL_OPERATOR_EMAIL:-local@localhost.invalid}
-      NEXT_PUBLIC_LEGAL_OPERATOR_ADDRESS: ${NEXT_PUBLIC_LEGAL_OPERATOR_ADDRESS:-Local development}
-      NEXT_PUBLIC_LEGAL_OPERATOR_COUNTRY: ${NEXT_PUBLIC_LEGAL_OPERATOR_COUNTRY:-Germany}
-      NEXT_PUBLIC_LEGAL_GOVERNING_LAW: ${NEXT_PUBLIC_LEGAL_GOVERNING_LAW:-Germany}
+      NEXT_PUBLIC_LIVEKIT_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
+      NEXT_PUBLIC_LEGAL_OPERATOR_NAME: ${LEGAL_NAME:-BotParty on this computer}
+      NEXT_PUBLIC_LEGAL_OPERATOR_EMAIL: ${LEGAL_EMAIL:-local@localhost.invalid}
+      NEXT_PUBLIC_LEGAL_OPERATOR_ADDRESS: ${LEGAL_ADDRESS:-This computer}
     read_only: false
     volumes:
-      - ${WEB_SOURCE_DIR:-./apps/web/src}:/app/apps/web/src:delegated
+      - ${WEB_SOURCE_DIR:-./apps/web/src}:/app/apps/web/src
     ports:
       - '127.0.0.1:${WEB_HOST_PORT:-3000}:3000'
     command: ['pnpm', '--filter', '@botparty/web', 'dev']
+
+  # Not needed here: web and API answer directly.
+  nginx:
+    profiles: ['proxy']

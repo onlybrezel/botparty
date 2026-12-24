@@ -32,7 +32,6 @@ CMD ["pnpm", "--filter", "@botparty/web", "dev"]
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 RUN npm install -g pnpm@11.29.1
 WORKDIR /app
-ARG NEXT_PUBLIC_APP_VERSION=dev
 ARG PUBLIC_DEPLOYMENT=true
 ARG NEXT_PUBLIC_APP_URL
 ARG NEXT_PUBLIC_API_URL
@@ -66,7 +65,6 @@ RUN pnpm --filter @botparty/shared build
 
 # Persist Next.js SWC/webpack cache between builds via cache mount.
 ENV NEXT_TELEMETRY_DISABLED=1
-ENV NEXT_PUBLIC_APP_VERSION=${NEXT_PUBLIC_APP_VERSION}
 ENV PUBLIC_DEPLOYMENT=${PUBLIC_DEPLOYMENT}
 ENV NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL}
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
@@ -91,12 +89,11 @@ RUN --mount=type=cache,id=next-build-cache,target=/app/apps/web/.next/cache \
 # ─── runner: minimal production image ─────────
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 WORKDIR /app
+LABEL botparty.image=true
 
-ARG NEXT_PUBLIC_APP_VERSION=dev
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
-ENV NEXT_PUBLIC_APP_VERSION=${NEXT_PUBLIC_APP_VERSION}
 # Bind to all interfaces so the 127.0.0.1 health check works inside Docker.
 ENV HOSTNAME=0.0.0.0
 

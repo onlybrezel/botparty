@@ -1,7 +1,7 @@
+# Browser tests: everything runs inside Docker, nothing is published.
 services:
   mail-test:
     image: axllent/mailpit:v1.27@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
-    restart: on-failure:3
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -16,38 +16,45 @@ services:
       timeout: 3s
       retries: 10
 
-  postgres:
-    ports: !reset []
-  redis:
-    ports: !reset []
-  seaweedfs:
-    ports: !reset []
+  livekit-config:
+    environment:
+      # The test robot shares the network of the video server.
+      LIVEKIT_NODE_IP: 127.0.0.1
   livekit:
-    ports: !reset []
-  livekit-ingress:
     ports: !reset []
   migrate:
     environment:
       NODE_ENV: development
   api:
-    ports: !reset []
     environment:
       NODE_ENV: development
-      APP_URL: http://nginx
-      PUBLIC_WEB_URL: http://nginx
-      CORS_ORIGIN: http://nginx
-      AUTH_COOKIE_SECURE: "false"
-      LIVEKIT_PUBLIC_URL: ws://nginx/rtc
-      THUMBNAIL_PUBLIC_BASE_URL: http://nginx/storage/botparty-thumbnails
+      AUTH_COOKIE_SECURE: 'false'
       SMTP_HOST: mail-test
       SMTP_PORT: 1025
-      SMTP_SECURE: "false"
       SMTP_FROM: BotParty E2E <no-reply@botparty.test>
-      THROTTLE_LIMIT: "10000"
+      THROTTLE_LIMIT: '10000'
     depends_on:
       mail-test:
         condition: service_healthy
-  web:
-    ports: !reset []
   nginx:
     ports: !reset []
+    volumes:
+      # Same rules, but all test browsers share one address and need more requests.
+      - ${E2E_NGINX_COMMON:-./docker/nginx/common}:/etc/nginx/common:ro
+
+  # Measures the size of the pages in the production build.
+  web-budgets:
+    extends:
+      file: docker-compose.yml
+      service: web
+    profiles: ['budgets']
+    build:
+      target: builder
+    image: botparty-web-builder:${APP_VERSION:-local}
+    read_only: false
+    tmpfs: !reset []
+    depends_on: !reset {}
+    working_dir: /app/apps/web
+    command: ['node', '/app/scripts/check-web-budgets.mjs']
+    volumes:
+      - ./scripts:/app/scripts:ro

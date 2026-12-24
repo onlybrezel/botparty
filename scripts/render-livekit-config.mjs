@@ -19,6 +19,10 @@ function secret(name) {
 const apiKey = required('LIVEKIT_API_KEY');
 const apiSecret = secret('livekit_api_secret');
 const redisPassword = secret('redis_password');
+// Servers on the internet find their public address themselves. LIVEKIT_NODE_IP
+// sets it by hand, for example for use on one computer or in a home network.
+const nodeIp = process.env.LIVEKIT_NODE_IP?.trim();
+const address = nodeIp ? { node_ip: nodeIp, use_external_ip: false } : { use_external_ip: true };
 const redis = { address: 'redis:6379', password: redisPassword };
 
 const configurations = {
@@ -28,8 +32,7 @@ const configurations = {
       port_range_start: 50000,
       port_range_end: 50100,
       tcp_port: 7881,
-      use_external_ip: true,
-      interfaces: { excludes: ['lo', 'docker*', 'br-*', 'veth*'] },
+      ...address,
     },
     logging: { level: 'warn', pion_level: 'error' },
     room: { auto_create: true, empty_timeout: 300, max_participants: 1000 },
@@ -45,7 +48,7 @@ const configurations = {
     log_level: 'info',
     health_port: 9091,
     whip_port: 8080,
-    rtc_config: { use_external_ip: true, tcp_port: 7882, udp_port: 7885 },
+    rtc_config: { ...address, tcp_port: 7882, udp_port: 7885 },
   },
   'egress.json': {
     api_key: apiKey,
@@ -59,9 +62,7 @@ const configurations = {
 
 mkdirSync(outputDirectory, { recursive: true, mode: 0o755 });
 for (const [name, configuration] of Object.entries(configurations)) {
-  // LiveKit, ingress, and egress images use different non-root UIDs. The
-  // dedicated Docker volume is mounted only into those services, so a readable
-  // runtime config is safer than relying on image-specific numeric ownership.
+  // The three images run under different users. Only they mount this volume.
   writeFileSync(resolve(outputDirectory, name), `${JSON.stringify(configuration, null, 2)}\n`, { mode: 0o644 });
 }
-console.log('LiveKit runtime configuration rendered from secret files.');
+console.log('Video server configuration written.');

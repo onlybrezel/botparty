@@ -73,6 +73,7 @@ RUN --mount=type=cache,id=pnpm-store-api-prod,target=/pnpm/store \
 # ─── runner: minimal production image ─────────
 FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 WORKDIR /app
+LABEL botparty.image=true
 ENV NODE_ENV=production
 
 RUN apk add --no-cache su-exec \
@@ -95,7 +96,6 @@ COPY --from=build-api --chown=botparty:botparty /app/packages/prisma/client.js  
 COPY --from=build-api --chown=botparty:botparty /app/packages/prisma/prisma.config.ts ./packages/prisma/prisma.config.ts
 COPY --chown=botparty:botparty scripts/prepare-prisma-baseline.mjs              ./scripts/prepare-prisma-baseline.mjs
 COPY --chown=botparty:botparty scripts/migrate-webhook-secrets.mjs              ./scripts/migrate-webhook-secrets.mjs
-COPY --chown=botparty:botparty scripts/api-cluster.mjs                          ./scripts/api-cluster.mjs
 
 # Shared + API compiled output
 COPY --from=build-shared --chown=botparty:botparty /app/packages/shared/dist   ./packages/shared/dist

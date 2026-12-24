@@ -5,7 +5,6 @@ const activeSecret = process.env.WEBHOOK_SECRET_ENCRYPTION_KEY?.trim();
 if (!activeSecret || activeSecret.length < 32) {
   throw new Error('WEBHOOK_SECRET_ENCRYPTION_KEY with at least 32 characters is required');
 }
-const legacySecret = process.env.WEBHOOK_SECRET_LEGACY_KEY?.trim() || activeSecret;
 const activeKey = createHash('sha256').update(activeSecret, 'utf8').digest();
 const activeKeyId = createHash('sha256').update(activeKey).digest('hex').slice(0, 12);
 const prisma = createPrismaClient();
@@ -15,7 +14,7 @@ function decodeLegacy(webhookId, stored) {
   if (stored.startsWith('v1.')) return null;
   const encrypted = Buffer.from(stored, 'base64url');
   if (encrypted.length !== 32) throw new Error(`Webhook ${webhookId} has an unsupported secret format`);
-  const keyStream = createHmac('sha256', legacySecret).update(webhookId).digest();
+  const keyStream = createHmac('sha256', activeSecret).update(webhookId).digest();
   const plain = Buffer.alloc(encrypted.length);
   for (let index = 0; index < encrypted.length; index += 1) {
     plain[index] = encrypted[index] ^ keyStream[index % keyStream.length];

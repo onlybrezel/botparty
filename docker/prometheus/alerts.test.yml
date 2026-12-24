@@ -24,21 +24,18 @@ tests:
           - exp_labels: { job: botparty-api, severity: critical, owner: platform }
             exp_annotations:
               summary: BotParty API metrics target is unavailable
-              runbook_url: docs/runbook.md#api-container-crash-loop
       - eval_time: 3m
         alertname: BotPartyCoreDependencyDown
         exp_alerts:
           - exp_labels: { severity: critical, owner: platform }
             exp_annotations:
               summary: A required BotParty dependency is unavailable
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 6m
         alertname: BotPartyObjectStorageDown
         exp_alerts:
           - exp_labels: { severity: warning, owner: platform }
             exp_annotations:
               summary: Recording and image storage is unavailable
-              runbook_url: docs/runbook.md#incident-response-by-alert
 
   - name: product flow game day
     interval: 1m
@@ -70,63 +67,54 @@ tests:
           - exp_labels: { severity: warning, owner: realtime }
             exp_annotations:
               summary: A queue entry has waited more than 15 minutes
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 6m
         alertname: BotPartyBillingNeedsReview
         exp_alerts:
           - exp_labels: { severity: critical, owner: finance }
             exp_annotations:
               summary: A billing intent requires manual review
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 6m
         alertname: BotPartyNotificationEmailFailed
         exp_alerts:
           - exp_labels: { severity: warning, owner: application }
             exp_annotations:
               summary: Notification emails exhausted all retries
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 3m
         alertname: BotPartyRetentionCleanupFailed
         exp_alerts:
           - exp_labels: { outcome: failure, severity: warning, owner: compliance }
             exp_annotations:
               summary: A retention cleanup job failed
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 11m
         alertname: BotPartyWebhookDeliveryFailed
         exp_alerts:
           - exp_labels: { severity: warning, owner: application }
             exp_annotations:
               summary: One or more active robot webhooks keep failing
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 6m
         alertname: BotPartyQueueWithoutRobot
         exp_alerts:
           - exp_labels: { severity: critical, owner: realtime }
             exp_annotations:
               summary: Users are queued while no robot control connection is available
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 11m
         alertname: BotPartyJobQueueBacklog
         exp_alerts:
           - exp_labels: { queue: mail-send, severity: warning, owner: application }
             exp_annotations:
               summary: A background-job queue has more than 100 pending jobs
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 6m
         alertname: BotPartyJobQueueFailures
         exp_alerts:
           - exp_labels: { queue: webhook-delivery, severity: warning, owner: application }
             exp_annotations:
               summary: A background-job queue contains failed jobs
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 3m
         alertname: BotPartyJobQueueWorkerUnavailable
         exp_alerts:
           - exp_labels: { queue: audit-cleanup, severity: critical, owner: application }
             exp_annotations:
               summary: A background-job worker cannot reach its queue
-              runbook_url: docs/runbook.md#redis-oom--redis-down
 
   - name: api error budget and latency game day
     interval: 1m
@@ -150,14 +138,12 @@ tests:
           - exp_labels: { severity: critical, owner: application }
             exp_annotations:
               summary: API 5xx rate exceeds the 99.5% availability SLO burn threshold
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 21m
         alertname: BotPartyApiLatencyHigh
         exp_alerts:
           - exp_labels: { severity: warning, owner: application }
             exp_annotations:
               summary: API p95 latency exceeds 500 ms
-              runbook_url: docs/runbook.md#incident-response-by-alert
 
   - name: capacity game day
     interval: 1m
@@ -181,9 +167,7 @@ tests:
       - series: 'botparty_backup_last_run_success'
         values: '0x13'
       - series: 'botparty_backup_last_success_unixtime_seconds'
-        values: '0x13'
-      - series: 'botparty_backup_max_age_seconds'
-        values: '60x13'
+        values: '-800000x13'
     alert_rule_test:
       - eval_time: 11m
         alertname: BotPartyRedisMemoryHigh
@@ -191,49 +175,42 @@ tests:
           - exp_labels: { severity: warning, owner: platform }
             exp_annotations:
               summary: Redis uses more than 90% of its 256 MiB data limit
-              runbook_url: docs/runbook.md#redis-oom--redis-down
       - eval_time: 11m
         alertname: BotPartyDatabaseConnectionsHigh
         exp_alerts:
           - exp_labels: { severity: warning, owner: platform }
             exp_annotations:
               summary: PostgreSQL connection use is near the default limit
-              runbook_url: docs/runbook.md#prisma-pool-tuning
       - eval_time: 11m
         alertname: BotPartyContainerMemoryHigh
         exp_alerts:
           - exp_labels: { name: botparty-api, severity: warning, owner: platform }
             exp_annotations:
               summary: A BotParty container uses more than 90% of its memory limit
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 9m
         alertname: BotPartyContainerRestartLoop
         exp_alerts:
           - exp_labels: { name: botparty-api, severity: warning, owner: platform }
             exp_annotations:
               summary: A BotParty container restarted repeatedly
-              runbook_url: docs/runbook.md#incident-response-by-alert
       - eval_time: 11m
         alertname: BotPartyHostFilesystemLow
         exp_alerts:
           - exp_labels: { job: node-exporter, device: /dev/audit, mountpoint: /audit, fstype: ext4, severity: critical, owner: platform }
             exp_annotations:
               summary: A writable host filesystem has less than 10% free space
-              runbook_url: docs/runbook.md#disk-full
       - eval_time: 6m
         alertname: BotPartyBackupLastRunFailed
         exp_alerts:
           - exp_labels: { severity: critical, owner: platform }
             exp_annotations:
               summary: The latest release backup attempt failed
-              runbook_url: docs/runbook.md#backup--restore
       - eval_time: 13m
         alertname: BotPartyBackupStale
         exp_alerts:
           - exp_labels: { severity: critical, owner: platform }
             exp_annotations:
-              summary: No successful release backup exists inside the configured maximum age
-              runbook_url: docs/runbook.md#backup--restore
+              summary: No successful backup in the last eight days
 
   - name: tls certificate missing game day
     interval: 1m
@@ -247,7 +224,6 @@ tests:
           - exp_labels: { severity: warning, owner: platform }
             exp_annotations:
               summary: No TLS certificate is exposed to operator monitoring
-              runbook_url: docs/runbook.md#tls-certificate-expiry
 
   - name: tls certificate invalid game day
     interval: 1m
@@ -263,7 +239,6 @@ tests:
           - exp_labels: { severity: critical, owner: platform }
             exp_annotations:
               summary: The configured TLS certificate cannot be parsed
-              runbook_url: docs/runbook.md#tls-certificate-expiry
 
   - name: tls certificate expiry game day
     interval: 1m
@@ -279,4 +254,3 @@ tests:
           - exp_labels: { severity: warning, owner: platform }
             exp_annotations:
               summary: The TLS certificate expires in less than 14 days
-              runbook_url: docs/runbook.md#tls-certificate-expiry

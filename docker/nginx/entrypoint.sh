@@ -1,15 +1,19 @@
 #!/bin/sh
-
+# Starts nginx and reloads it when the certificate file changes.
 set -eu
 
-upstream_dir=/tmp/nginx-upstreams
-mkdir -p "$upstream_dir"
+certificate=/etc/nginx/ssl/fullchain.pem
 
-if [ ! -s "$upstream_dir/api.conf" ]; then
-  printf '%s\n' 'server api:4000 resolve;' > "$upstream_dir/api.conf"
-fi
-if [ ! -s "$upstream_dir/web.conf" ]; then
-  printf '%s\n' 'server web:3000 resolve;' > "$upstream_dir/web.conf"
-fi
+watch_certificate() {
+  last="$(cksum "$certificate" 2>/dev/null || true)"
+  while sleep "${CERTIFICATE_CHECK_SECONDS:-60}"; do
+    current="$(cksum "$certificate" 2>/dev/null || true)"
+    if [ -n "$current" ] && [ "$current" != "$last" ] && nginx -t -q && nginx -s reload; then
+      last="$current"
+      echo 'Certificate changed, nginx reloaded.'
+    fi
+  done
+}
 
+watch_certificate &
 exec nginx -g 'daemon off;'
