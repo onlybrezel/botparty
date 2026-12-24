@@ -13,6 +13,7 @@ import {
   HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { FeatureFlagsService } from '../common/feature-flags.service';
 import { ModerationService } from './moderation.service';
 import { ModerateUserDto } from './moderation.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -27,7 +28,10 @@ import { EnqueueActionDto } from '../robots/robots.dto';
 @UseGuards(JwtAuthGuard)
 @Controller('moderation')
 export class ModerationController {
-  constructor(private readonly moderationService: ModerationService) {}
+  constructor(
+    private readonly moderationService: ModerationService,
+    private readonly features: FeatureFlagsService,
+  ) {}
 
   @Post('robot/:robotId')
   @ApiOperation({ summary: 'Apply a moderation action (timeout / kick / ban / unban)' })
@@ -117,6 +121,7 @@ export class ModerationController {
     @Param('robotId', ParseUUIDPipe) robotId: string,
     @CurrentUser('sub') requesterId: string,
   ) {
+    this.features.assertEnabled('RECORDING');
     return this.moderationService.startAdminRobotRecording(robotId, requesterId);
   }
 

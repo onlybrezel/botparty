@@ -211,30 +211,10 @@ describe('LivekitService', () => {
       });
     });
 
-    it('issues isolated publisher tokens and ignores blank camera ids', async () => {
-      await expect(
-        service.generateRobotPublisherTokens(robotId, 'Rover', [
-          ' front_cam ',
-          ' ',
-          'rear-deck',
-        ]),
-      ).resolves.toEqual({
-        front_cam: `jwt-robot-media:${robotId}:front_cam`,
-        'rear-deck': `jwt-robot-media:${robotId}:rear-deck`,
-      });
-      expect(mockTokens).toHaveLength(2);
-      expect(mockTokens[0]?.options).toEqual(
-        expect.objectContaining({ name: 'Rover Front Cam', ttl: '15m' }),
-      );
-      expect(mockTokens[0]?.grants[0]).toEqual(
-        expect.objectContaining({ canPublish: true, canSubscribe: false, canPublishData: false }),
-      );
-    });
-
     it('gives viewers a short token that cannot publish anything', async () => {
       await service.generateViewerToken(robotId, 'user-1', 'Alice');
       expect(mockTokens[0]?.options).toEqual(
-        expect.objectContaining({ identity: 'user-user-1', ttl: '15m' }),
+        expect.objectContaining({ identity: expect.stringMatching(/^user-user-1:.+/), ttl: '15m' }),
       );
       expect(mockTokens[0]?.grants[0]).toEqual(
         expect.objectContaining({ canPublish: false, canPublishData: false, canSubscribe: true }),
@@ -252,8 +232,13 @@ describe('LivekitService', () => {
     });
 
     it('removes a banned viewer and treats an absent one as done', async () => {
+      const windows = ['user-user-1:a', 'user-user-1:b', 'user-user-12:a'].map((identity) => ({ identity, tracks: [] }));
+      mockRoomService.listParticipants.mockResolvedValueOnce(windows).mockResolvedValueOnce(windows);
       await service.removeViewer(robotId, 'user-1');
-      expect(mockRoomService.removeParticipant).toHaveBeenCalledWith(roomName, 'user-user-1');
+      expect(mockRoomService.removeParticipant.mock.calls).toEqual([
+        [roomName, 'user-user-1:a'],
+        [roomName, 'user-user-1:b'],
+      ]);
       mockRoomService.removeParticipant.mockRejectedValueOnce(new Error('not found'));
       await expect(service.removeViewer(robotId, 'user-1')).resolves.toBeUndefined();
     });

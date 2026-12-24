@@ -2,7 +2,6 @@ import type { RobotStreamCameraConfig } from '@botparty/shared';
 import type {
   AdminRecordingFile,
   AdminRobotRecordingStatus,
-  ModRuntimeOverview,
   RobotActionType,
 } from '../api-types';
 import type { RequestFn } from './types';
@@ -87,17 +86,7 @@ export class ModerationApi {
     }>(`/moderation/admin/overview${qs}`);
   }
 
-  async getModRuntimeOverview() {
-    return this.req<ModRuntimeOverview>('/moderation/admin/runtime-overview');
-  }
 
-  async getRobotProfanityOverview(robotId: string) {
-    return this.req<{
-      total: number;
-      byUser: Array<{ userId: string; count: number }>;
-      events: Array<{ ts: number; userId: string; username: string; content: string }>;
-    }>(`/moderation/robot/${robotId}/profanity`);
-  }
 
   async getGlobalProfanityOverview() {
     return this.req<{

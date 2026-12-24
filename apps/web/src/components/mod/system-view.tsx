@@ -6,6 +6,7 @@ import { Section } from '@/components/dashboard/field';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { api, type AdminRecordingFile, type AdminRobotRecordingStatus } from '@/lib/api';
+import { recordingEnabled } from '@/lib/release-features';
 import { ownerApi, readError } from '@/lib/api/owner';
 import { pushToast } from '@/lib/toast';
 
@@ -197,7 +198,7 @@ export function SystemView() {
   return (
     <div className="space-y-4">
       <Status />
-      <Recordings />
+      {recordingEnabled ? <Recordings /> : null}
     </div>
   );
 }

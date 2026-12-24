@@ -1,4 +1,4 @@
-import type { RobotOnboardingStatus, RobotPublic } from '@botparty/shared';
+import type { RobotPublic } from '@botparty/shared';
 import type {
   AllowedUserRecord,
   RobotActionType,
@@ -45,9 +45,6 @@ export class RobotsApi {
     return this.req<RobotManaged[]>('/robots/my');
   }
 
-  async getOnboardingStatus(robotId: string) {
-    return this.req<RobotOnboardingStatus>(`/robots/${robotId}/onboarding`);
-  }
 
   async createRobot(data: RobotMutationInput) {
     return this.req<RobotManaged>('/robots', {
@@ -235,12 +232,6 @@ export class RobotsApi {
     );
   }
 
-  async getPendingRobotActions(robotId: string) {
-    return this.req<{
-      robotId: string;
-      actions: Array<{ id: string; type: string; createdAt: number }>;
-    }>(`/robots/${robotId}/actions/pending`);
-  }
 
   async enqueueRobotAction(
     robotId: string,

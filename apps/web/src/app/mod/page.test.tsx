@@ -181,6 +181,6 @@ describe('moderation page', () => {
     await open('ADMIN', 'System');
     expect(await screen.findByText('not working')).toBeInTheDocument();
     expect(screen.getByText('not working').closest('li')).toHaveTextContent('Video');
-    expect(await screen.findByText('No recordings yet.')).toBeInTheDocument();
+    expect(screen.queryByText('Recordings')).not.toBeInTheDocument();
   });
 });
