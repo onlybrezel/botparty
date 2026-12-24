@@ -59,6 +59,13 @@ export class AuthApi {
     });
   }
 
+  async changePassword(currentPassword: string, newPassword: string) {
+    return this.req<{ message?: string }>('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  }
+
   async verifyEmail(token: string) {
     return this.req<{ message: string }>(`/auth/verify-email?token=${encodeURIComponent(token)}`);
   }

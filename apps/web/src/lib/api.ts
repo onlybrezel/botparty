@@ -37,11 +37,21 @@ class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    details: { code?: string; field?: string; missingSteps?: string[] } = {},
   ) {
     super(message);
     this.name = 'ApiError';
+    this.code = details.code;
+    this.field = details.field;
+    this.missingSteps = details.missingSteps ?? [];
   }
+
+  readonly code: string | undefined;
+  readonly field: string | undefined;
+  readonly missingSteps: string[];
 }
+
+const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 type RefreshSessionResult = {
   token: string | null;
@@ -125,6 +135,15 @@ class ApiClient {
         ? error['message']
         : res.statusText || `API error: ${res.status}`,
       res.status,
+      isRecord(error)
+        ? {
+            ...(typeof error['code'] === 'string' ? { code: error['code'] } : {}),
+            ...(typeof error['field'] === 'string' ? { field: error['field'] } : {}),
+            ...(Array.isArray(error['missingSteps'])
+              ? { missingSteps: error['missingSteps'].filter((step): step is string => typeof step === 'string') }
+              : {}),
+          }
+        : {},
     );
   }
 
@@ -236,14 +255,14 @@ class ApiClient {
     }
 
     const method = (requestOptions.method ?? 'GET').toUpperCase();
-    if (path.startsWith('/auth/') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-      const csrfToken = await this.ensureCsrfToken();
-      if (csrfToken) {
-        headers['X-CSRF-Token'] = csrfToken;
-      }
+    const sendsBearerToken = authentication === 'default' && Boolean(this.accessToken);
+    const needsCsrfToken =
+      WRITE_METHODS.includes(method) && (!sendsBearerToken || path.startsWith('/auth/'));
+    if (needsCsrfToken) {
+      headers['X-CSRF-Token'] = await this.ensureCsrfToken();
     }
 
-    if (authentication === 'default' && this.accessToken) {
+    if (sendsBearerToken) {
       headers['Authorization'] = `Bearer ${this.accessToken}`;
     }
 
@@ -262,6 +281,12 @@ class ApiClient {
     };
 
     let res = await performRequest();
+
+    if (needsCsrfToken && res.status === 403 && (await isCsrfRejection(res))) {
+      this.csrfToken = null;
+      headers['X-CSRF-Token'] = await this.ensureCsrfToken();
+      res = await performRequest();
+    }
 
     if (
       res.status === 401 &&
@@ -335,7 +360,7 @@ class ApiClient {
   // ─── Health ──────────────────────────────────────────────────────────────
 
   async health() {
-    return this.request<{ status: string }>('/health');
+    return this.request<{ status: string; checks?: Record<string, string> }>('/health');
   }
 
   async getPlatformStats() {
@@ -348,6 +373,11 @@ export function createApiClient(baseUrl = API_URL) {
   return new ApiClient(baseUrl);
 }
 export { ApiError };
+
+async function isCsrfRejection(res: Response): Promise<boolean> {
+  const body: unknown = await res.clone().json().catch(() => null);
+  return isRecord(body) && typeof body['message'] === 'string' && /csrf/i.test(body['message']);
+}
 
 function isAuthSessionResponse(value: unknown): value is AuthSessionResponse {
   if (!isRecord(value) || !isRecord(value['user'])) return false;
