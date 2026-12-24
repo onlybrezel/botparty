@@ -97,8 +97,13 @@ wait_for_rendered_reload() {
 import { readFileSync, writeFileSync } from 'node:fs';
 const [sourceFile, marker] = process.argv.slice(2);
 const source = readFileSync(sourceFile, 'utf8');
-if (!source.includes('<section ')) throw new Error('Home page smoke fixture needs a section element');
-writeFileSync(sourceFile, source.replace('<section ', `<section data-dev-smoke="${marker}" `));
+// The last section is always shown, the ones before it need robots.
+const position = source.lastIndexOf('<section ');
+if (position < 0) throw new Error('Home page smoke fixture needs a section element');
+writeFileSync(
+  sourceFile,
+  `${source.slice(0, position)}<section data-dev-smoke="${marker}" ${source.slice(position + 9)}`,
+);
 NODE
   for _ in $(seq 1 30); do
     if response="$(curl --fail --silent "${probe_url}")" && [[ "$response" == *"$marker"* ]]; then return 0; fi

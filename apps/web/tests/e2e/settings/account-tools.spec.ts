@@ -50,7 +50,7 @@ test('appearance, usage data and notification preferences can be changed and res
     'Email me when my turn starts',
     'Email me when my robot goes offline',
   ]) {
-    const preference = page.getByRole('checkbox', { name: label });
+    const preference = page.getByRole('checkbox', { name: label, exact: true });
     const initialValue = await preference.isChecked();
     await page.getByText(label, { exact: true }).click();
     await expect(preference).toBeChecked({ checked: !initialValue });
@@ -86,7 +86,10 @@ test('appearance, usage data and notification preferences can be changed and res
 
 test('sign out of all devices revokes the visible browser session', async ({ page }) => {
   await signIn(page, 'viewer');
+  // The bell loads a moment after the page; its request must not run into the sign-out.
+  const notifications = page.waitForResponse(/\/api\/v1\/notifications$/);
   await page.goto('/settings');
+  await notifications;
   page.once('dialog', async (dialog) => {
     expect(dialog.message()).toContain('Sign out of every browser and device');
     await dialog.accept();

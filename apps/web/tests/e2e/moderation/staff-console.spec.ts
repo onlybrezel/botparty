@@ -32,7 +32,8 @@ test('administrators can use every staff section and edit a test account through
 
   await sections.getByRole('button', { name: 'System' }).click();
   await expect(page.getByRole('heading', { name: 'Status' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Recordings' })).toBeVisible();
+  // Recording is off unless the server switches it on.
+  await expect(page.getByRole('heading', { name: 'Recordings' })).toHaveCount(0);
 
   await sections.getByRole('button', { name: 'Robots' }).click();
   await expect(page.getByRole('button', { name: 'Edit Owner Test Robot' })).toBeVisible();
