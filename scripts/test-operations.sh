@@ -124,7 +124,7 @@ image="$(docker compose config --images redis | head -n 1)"
 cat > docker-compose.override.yml <<TEXT
 services:
   certbot: { image: '$image', entrypoint: [sleep, '900'], stop_grace_period: 0s }
-  gone: { image: '$image', entrypoint: [sleep, '900'], stop_grace_period: 0s }
+  gone: { image: '$image', network_mode: none, entrypoint: [sleep, '900'], stop_grace_period: 0s }
 TEXT
 docker compose --profile letsencrypt up -d --no-deps certbot gone
 rm docker-compose.override.yml
