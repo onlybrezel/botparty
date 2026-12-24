@@ -6,6 +6,8 @@ const API_PREFIX = '/api/v1';
 const PRIVATE_THUMBNAIL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWPQSDnxH4QZYAwATewJTUPIsxsAAAAASUVORK5CYII=';
 
+const PASSWORD = 'OwnerIsolation!2026';
+
 type RegisteredAccount = {
   context: APIRequestContext;
   token: string;
@@ -22,7 +24,7 @@ async function registerAccount(
     data: {
       username,
       email: `${username}@example.test`,
-      password: 'OwnerIsolation!2026',
+      password: PASSWORD,
       acceptedTermsVersion: LEGAL_POLICY_VERSIONS.TERMS,
       acceptedPrivacyVersion: LEGAL_POLICY_VERSIONS.PRIVACY,
     },
@@ -150,6 +152,7 @@ test('private robot data and files remain isolated between owners', async ({
 
     const foreignDeletion = await foreignContext.delete(`${API_PREFIX}/users/me`, {
       headers: bearer(foreign),
+      data: { password: PASSWORD },
     });
     expect(foreignDeletion.status()).toBe(204);
     const revokedForeignToken = await foreignContext.get(`${API_PREFIX}/users/me`, {
@@ -159,6 +162,7 @@ test('private robot data and files remain isolated between owners', async ({
 
     const ownerDeletion = await ownerContext.delete(`${API_PREFIX}/users/me`, {
       headers: bearer(owner),
+      data: { password: PASSWORD },
     });
     expect(ownerDeletion.status()).toBe(204);
     const revokedOwnerToken = await ownerContext.get(`${API_PREFIX}/users/me`, {
