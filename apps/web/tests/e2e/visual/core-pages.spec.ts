@@ -34,6 +34,7 @@ test('owner dashboard and admin console remain visually stable', async ({ page }
   await signIn(page, 'owner');
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'Owner Test Robot', level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot('owner-dashboard-desktop-dark.png', { fullPage: true });
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -54,6 +55,7 @@ test('owner dashboard and admin console remain visually stable', async ({ page }
     .getByRole('button', { name: 'Robots' })
     .click();
   await expect(page.getByRole('button', { name: 'Edit Owner Test Robot' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot('admin-moderation-desktop-dark.png', { fullPage: true });
 });
 
@@ -63,6 +65,7 @@ test('empty signed-in dashboard remains visually intentional', async ({ page }) 
   await signIn(page, 'viewer');
   await page.goto('/dashboard');
   await expect(page.getByText('No robots yet.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page).toHaveScreenshot('viewer-dashboard-empty-desktop-dark.png', {
     fullPage: true,
   });
