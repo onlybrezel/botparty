@@ -67,7 +67,7 @@ export class MailService implements OnModuleInit {
     return this.transportAvailable;
   }
 
-  async onModuleInit(): Promise<void> {
+  onModuleInit(): void {
     if (
       this.config.get('NODE_ENV', process.env['NODE_ENV'] ?? 'development') !== 'production'
     ) {
@@ -76,8 +76,13 @@ export class MailService implements OnModuleInit {
     if (!this.transport) {
       throw new Error('SMTP transport is required in production');
     }
+    // Not awaited: a slow mail server must not hold up the start.
+    void this.verifyTransport(this.transport);
+  }
+
+  private async verifyTransport(transport: NonNullable<typeof this.transport>): Promise<void> {
     try {
-      await this.transport.verify();
+      await transport.verify();
       this.transportAvailable = true;
       this.logger.log('SMTP transport verified');
     } catch (error) {
@@ -245,6 +250,8 @@ export class MailService implements OnModuleInit {
       port,
       secure,
       auth: user ? { user, pass } : undefined,
+      connectionTimeout: 5_000,
+      greetingTimeout: 5_000,
     });
   }
 
