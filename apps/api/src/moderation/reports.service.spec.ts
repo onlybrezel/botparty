@@ -5,6 +5,7 @@ function setup() {
   const prisma = {
     report: {
       create: jest.fn().mockResolvedValue({ id: 'report-1' }),
+      findFirst: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue({ id: 'report-1', status: 'RESOLVED' }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -30,6 +31,13 @@ describe('ReportsService', () => {
         },
       }),
     );
+  });
+
+  it('keeps one open report per person and subject', async () => {
+    const { service, prisma } = setup();
+    prisma.report.findFirst.mockResolvedValue({ id: 'report-0', status: 'OPEN' });
+    await expect(service.create('user-1', { robotId: 'robot-1', reason: 'Spam' })).resolves.toMatchObject({ id: 'report-0' });
+    expect(prisma.report.create).not.toHaveBeenCalled();
   });
 
   it('refuses a report about someone who does not exist', async () => {
