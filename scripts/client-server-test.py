@@ -27,7 +27,7 @@ server:
   url: http://nginx
   allow_insecure: true
 camera:
-  device: /dev/null   # the ffmpeg in this container turns it into a test picture
+  device: test
   width: 640
   height: 360
   fps: 15
@@ -115,8 +115,8 @@ class User:
         return command in moves(started)
 
 
-async def count_pictures(user, robot_id, seconds):
-    access = await user.call("POST", f"/livekit/token/viewer/{robot_id}", {})
+async def count_pictures(user, path, seconds):
+    access = await user.call("POST", path, {})
     room, counted, tasks = rtc.Room(), [0], []
 
     async def count(track):
@@ -154,6 +154,8 @@ async def main():
     robot_id = next(robot["id"] for robot in robots if robot["visibility"] == "PUBLIC")
     token = (await owner.call("POST", f"/robots/{robot_id}/regenerate-token", {}))["claimToken"]
 
+    await owner.call("PUT", f"/robots/{robot_id}", {"acl": {"video": "ALL"}})
+
     WORK.mkdir()
     (WORK / "config.yaml").write_text(CONFIG.format(token=token))
     (WORK / "config.yaml").chmod(0o600)
@@ -179,8 +181,9 @@ async def main():
         check("driving on works after a stop", await viewer.hold("left", 1))
         await viewer.press("stop")
 
-        pictures = await count_pictures(viewer, robot_id, 20)
-        check("the video arrives", pictures > 20, f"{pictures} pictures")
+        paths = [f"/livekit/token/viewer/{robot_id}"] + [f"/livekit/token/viewer-public/{robot_id}"] * 5
+        pictures = await asyncio.gather(*(count_pictures(viewer, path, 20) for path in paths))
+        check("the video arrives at six viewers", min(pictures) > 20, f"pictures: {pictures}")
 
         await viewer.hold("forward", 0.6)
         stopped = time.time()
@@ -189,6 +192,7 @@ async def main():
         await asyncio.sleep(0.5)
         check("it stays stopped", not await viewer.hold("forward", 1))
         await owner.call("POST", f"/robots/{robot_id}/actions", {"type": "reset_safety"})
+        await join_queue(viewer, robot_id)  # the emergency stop ended the turn
         end = time.monotonic() + 40
         moving = False
         while not moving and time.monotonic() < end:
