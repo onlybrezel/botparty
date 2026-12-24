@@ -204,6 +204,18 @@ describe('ModerationService moderation flows', () => {
     expect(redis.del).toHaveBeenCalledWith('moderation:guest:restriction:robot-1:guest:viewer-1');
   });
 
+  it('does not let the owner of a robot lock out site staff', async () => {
+    const { service, prisma } = buildService();
+    prisma.robot.findUnique.mockResolvedValue({ id: 'robot-1', ownerId: 'owner-1' });
+    prisma.user.findUnique.mockImplementation(({ where }) =>
+      Promise.resolve({ id: where.id, role: where.id === 'mod-1' ? 'MOD' : 'USER', username: where.id, displayName: null }),
+    );
+    await expect(
+      service.moderate('robot-1', { targetUserId: 'mod-1', action: ModerationActionType.BAN }, 'owner-1'),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.robotModerationEntry.create).not.toHaveBeenCalled();
+  });
+
   it('does not let a moderator ban an admin, but another admin can', async () => {
     const { service, prisma } = buildService();
     prisma.robot.findUnique.mockResolvedValue({ id: 'robot-1', ownerId: 'owner-1' });
