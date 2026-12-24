@@ -47,7 +47,7 @@ export function RobotList({ robots }: { robots: OwnerRobot[] }) {
           <Link
             href={roomHref(robot)}
             aria-label={`Open room of ${robot.name}`}
-            className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+            className={buttonVariants({ variant: 'secondary', size: 'sm', className: 'touch-target' })}
           >
             Open room
           </Link>

@@ -68,12 +68,12 @@ export default function ModPage() {
               </Button>
             ))}
             {isAdmin && releaseFeatures.billing ? (
-              <Link href="/mod/billing" className={buttonVariants({ variant: 'secondary' })}>
+              <Link href="/mod/billing" className={buttonVariants({ variant: 'secondary', className: 'touch-target' })}>
                 Billing
               </Link>
             ) : null}
             {isAdmin && releaseFeatures.payouts ? (
-              <Link href="/mod/payouts" className={buttonVariants({ variant: 'secondary' })}>
+              <Link href="/mod/payouts" className={buttonVariants({ variant: 'secondary', className: 'touch-target' })}>
                 Payouts
               </Link>
             ) : null}

@@ -74,6 +74,9 @@ export function StartRobot({
     return (
       <Section title="Connect it">
         <ConnectRobot robot={robot} code={code} onCode={onCode} />
+        <Button type="button" variant="secondary" onClick={onDone}>
+          Settings
+        </Button>
       </Section>
     );
   }
@@ -82,7 +85,7 @@ export function StartRobot({
     <Section title={`${robot.name} is online`}>
       <GoLiveChecklist robot={robot} missing={missing} onRobot={onRobot} />
       <div className="flex flex-wrap gap-2">
-        <Link href={roomHref(robot)} className={buttonVariants({ variant: 'secondary' })}>
+        <Link href={roomHref(robot)} className={buttonVariants({ variant: 'secondary', className: 'touch-target' })}>
           Open room
         </Link>
         <Button

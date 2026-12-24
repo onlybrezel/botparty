@@ -177,7 +177,7 @@ export function RobotsView({ isAdmin }: { isAdmin: boolean }) {
               <Link
                 href={`/robot/${robot.owner.username}/${robot.slug}`}
                 aria-label={`Open room of ${robot.name}`}
-                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+                className={buttonVariants({ variant: 'secondary', size: 'sm', className: 'touch-target' })}
               >
                 Open room
               </Link>

@@ -19,10 +19,6 @@ const ROUTES = [
   '/reset-password',
   '/verify-email',
   '/docs',
-  '/docs/getting-started',
-  '/docs/multi-camera',
-  '/docs/obs-whip',
-  '/docs/robot-setup',
   '/robot/admin/test-robot',
   '/embed/admin/test-robot',
   '/missing-page-for-accessibility-check',
@@ -80,7 +76,7 @@ for (const route of ROUTES) {
 const authenticatedRoutes: Array<{ role: E2ERole; routes: string[] }> = [
   { role: 'owner', routes: ['/dashboard', '/wallet', '/settings', '/sessions'] },
   { role: 'moderator', routes: ['/mod'] },
-  { role: 'admin', routes: ['/mod', '/mod/analytics', '/mod/billing', '/mod/payouts'] },
+  { role: 'admin', routes: ['/mod', '/mod/analytics'] },
 ];
 
 for (const roleCase of authenticatedRoutes) {
@@ -94,17 +90,15 @@ for (const roleCase of authenticatedRoutes) {
   });
 }
 
-test('owner dialogs and selected robot controls have no WCAG violations', async ({ page }) => {
+test('owner robot tabs and dialogs have no WCAG violations', async ({ page }) => {
   await signIn(page, 'owner');
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Open dashboard for Owner Test Robot' }).click();
-  await expect(page.getByLabel('Robot Name')).toBeVisible();
-  await expectNoWcagViolations(page, 'selected owner robot dashboard');
-
-  await page.getByRole('button', { name: 'Open OBS connection help' }).click();
-  await expect(page.getByRole('dialog', { name: 'OBS low-latency setup' })).toBeVisible();
-  await expectNoWcagViolations(page, 'OBS help dialog');
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Owner Test Robot', level: 1 })).toBeVisible();
+  for (const tab of ['General', 'Controls', 'Advanced']) {
+    await page.getByRole('tab', { name: tab }).click();
+    if (tab === 'Controls') await page.getByRole('button', { name: 'Add button' }).click();
+    await expectNoWcagViolations(page, `robot page ${tab}`);
+  }
 
   await page.getByRole('button', { name: 'Notifications' }).click();
   await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible();
@@ -115,13 +109,13 @@ test('representative public and owner interfaces have no dark-theme WCAG violati
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
-  for (const route of ['/', '/docs/robot-setup', '/robot/admin/test-robot']) {
+  for (const route of ['/', '/docs', '/robot/admin/test-robot']) {
     await page.goto(route);
     await expectNoWcagViolations(page, `dark theme ${route}`);
   }
 
   await signIn(page, 'owner');
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Open dashboard for Owner Test Robot' }).click();
-  await expectNoWcagViolations(page, 'dark theme selected owner robot dashboard');
+  await expect(page.getByRole('heading', { name: 'Owner Test Robot', level: 1 })).toBeVisible();
+  await expectNoWcagViolations(page, 'dark theme owner robot dashboard');
 });

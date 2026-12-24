@@ -148,7 +148,7 @@ export function RobotPage({
         <h1 className="min-w-0 break-words text-2xl font-black sm:text-3xl">{robot.name}</h1>
         <RobotStatusBadge robot={robot} />
         <div className="flex flex-wrap gap-2 sm:ml-auto">
-          <Link href={roomHref(robot)} className={buttonVariants({ variant: 'secondary' })}>
+          <Link href={roomHref(robot)} className={buttonVariants({ variant: 'secondary', className: 'touch-target' })}>
             Open room
           </Link>
           <Button
@@ -209,7 +209,7 @@ export function RobotPage({
             aria-controls="robot-tab-panel"
             tabIndex={tab === name ? 0 : -1}
             onClick={() => setTab(name)}
-            className={`flex-1 border-b-2 px-4 py-3 text-sm font-semibold transition-colors sm:flex-none ${
+            className={`flex-1 border-b-2 px-2 py-3 text-sm font-semibold transition-colors sm:flex-none sm:px-4 ${
               tab === name
                 ? 'border-[var(--primary)] text-[var(--foreground)]'
                 : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'

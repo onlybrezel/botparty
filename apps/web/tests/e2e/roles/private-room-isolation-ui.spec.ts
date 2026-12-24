@@ -32,15 +32,17 @@ test('a private room created in the UI stays hidden from another signed-in owner
   const slug = `private-${suffix.replaceAll('_', '-')}`.slice(0, 50);
 
   await registerThroughTheForm(page, firstOwner, `${firstOwner}@example.test`);
-  await page.getByPlaceholder('Robot name').fill(robotName);
-  await page.getByPlaceholder('custom-slug (optional)').fill(slug);
-  await expect(page.locator('select').first()).toHaveValue('PRIVATE');
+  await page.getByLabel('Name', { exact: true }).fill(robotName);
   await page.getByRole('button', { name: 'Create robot' }).click();
-  await expect(
-    page.getByText('Robot created. You can now copy the claim token into your client config.'),
-  ).toBeVisible();
+  await expect(page.getByText('This code is shown only once.')).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Make public' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Advanced' }).click();
+  await page.getByLabel('Web address').fill(slug);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
   const privateRoomHref = await page
-    .getByRole('link', { name: 'Open', exact: true })
+    .getByRole('link', { name: 'Open room', exact: true })
     .getAttribute('href');
   expect(privateRoomHref).toBe(`/robot/${firstOwner}/${slug}`);
 

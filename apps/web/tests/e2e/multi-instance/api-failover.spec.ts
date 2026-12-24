@@ -37,7 +37,7 @@ test('an active browser session remains usable while one API instance is restart
   await waitForOrchestratorSignal('failover-stopped');
 
   await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Robots', exact: true })).toBeVisible({
+  await expect(page.getByRole('heading', { name: 'Owner Test Robot', level: 1 })).toBeVisible({
     timeout: 15_000,
   });
   await page.goto('/settings');
