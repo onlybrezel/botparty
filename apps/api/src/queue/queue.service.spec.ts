@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@botparty/prisma';
 import { QueueService } from './queue.service';
 
 const mockPrisma = {
@@ -51,6 +52,12 @@ const mockConfig = {
   get: jest.fn(),
 };
 
+const mockLive = {
+  currentDriver: jest.fn(),
+  getRestriction: jest.fn(),
+  isInRoom: jest.fn(),
+};
+
 describe('QueueService', () => {
   let service: QueueService;
 
@@ -79,6 +86,9 @@ describe('QueueService', () => {
     mockRedis.publish.mockResolvedValue(undefined);
     mockRedis.smembers.mockResolvedValue([]);
     mockConfig.get.mockReturnValue(undefined);
+    mockLive.currentDriver.mockReturnValue(null);
+    mockLive.getRestriction.mockResolvedValue(null);
+    mockLive.isInRoom.mockReturnValue(true);
 
 
     // Directly instantiate with mocked deps to avoid NestJS DI token issues
@@ -87,6 +97,7 @@ describe('QueueService', () => {
       mockRedis,
       mockRobotsService,
       mockConfig,
+      mockLive,
     );
   });
 
@@ -95,6 +106,36 @@ describe('QueueService', () => {
       mockRobotsService.getAccessPolicy.mockResolvedValueOnce({ control: 'DISABLED' });
 
       await expect(service.join('robot-1', 'user-1')).rejects.toThrow(ForbiddenException);
+    });
+
+    it.each([
+      ['BAN', 'You are banned from this robot'],
+      ['TIMEOUT', 'You are timed out on this robot'],
+    ])('keeps people with an active %s out of the queue', async (action, message) => {
+      mockLive.getRestriction.mockResolvedValue({ action });
+
+      await expect(service.join('robot-1', 'user-1')).rejects.toThrow(message);
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('tries again after a serialization failure in a raw query', async () => {
+      const rawFailure = new Prisma.PrismaClientKnownRequestError(
+        'Raw query failed. Code: `40001`. Message: `could not serialize access due to concurrent update`',
+        { code: 'P2010', clientVersion: '7.0.0', meta: {} },
+      );
+      const conflict = new Prisma.PrismaClientKnownRequestError('conflict', { code: 'P2034', clientVersion: '7.0.0' });
+      mockPrisma.$transaction.mockRejectedValueOnce(rawFailure).mockRejectedValueOnce(conflict);
+      mockPrisma.queueEntry.create.mockResolvedValueOnce({ id: 'entry-1', position: 1 });
+
+      await expect(service.join('robot-1', 'user-1')).resolves.toEqual({ id: 'entry-1', position: 1 });
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(3);
+
+      const broken = new Prisma.PrismaClientKnownRequestError('Raw query failed. Code: `42P01`', {
+        code: 'P2010',
+        clientVersion: '7.0.0',
+      });
+      mockPrisma.$transaction.mockRejectedValueOnce(broken);
+      await expect(service.leave('robot-1', 'user-1')).rejects.toBe(broken);
     });
 
     it('throws ForbiddenException if robot is offline', async () => {
@@ -130,6 +171,7 @@ describe('QueueService', () => {
         mockRedis,
         mockRobotsService,
         mockConfig,
+        mockLive,
       );
       mockRobotsService.getAccessPolicy.mockResolvedValueOnce({ control: 'ENABLED' });
       mockRobotsService.findById.mockResolvedValueOnce({ status: 'ONLINE' });
@@ -224,6 +266,30 @@ describe('QueueService', () => {
       const result = await service.getQueue('robot-1');
       expect(result).toHaveLength(2);
     });
+
+    it('never lets votes or priority replace the driver, and counts only voters in the room', async () => {
+      const entry = (userId: string, minutes: number, isPriority = false) => ({
+        id: `entry-${userId}`, userId, isPriority, joinedAt: new Date(minutes * 60_000),
+      });
+      mockPrisma.robot.findUnique.mockResolvedValue({ queueMode: 'VOTING' });
+      mockPrisma.queueEntry.findMany.mockResolvedValue([
+        entry('driver', 3), entry('first', 1), entry('popular', 2),
+      ]);
+      mockLive.currentDriver.mockReturnValue('driver');
+      mockLive.isInRoom.mockImplementation((_robotId: string, userId: string) => userId !== 'gone');
+      mockRedis.hgetall.mockResolvedValue({ viewer: 'popular', gone: 'first', popular: 'popular' });
+
+      const queue = await service.getQueue('robot-1');
+
+      expect(queue.map(({ userId, votes, position }) => [userId, votes, position])).toEqual([
+        ['driver', 0, 1], ['popular', 1, 2], ['first', 0, 3],
+      ]);
+
+      mockPrisma.robot.findUnique.mockResolvedValue({ queueMode: 'FIRST_COME' });
+      mockPrisma.queueEntry.findMany.mockResolvedValue([entry('paid', 4, true), entry('driver', 3)]);
+      const firstCome = await service.getQueue('robot-1');
+      expect(firstCome.map(({ userId }) => userId)).toEqual(['driver', 'paid']);
+    });
   });
 
   describe('getQueueForRequester', () => {
@@ -304,39 +370,38 @@ describe('QueueService', () => {
       await expect(service.vote('robot-1', 'user-2', 'user-1')).resolves.toBeNull();
     });
 
-    it('throws ForbiddenException when the voter is not in the queue', async () => {
-      mockPrisma.robot.findUnique.mockResolvedValueOnce({ queueMode: 'VOTING' });
-      mockRobotsService.validateRoomAccess.mockResolvedValueOnce(true);
-      mockPrisma.queueEntry.findUnique
-        .mockResolvedValueOnce({ id: 'target-entry', userId: 'user-2' })
-        .mockResolvedValueOnce(null);
+    it('needs the voter to be in the room and refuses votes for the driver', async () => {
+      mockPrisma.robot.findUnique.mockResolvedValue({ queueMode: 'VOTING' });
+      mockPrisma.queueEntry.findUnique.mockResolvedValue({ id: 'target-entry', userId: 'user-2' });
+      mockLive.isInRoom.mockReturnValue(false);
+      await expect(service.vote('robot-1', 'user-2', 'user-1')).rejects.toThrow('Open the robot page to vote');
 
-      await expect(service.vote('robot-1', 'user-2', 'user-1')).rejects.toThrow(ForbiddenException);
+      mockLive.isInRoom.mockReturnValue(true);
+      mockLive.currentDriver.mockReturnValue('user-2');
+      await expect(service.vote('robot-1', 'user-2', 'user-1')).rejects.toThrow('This person is already driving');
+      expect(mockRedis.hset).not.toHaveBeenCalled();
     });
 
     it('throws ConflictException when vote cooldown is active', async () => {
       mockPrisma.robot.findUnique.mockResolvedValueOnce({ queueMode: 'VOTING' });
       mockRobotsService.validateRoomAccess.mockResolvedValueOnce(true);
       mockPrisma.queueEntry.findUnique
-        .mockResolvedValueOnce({ id: 'target-entry', userId: 'user-2' })
-        .mockResolvedValueOnce({ id: 'voter-entry' });
+        .mockResolvedValueOnce({ id: 'target-entry', userId: 'user-2' });
       mockRedis.set.mockResolvedValueOnce(null);
 
       await expect(service.vote('robot-1', 'user-2', 'user-1')).rejects.toThrow(ConflictException);
     });
 
-    it('stores the ballot, recomputes vote counts, and publishes the update', async () => {
+    it('counts the vote of someone who only watches', async () => {
       mockPrisma.robot.findUnique
         .mockResolvedValueOnce({ queueMode: 'VOTING' })
         .mockResolvedValueOnce({ queueMode: 'VOTING' });
       mockRobotsService.validateRoomAccess.mockResolvedValueOnce(true);
       mockPrisma.queueEntry.findUnique
-        .mockResolvedValueOnce({ id: 'target-entry', userId: 'user-2' })
-        .mockResolvedValueOnce({ id: 'voter-entry' })
-        .mockResolvedValueOnce({ id: 'target-entry', userId: 'user-2', votes: 1 });
+        .mockResolvedValueOnce({ id: 'target-entry', userId: 'user-2' });
       mockPrisma.queueEntry.findMany.mockResolvedValueOnce([
         { id: 'target-entry', userId: 'user-2', votes: 0 },
-        { id: 'voter-entry', userId: 'user-1', votes: 0 },
+        { id: 'other-entry', userId: 'user-3', votes: 0 },
       ]);
       mockRedis.hgetall.mockResolvedValueOnce({ 'user-1': 'user-2' });
 
@@ -352,19 +417,6 @@ describe('QueueService', () => {
       expect(mockRedis.publish).toHaveBeenCalledWith(
         'queue:robot-1',
         expect.stringContaining('"type":"vote"'),
-      );
-    });
-  });
-
-  describe('clearQueue', () => {
-    it('deletes queue entries, clears ballots, and broadcasts the reset', async () => {
-      await service.clearQueue('robot-1');
-
-      expect(mockPrisma.queueEntry.deleteMany).toHaveBeenCalledWith({ where: { robotId: 'robot-1' } });
-      expect(mockRedis.del).toHaveBeenCalledWith('queue:ballots:robot-1');
-      expect(mockRedis.publish).toHaveBeenCalledWith(
-        'queue:robot-1',
-        expect.stringContaining('"type":"clear"'),
       );
     });
   });

@@ -4,9 +4,7 @@ import { RobotsService } from '../robots/robots.service';
 import { RobotWebhookService } from '../robots/robot-webhook.service';
 import { RecordingAdminService } from '../moderation/recording-admin.service';
 import { AnalyticsService } from '../analytics/analytics.service';
-import { Prisma } from '@botparty/prisma';
 type SessionsDatabase = {
-  $executeRaw: PrismaService['$executeRaw'];
   $transaction: PrismaService['$transaction'];
   robot: Pick<PrismaService['robot'], 'findUnique'>;
   session: Pick<PrismaService['session'], 'findFirst' | 'findMany' | 'findUnique' | 'update'>;
@@ -62,7 +60,7 @@ export class SessionsService {
     return session;
   }
 
-  async end(sessionId: string) {
+  async end(sessionId: string, stats?: { totalCommands: number; peakViewers: number }) {
     const session = await this.prisma.session.findUnique({ where: { id: sessionId } });
     if (!session || session.status === 'ENDED') return session;
 
@@ -75,6 +73,7 @@ export class SessionsService {
         status: 'ENDED',
         endedAt: now,
         durationMs,
+        ...stats,
       },
     });
     this.analytics
@@ -160,10 +159,8 @@ export class SessionsService {
       startedAt: session.startedAt,
       endedAt: session.endedAt,
       durationMs: session.durationMs,
-      recordingUrl: session.recordingUrl,
       peakViewers: session.peakViewers,
       totalCommands: session.totalCommands,
-      avgLatencyMs: session.avgLatencyMs,
       metadata: session.metadata,
       robot: {
         id: session.robot.id,
@@ -196,25 +193,6 @@ export class SessionsService {
   ) {
     await this.assertCanViewRobotSessions(robotId, requesterId, roomAccessToken, guestSessionId);
     return this.getActiveSessionUnsafe(robotId);
-  }
-
-  async endAllActiveSessions() {
-    const now = new Date();
-    const reconciled = await this.prisma.$executeRaw(Prisma.sql`
-      UPDATE sessions
-      SET
-        status = 'ENDED',
-        "endedAt" = ${now},
-        "durationMs" = LEAST(
-          2147483647,
-          GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (${now} - "startedAt")) * 1000))
-        )::int
-      WHERE status = 'ACTIVE'
-    `);
-
-    if (reconciled > 0) {
-      this.logger.log(`Reconciled ${reconciled} orphaned active session(s) on startup`);
-    }
   }
 
   async findActiveForTurnRecovery(robotId: string) {

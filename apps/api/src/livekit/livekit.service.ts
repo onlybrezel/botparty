@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AccessToken, EgressClient, IngressClient, IngressInput, RoomServiceClient } from 'livekit-server-sdk';
 import { EncodedFileOutput, EncodedFileType, S3Upload, TrackType } from '@livekit/protocol';
 import { PrismaService } from '../prisma/prisma.service';
+import { LiveRobots } from '../gateway/live-robots';
 import {
   resolveS3CompatibleStorageConfig,
   type S3CompatibleStorageConfig,
@@ -74,6 +75,7 @@ export class LivekitService {
     private readonly config: { get(key: string): unknown; getOrThrow(key: string): unknown },
     @Inject(PrismaService)
     private readonly prisma: { recording: Pick<PrismaService['recording'], 'create' | 'updateMany'> },
+    @Inject(LiveRobots) private readonly live: Pick<LiveRobots, 'setRecording'>,
   ) {
     const readRequired = (key: string): string => {
       const value = config.getOrThrow(key);
@@ -161,20 +163,18 @@ export class LivekitService {
   }
 
   /**
-   * Generate a LiveKit token for a viewer/controller.
-   * Viewers subscribe to video. Controllers can also send DataChannel commands.
+   * Generate a LiveKit token for a viewer. Viewers only watch; commands go through our own server.
    */
   async generateViewerToken(
     robotId: string,
     userId: string,
     username: string,
-    canControl: boolean,
   ): Promise<string> {
     const roomName = `robot-${robotId}`;
     const at = new AccessToken(this.apiKey, this.apiSecret, {
       identity: `user-${userId}`,
       name: username,
-      ttl: canControl ? '2m' : '15m',
+      ttl: '15m',
     });
 
     at.addGrant({
@@ -182,10 +182,9 @@ export class LivekitService {
       roomJoin: true,
       canPublish: false,
       canSubscribe: true,
-      canPublishData: canControl, // Only controllers can send DataChannel
+      canPublishData: false,
     });
 
-    this.logger.debug(`Generated viewer token for ${username} (control: ${canControl})`);
     return await at.toJwt();
   }
 
@@ -204,13 +203,32 @@ export class LivekitService {
     return this.roomService.listParticipants(roomName);
   }
 
-  async revokeController(robotId: string, userId: string): Promise<void> {
+  /** For banned users. Everyone else keeps watching after their turn. */
+  async removeViewer(robotId: string, userId: string): Promise<void> {
+    await this.removeParticipant(`robot-${robotId}`, `user-${userId}`);
+  }
+
+  /** Ends the video of a robot that lost its access. */
+  async removeRobot(robotId: string): Promise<void> {
     const roomName = `robot-${robotId}`;
-    try {
-      await this.roomService.removeParticipant(roomName, `user-${userId}`);
-    } catch (error) {
-      this.logger.debug(`Controller participant already absent from ${roomName}: ${(error as Error).message}`);
+    for (const { identity } of await this.safeListParticipants(roomName)) {
+      if (identity.startsWith('robot-')) await this.removeParticipant(roomName, identity);
     }
+  }
+
+  private async removeParticipant(roomName: string, identity: string): Promise<void> {
+    try {
+      await this.roomService.removeParticipant(roomName, identity);
+    } catch (error) {
+      this.logger.debug(`${identity} is not in ${roomName}: ${(error as Error).message}`);
+    }
+  }
+
+  /** After a restart we do not know yet whether a recording is running. */
+  async refreshRecordingState(robotId: string): Promise<void> {
+    await this.getRoomRecordingStatus(robotId).catch((error: unknown) => {
+      this.logger.debug(`Recording state unknown for ${robotId}: ${(error as Error).message}`);
+    });
   }
 
   async getRoomRecordingStatus(robotId: string): Promise<RecordingStatus> {
@@ -226,7 +244,14 @@ export class LivekitService {
     const room = rooms.find((entry) => entry.name === roomName) ?? null;
     const participants = room ? await this.roomService.listParticipants(roomName) : [];
     const trackCameraLookup = this.buildTrackCameraLookup(participants);
-    return this.toRecordingStatus(roomName, activeEgress, Boolean(room?.activeRecording), trackCameraLookup);
+    const status = this.toRecordingStatus(
+      roomName,
+      activeEgress,
+      Boolean(room?.activeRecording),
+      trackCameraLookup,
+    );
+    this.live.setRecording(robotId, status.active);
+    return status;
   }
 
   async startRoomRecording(robotId: string, sessionId: string): Promise<RecordingStatus> {
@@ -274,6 +299,7 @@ export class LivekitService {
         `start room recording${target.cameraId ? ` (${target.cameraId})` : ''}`,
       );
       created.push(session);
+      this.live.setRecording(robotId, true);
       if (session.egressId) {
         await this.prisma.recording.create({
           data: {
@@ -308,6 +334,7 @@ export class LivekitService {
     );
 
     await this.waitForActiveEgressCount(roomName, 0);
+    this.live.setRecording(robotId, false);
     if (egressIds.length > 0) {
       await this.prisma.recording.updateMany({
         where: { egressId: { in: egressIds }, endedAt: null },
@@ -621,6 +648,8 @@ export class LivekitService {
       : 'sessions/{session_id}/{camera_id}-{time}.mp4';
     return this.resolveRecordingTemplate(template, roomName, cameraId)
       .replaceAll('{session_id}', this.sanitizePathSegment(sessionId))
+      // LiveKit would fill this in itself, but then we would not know the file name.
+      .replaceAll('{time}', new Date().toISOString().slice(0, 19).replaceAll(':', ''))
       .split(/[\\/]+/)
       .filter(Boolean)
       .join('/');

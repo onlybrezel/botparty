@@ -9,6 +9,7 @@ import {
 } from '@nestjs/websockets';
 import { BeforeApplicationShutdown, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { SkipThrottle } from '@nestjs/throttler';
 import { JwtService } from '@nestjs/jwt';
 import { Server } from 'ws';
 import { WS_EVENTS } from '@botparty/shared';
@@ -22,6 +23,8 @@ import { AuthService } from '../auth/auth.service';
 import { WalletService } from '../wallet/wallet.service';
 import { LivekitService } from '../livekit/livekit.service';
 import type { WsClient } from './gateway-types';
+import { EmergencyStops } from './emergency-stops';
+import { LiveRobots, type LiveGateway } from './live-robots';
 import { ChatHandler } from './chat.handler';
 import { ControlHandler } from './control.handler';
 import { GatewayRuntimeSupport } from './gateway-runtime.support';
@@ -33,6 +36,8 @@ import { TurnHandler } from './turn.handler';
 import { FeatureFlagsService } from '../common/feature-flags.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
+// Events have their own limits per client. The HTTP limit would count all clients together.
+@SkipThrottle()
 @WebSocketGateway({
   path: '/ws',
   cors: {
@@ -40,15 +45,15 @@ import { NotificationsService } from '../notifications/notifications.service';
   },
 })
 export class BotGateway
-  implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit, OnModuleDestroy, BeforeApplicationShutdown
+  implements OnGatewayConnection, OnGatewayDisconnect, OnModuleInit, OnModuleDestroy, BeforeApplicationShutdown, LiveGateway
 {
   @WebSocketServer()
   declare server: Server;
 
   private readonly logger = new Logger(BotGateway.name);
   private readonly runtime: GatewayRuntimeSupport;
-  private readonly clients: Map<string, WsClient>;
-  private readonly robotClients: Map<string, WsClient>;
+  private readonly emergencyStops: EmergencyStops;
+  private readonly lastResetAt = new Map<string, number>();
   private readonly roomHandler: RoomHandler;
   private readonly turnHandler: TurnHandler;
   private readonly moderationEnforcer: ModerationEnforcerHandler;
@@ -57,105 +62,123 @@ export class BotGateway
   private readonly redisPubSub: RedisPubSubHandler;
   private readonly robotRuntimeHandler: RobotRuntimeHandler;
   private readonly robotDisconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  private turnReconciliationTimer: ReturnType<typeof setInterval> | null = null;
+  private reconcileTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private readonly robotsService: RobotsService,
-    private readonly sessionsService: SessionsService,
-    private readonly queueService: QueueService,
-    private readonly redis: RedisService,
-    private readonly moderationService: ModerationService,
-    private readonly jwtService: JwtService,
-    private readonly authService: AuthService,
-    private readonly controlsService: ControlsService,
-    private readonly configService: ConfigService,
-    private readonly walletService: WalletService,
+    sessionsService: SessionsService,
+    queueService: QueueService,
+    redis: RedisService,
+    moderationService: ModerationService,
+    jwtService: JwtService,
+    authService: AuthService,
+    controlsService: ControlsService,
+    configService: ConfigService,
+    walletService: WalletService,
     private readonly livekitService: LivekitService,
-    private readonly featureFlags: FeatureFlagsService,
-    private readonly notifications: NotificationsService,
+    featureFlags: FeatureFlagsService,
+    notifications: NotificationsService,
+    private readonly live: LiveRobots,
   ) {
-    this.runtime = new GatewayRuntimeSupport(
-      this.redis,
-      this.authService,
-      this.jwtService,
-      this.configService,
-      this.logger,
-    );
-    this.clients = this.runtime.clients;
-    this.robotClients = this.runtime.robotClients;
-    this.roomHandler = new RoomHandler(this.runtime, this.robotsService, this.moderationService);
+    this.runtime = new GatewayRuntimeSupport(redis, authService, jwtService, configService, this.logger);
+    this.emergencyStops = new EmergencyStops(redis);
+    live.attach(this);
+
+    const broadcastToRoom = this.runtime.broadcastToRoom.bind(this.runtime);
+    const getOpenRobotClient = this.runtime.getOpenRobotClient.bind(this.runtime);
+    const sendToRobot = this.runtime.sendToRobot.bind(this.runtime);
+    const buildCommandMetadata = this.runtime.buildCommandMetadata.bind(this.runtime);
+    const getRestriction = this.getRestriction.bind(this);
+    const currentDriver = live.currentDriver.bind(live);
+
+    this.roomHandler = new RoomHandler(this.runtime, robotsService, {
+      getRestriction,
+      roomState: async (robotId) => {
+        const turn = live.turns.get(robotId);
+        return {
+          emergencyStop: await this.emergencyStops.load(robotId),
+          recording: live.isRecording(robotId),
+          turn: turn
+            ? { sessionId: turn.sessionId, userId: turn.userId, username: turn.username, expiresAt: turn.expiresAt }
+            : null,
+        };
+      },
+      userLeft: (robotId, userId) => {
+        if (currentDriver(robotId) === userId) this.runtime.sendRobotStop(robotId, 'Driver disconnected');
+      },
+    });
     this.turnHandler = new TurnHandler(
       {
-        robotClients: this.robotClients,
-        getActiveTurn: (robotId) => this.runtime.activeTurns.get(robotId),
-        hasLocalActiveTurn: (robotId) => this.runtime.activeTurns.hasLocal(robotId),
-        isTurnOwner: (state) => state.ownerId === this.runtime.instanceId && state.leaseExpiresAt > Date.now(),
-        acquireActiveTurn: (robotId, state) => this.runtime.activeTurns.acquire(robotId, state),
-        clearActiveTurn: (robotId, expected) => this.runtime.activeTurns.clear(robotId, expected),
-        getTurnTimeout: (robotId) => this.runtime.getTurnTimeout(robotId),
-        setTurnTimeout: (robotId, timer) => this.runtime.setTurnTimeout(robotId, timer),
-        clearTurnTimeout: (robotId) => this.runtime.clearTurnTimeout(robotId),
-        broadcastToRoom: (robotId, event, data, excludeClientId) =>
-          this.runtime.broadcastToRoom(robotId, event, data, excludeClientId),
+        turns: live.turns,
+        isRobotConnected: (robotId) => Boolean(getOpenRobotClient(robotId)),
+        isStopped: (robotId) => this.emergencyStops.current(robotId) !== null,
+        isInRoom: (robotId, userId) => this.runtime.isInRoom(robotId, userId),
+        viewerCount: (robotId) => this.runtime.viewerCount(robotId),
+        broadcastToRoom,
         sendRobotStop: (robotId, reason) => this.runtime.sendRobotStop(robotId, reason),
-        revokeController: (robotId, userId) => this.livekitService.revokeController(robotId, userId),
       },
-      this.robotsService,
-      this.sessionsService,
-      this.queueService,
-      this.notifications,
+      robotsService,
+      sessionsService,
+      queueService,
+      notifications,
     );
     this.moderationEnforcer = new ModerationEnforcerHandler(
       {
-        clients: this.clients,
-        getActiveTurn: (robotId) => this.runtime.activeTurns.get(robotId),
-        clearTurnState: (robotId, reason) => this.clearTurnState(robotId, reason),
+        clients: this.runtime.clients,
+        currentDriver,
+        finishTurn: (robotId, reason) => this.turnHandler.finish(robotId, reason),
         leaveRoom: (client) => this.roomHandler.leaveRoom(client),
+        removeViewer: (robotId, userId) => livekitService.removeViewer(robotId, userId),
       },
-      this.queueService,
+      queueService,
+      moderationService,
+      redis,
     );
-    const handlerCtx = {
-      broadcastToRoom: (robotId: string, event: string, data: unknown, excludeClientId?: string) =>
-        this.runtime.broadcastToRoom(robotId, event, data, excludeClientId),
-      getOpenRobotClient: (robotId: string) => this.runtime.getOpenRobotClient(robotId),
-      buildCommandMetadata: (client: WsClient, robotId: string, ownerId?: string | null) =>
-        this.runtime.buildCommandMetadata(client, robotId, ownerId),
-      reserveChatMessage: async (actorId: string, clientMessageId: string) =>
-        (await this.redis.set(`chat:dedupe:${actorId}:${clientMessageId}`, '1', 'EX', 86_400, 'NX')) === 'OK',
-      consumeControlCooldown: async (client: WsClient, robotId: string, command: string, cooldownMs: number) =>
-        this.consumeControlCooldown(client, robotId, command, cooldownMs),
-      isRoomModerator: (client: WsClient, ownerId?: string | null) =>
-        this.runtime.isRoomModerator(client, ownerId),
-      triggerEmergencyStop: (robotId: string, reason: string) =>
-        this.runtime.triggerEmergencyStop(robotId, reason),
-    };
-    this.chatHandler = new ChatHandler(handlerCtx, this.robotsService, this.moderationService);
+    this.chatHandler = new ChatHandler(
+      {
+        broadcastToRoom,
+        getOpenRobotClient,
+        sendToRobot,
+        buildCommandMetadata,
+        getRestriction,
+        reserveChatMessage: async (actorId, clientMessageId) =>
+          (await redis.set(`chat:dedupe:${actorId}:${clientMessageId}`, '1', 'EX', 86_400, 'NX')) === 'OK',
+      },
+      robotsService,
+      moderationService,
+    );
     this.controlHandler = new ControlHandler(
-      handlerCtx,
-      this.robotsService,
-      this.moderationService,
-      this.queueService,
-      this.controlsService,
-      this.walletService,
-      this.featureFlags,
+      {
+        broadcastToRoom,
+        getOpenRobotClient,
+        buildCommandMetadata,
+        getRestriction,
+        currentDriver,
+        currentStop: (robotId) => this.emergencyStops.current(robotId),
+        consumeControlCooldown: this.runtime.consumeControlCooldown.bind(this.runtime),
+        isRoomModerator: this.runtime.isRoomModerator.bind(this.runtime),
+        commandSent: (robotId) => {
+          const turn = live.turns.get(robotId);
+          if (turn) turn.commands += 1;
+        },
+      },
+      robotsService,
+      controlsService,
+      walletService,
+      featureFlags,
     );
-    this.robotRuntimeHandler = new RobotRuntimeHandler(
-      this.runtime,
-      this.robotsService,
-      this.queueService,
-      (robotId, queue) => this.syncTurnLifecycle(robotId, queue),
-    );
-    this.redisPubSub = new RedisPubSubHandler(this.redis, this.queueService, {
-      instanceId: this.runtime.instanceId,
-      hasOpenRobotClient: (robotId) => Boolean(this.runtime.getOpenRobotClient(robotId)),
-      hasLocalActiveTurn: (robotId) => this.runtime.activeTurns.hasLocal(robotId),
-      syncTurnLifecycle: (robotId, queue) => this.syncTurnLifecycle(robotId, queue),
-      clearTurnState: (robotId, reason) => this.clearTurnState(robotId, reason),
-      broadcastToRoomLocally: (robotId, event, data, excludeClientId) =>
-        this.runtime.broadcastToRoomLocally(robotId, event, data, excludeClientId),
-      enforceModerationEvent: (robotId, payload) => this.enforceModerationEvent(robotId, payload),
-      buildModerationSystemMessage: (event, data) => this.buildModerationSystemMessage(event, data),
-      broadcastSystemLocally: (event, data) => this.runtime.broadcastSystemLocally(event, data),
+    this.robotRuntimeHandler = new RobotRuntimeHandler(this.runtime, robotsService, {
+      robotConnected: (robotId) => this.robotConnected(robotId),
+      currentDriver,
+      emergencyStop: (robotId, by) => this.emergencyStop(robotId, by),
+      robotReportsStopped: (robotId) => this.robotReportsStopped(robotId),
+      getRestriction,
+    });
+    this.redisPubSub = new RedisPubSubHandler(redis, queueService, {
+      syncTurn: (robotId) => this.turnHandler.sync(robotId),
+      broadcastToRoom,
+      enforceModerationEvent: (robotId, payload) => this.moderationEnforcer.enforce(robotId, payload),
+      buildModerationSystemMessage: (event, data) => this.moderationEnforcer.buildSystemMessage(event, data),
     });
   }
 
@@ -163,16 +186,19 @@ export class BotGateway
     await this.redisPubSub.start();
     this.runtime.start();
     await this.controlHandler.reconcilePendingCommands();
-    this.turnReconciliationTimer = setInterval(() => {
-      void this.reconcileTurnLeases();
+    this.reconcileTimer = setInterval(() => {
+      void this.turnHandler.reconcile().catch((error: unknown) => {
+        this.logger.warn(`Queue check failed: ${(error as Error).message}`);
+      });
     }, 5_000);
   }
 
   async onModuleDestroy() {
     this.controlHandler.shutdown();
+    this.turnHandler.shutdown();
     this.runtime.stop();
     await this.redisPubSub.stop();
-    if (this.turnReconciliationTimer) clearInterval(this.turnReconciliationTimer);
+    if (this.reconcileTimer) clearInterval(this.reconcileTimer);
     for (const timer of this.robotDisconnectTimers.values()) clearTimeout(timer);
   }
 
@@ -207,15 +233,6 @@ export class BotGateway
     return this.roomHandler.handleJoin(client, data);
   }
 
-  @SubscribeMessage('room:ping')
-  async handleRoomPing(@ConnectedSocket() client: WsClient, @MessageBody() data: unknown) {
-    if (!this.runtime.checkEventRateLimit(client, 'room:ping')) {
-      return;
-    }
-
-    return this.roomHandler.handlePing(client, data);
-  }
-
   @SubscribeMessage(WS_EVENTS.ROBOT_CLAIM)
   async handleRobotClaim(@ConnectedSocket() client: WsClient, @MessageBody() data: unknown) {
     if (!this.runtime.checkEventRateLimit(client, 'robot:claim')) {
@@ -223,13 +240,7 @@ export class BotGateway
       return;
     }
 
-    const result = await this.robotRuntimeHandler.handleRobotClaim(client, data);
-    if (client.robotId) {
-      const timer = this.robotDisconnectTimers.get(client.robotId);
-      if (timer) clearTimeout(timer);
-      this.robotDisconnectTimers.delete(client.robotId);
-    }
-    return result;
+    return this.robotRuntimeHandler.handleRobotClaim(client, data);
   }
 
   @SubscribeMessage(WS_EVENTS.ROBOT_HEARTBEAT)
@@ -252,13 +263,13 @@ export class BotGateway
   }
 
   @SubscribeMessage(WS_EVENTS.ROBOT_ACTIONS_PULL)
-  async handleRobotActionsPull(@ConnectedSocket() client: WsClient, @MessageBody() data?: unknown) {
+  async handleRobotActionsPull(@ConnectedSocket() client: WsClient) {
     if (!this.runtime.checkEventRateLimit(client, WS_EVENTS.ROBOT_ACTIONS_PULL)) {
       client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Too many requests' } }));
       return;
     }
 
-    return this.robotRuntimeHandler.handleRobotActionsPull(client, data);
+    return this.robotRuntimeHandler.handleRobotActionsPull(client);
   }
 
   @SubscribeMessage(WS_EVENTS.CONTROL_EMERGENCY_STOP)
@@ -274,7 +285,7 @@ export class BotGateway
   @SubscribeMessage(WS_EVENTS.CHAT_MESSAGE)
   async handleChatMessage(@ConnectedSocket() client: WsClient, @MessageBody() data: unknown) {
     if (!this.runtime.checkEventRateLimit(client, 'chat')) {
-      client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Too many requests' } }));
+      this.chatHandler.reject(client, data, 'You are writing too fast. Message not sent.');
       return;
     }
     return this.chatHandler.handle(client, data);
@@ -296,76 +307,101 @@ export class BotGateway
   }
 
   getRuntimeMetricsSnapshot() {
-    return this.runtime.getRuntimeMetricsSnapshot();
-  }
-
-  private async syncTurnLifecycle(
-    robotId: string,
-    queue: Array<{ userId: string; user?: { username?: string; displayName?: string | null } }>,
-  ) {
-    return this.turnHandler.syncTurnLifecycle(robotId, queue);
-  }
-
-  private scheduleRobotDisconnect(robotId: string) {
-    const existing = this.robotDisconnectTimers.get(robotId);
-    if (existing) clearTimeout(existing);
-    this.robotDisconnectTimers.set(robotId, setTimeout(() => {
-      this.robotDisconnectTimers.delete(robotId);
-      if (this.runtime.getOpenRobotClient(robotId)) return;
-      void this.clearTurnState(robotId, 'clear').catch((error: unknown) => {
-        this.logger.warn(`Failed to clear disconnected robot turn ${robotId}: ${(error as Error).message}`);
-      });
-      void this.robotsService.updateStatus(robotId, 'OFFLINE').catch((error: unknown) => {
-        this.logger.warn(`Failed to mark disconnected robot ${robotId} offline: ${(error as Error).message}`);
-      });
-      void this.livekitService.stopRoomRecording(robotId).catch((error: unknown) => {
-        this.logger.warn(`Failed to stop recording for disconnected robot ${robotId}: ${(error as Error).message}`);
-      });
-      this.runtime.broadcastToRoom(robotId, WS_EVENTS.ROBOT_STATUS, { status: 'OFFLINE' });
-    }, 10_000));
-  }
-
-  private async reconcileTurnLeases() {
-    const robotIds = await this.queueService.listQueuedRobotIds().catch(() => [] as string[]);
-    for (const robotId of robotIds) {
-      if (!this.runtime.getOpenRobotClient(robotId)) continue;
-      const queue = await this.queueService.getQueue(robotId).catch(() => []);
-      await this.syncTurnLifecycle(robotId, queue).catch((error) => {
-        this.logger.warn(`Turn reconciliation failed for ${robotId}: ${(error as Error).message}`);
-      });
-    }
-  }
-
-  private async clearTurnState(robotId: string, reason: 'handoff' | 'timeout' | 'clear' = 'handoff') {
-    return this.turnHandler.clearTurnState(robotId, reason);
-  }
-
-  private async enforceModerationEvent(robotId: string, payload: { event?: string; data?: unknown }) {
-    return this.moderationEnforcer.enforce(robotId, payload);
-  }
-
-  private buildModerationSystemMessage(event: string, data: unknown): string | null {
-    return this.moderationEnforcer.buildSystemMessage(event, data);
+    return this.runtime.getRuntimeMetricsSnapshot(this.live.turns.size);
   }
 
   async revalidateAuthenticatedSockets() {
     return this.runtime.revalidateAuthenticatedSockets();
   }
 
-  async consumeControlCooldown(
-    client: WsClient,
-    robotId: string,
-    command: string,
-    cooldownMs: number,
-  ): Promise<boolean> {
-    return this.runtime.consumeControlCooldown(client, robotId, command, cooldownMs);
+  broadcastToRoom(robotId: string, event: string, data: unknown) {
+    this.runtime.broadcastToRoom(robotId, event, data);
   }
 
-  registerRuntimeClient(client: WsClient): void {
-    this.clients.set(client.id, client);
+  isInRoom(robotId: string, userId: string) {
+    return this.runtime.isInRoom(robotId, userId);
   }
 
-  registerRobotRuntimeClient(robotId: string, client: WsClient): void {
-    this.robotClients.set(robotId, client);
+  getRestriction(robotId: string, userId: string, ip?: string) {
+    return this.moderationEnforcer.getRestriction(robotId, userId, ip);
+  }
+
+  async disconnectRobot(robotId: string) {
+    const robotClient = this.runtime.getOpenRobotClient(robotId);
+    const ended = this.turnHandler.end(robotId, 'clear');
+    this.runtime.sendRobotStop(robotId, 'Robot disconnected by the server');
+    this.runtime.robotClients.delete(robotId);
+    robotClient?.close(1008, 'Robot access changed');
+    await Promise.all([ended, this.markRobotOffline(robotId), this.livekitService.removeRobot(robotId)]);
+  }
+
+  async actionQueued(robotId: string, type: string) {
+    const robotClient = this.runtime.getOpenRobotClient(robotId);
+    if (robotClient) await this.robotRuntimeHandler.sendActions(robotClient);
+    if (type !== 'reset_safety') return;
+
+    // The robot has the reset by now, so new commands arrive after it.
+    this.lastResetAt.set(robotId, Date.now());
+    this.emergencyStops.clear(robotId);
+    this.broadcastToRoom(robotId, WS_EVENTS.ROBOT_EMERGENCY_RESET, { robotId });
+    await this.turnHandler.sync(robotId);
+  }
+
+  private emergencyStop(robotId: string, by: string) {
+    const known = this.emergencyStops.current(robotId);
+    const state = known ?? { by, at: Date.now() };
+    if (!known) this.emergencyStops.set(robotId, state);
+    this.sendEmergencyStop(robotId, state.by);
+    void this.turnHandler.finish(robotId, 'emergency-stop');
+    this.broadcastToRoom(robotId, WS_EVENTS.ROBOT_EMERGENCY_STOPPED, { robotId, ...state });
+    this.logger.warn(`Emergency stop: robot ${robotId} by ${by}`);
+  }
+
+  private sendEmergencyStop(robotId: string, by: string) {
+    const robotClient = this.runtime.getOpenRobotClient(robotId);
+    if (!robotClient) return;
+    this.runtime.sendToRobot(robotClient, {
+      event: WS_EVENTS.CONTROL_EMERGENCY_STOP,
+      data: { reason: `Emergency stop by ${by}`, timestamp: Date.now() },
+    });
+  }
+
+  private robotReportsStopped(robotId: string) {
+    if (this.emergencyStops.current(robotId)) return;
+    // This report can be older than the reset.
+    if (Date.now() - (this.lastResetAt.get(robotId) ?? 0) < 5_000) return;
+    this.emergencyStop(robotId, 'the robot');
+  }
+
+  private async robotConnected(robotId: string) {
+    clearTimeout(this.robotDisconnectTimers.get(robotId));
+    this.robotDisconnectTimers.delete(robotId);
+    const robotClient = this.runtime.getOpenRobotClient(robotId);
+    const actions = robotClient ? await this.robotRuntimeHandler.sendActions(robotClient) : [];
+    if (actions.includes('reset_safety')) this.lastResetAt.set(robotId, Date.now());
+    const stop = await this.emergencyStops.load(robotId);
+    if (stop) this.sendEmergencyStop(robotId, stop.by);
+    void this.livekitService.refreshRecordingState(robotId);
+    await this.turnHandler.sync(robotId);
+  }
+
+  private scheduleRobotDisconnect(robotId: string) {
+    clearTimeout(this.robotDisconnectTimers.get(robotId));
+    this.robotDisconnectTimers.set(robotId, setTimeout(() => {
+      this.robotDisconnectTimers.delete(robotId);
+      if (this.runtime.getOpenRobotClient(robotId)) return;
+      void this.turnHandler.end(robotId, 'clear');
+      void this.markRobotOffline(robotId);
+    }, 10_000));
+  }
+
+  private async markRobotOffline(robotId: string) {
+    this.broadcastToRoom(robotId, WS_EVENTS.ROBOT_STATUS, { status: 'OFFLINE' });
+    void this.livekitService.stopRoomRecording(robotId).catch((error: unknown) => {
+      this.logger.warn(`Failed to stop recording for robot ${robotId}: ${(error as Error).message}`);
+    });
+    await this.robotsService.updateStatus(robotId, 'OFFLINE').catch((error: unknown) => {
+      this.logger.warn(`Failed to mark robot ${robotId} offline: ${(error as Error).message}`);
+    });
   }
 }

@@ -10,6 +10,8 @@ describe('ChatHandler', () => {
     const ctx = {
       broadcastToRoom: jest.fn(),
       getOpenRobotClient: jest.fn(),
+      sendToRobot: jest.fn(),
+      getRestriction: jest.fn().mockResolvedValue(null),
       buildCommandMetadata: jest.fn().mockReturnValue({ source: 'viewer' }),
       reserveChatMessage: jest.fn().mockResolvedValue(true),
     };
@@ -25,7 +27,6 @@ describe('ChatHandler', () => {
       containsForbiddenSymbols: jest.fn().mockReturnValue(false),
       containsProfanity: jest.fn().mockReturnValue(false),
       recordProfanityEvent: jest.fn().mockResolvedValue(undefined),
-      getActiveRestriction: jest.fn().mockResolvedValue(null),
     };
 
     return {
@@ -51,7 +52,7 @@ describe('ChatHandler', () => {
 
   it('requires authenticated users when chat access is restricted', async () => {
     const { handler, robotsService } = buildHandler();
-    const client = createClient({ userId: undefined, username: 'guest', isGuest: true });
+    const client = createClient({ userId: 'guest:abc', username: 'guest', isGuest: true });
     robotsService.getAccessPolicy.mockResolvedValueOnce({ chat: 'AUTHENTICATED' });
 
     await handler.handle(client, {
@@ -63,7 +64,7 @@ describe('ChatHandler', () => {
     expect(client.send).toHaveBeenCalledWith(
       JSON.stringify({
         event: WS_EVENTS.ERROR,
-        data: { message: 'Please sign in to chat in this room' },
+        data: { code: 'CHAT_NOT_SENT', message: 'Please sign in to chat in this room', clientMessageId: CLIENT_MESSAGE_ID },
       }),
     );
   });
@@ -85,7 +86,7 @@ describe('ChatHandler', () => {
     expect(client.send).toHaveBeenCalledWith(
       JSON.stringify({
         event: WS_EVENTS.ERROR,
-        data: { message: 'Message contains invalid characters' },
+        data: { code: 'CHAT_NOT_SENT', message: 'Message contains invalid characters', clientMessageId: CLIENT_MESSAGE_ID },
       }),
     );
   });
@@ -110,15 +111,15 @@ describe('ChatHandler', () => {
     expect(client.send).toHaveBeenCalledWith(
       JSON.stringify({
         event: WS_EVENTS.ERROR,
-        data: { message: 'Message blocked by moderation filter' },
+        data: { code: 'CHAT_NOT_SENT', message: 'Message blocked by the chat filter', clientMessageId: CLIENT_MESSAGE_ID },
       }),
     );
   });
 
   it('rejects chat messages from actively restricted users', async () => {
-    const { handler, moderationService } = buildHandler();
+    const { handler, ctx } = buildHandler();
     const client = createClient();
-    moderationService.getActiveRestriction.mockResolvedValueOnce({ action: 'TIMEOUT' });
+    ctx.getRestriction.mockResolvedValueOnce({ action: 'TIMEOUT' });
 
     await handler.handle(client, {
       robotId: ROBOT_ID,
@@ -129,7 +130,7 @@ describe('ChatHandler', () => {
     expect(client.send).toHaveBeenCalledWith(
       JSON.stringify({
         event: WS_EVENTS.ERROR,
-        data: { message: 'You are restricted in this room', restriction: { action: 'TIMEOUT' } },
+        data: { code: 'CHAT_NOT_SENT', message: 'You are restricted in this room', clientMessageId: CLIENT_MESSAGE_ID, restriction: { action: 'TIMEOUT' } },
       }),
     );
   });
@@ -166,9 +167,16 @@ describe('ChatHandler', () => {
       now,
       CLIENT_MESSAGE_ID,
     );
-    expect(robotClient.send).toHaveBeenCalledWith(
-      expect.stringContaining(`"event":"${WS_EVENTS.CONTROL_COMMAND}"`),
-    );
+    expect(ctx.sendToRobot).toHaveBeenCalledWith(robotClient, {
+      event: WS_EVENTS.CONTROL_COMMAND,
+      data: {
+        commandId: expect.any(String),
+        command: 'chat',
+        value: { message: 'hello world', sender: 'alpha', anonymous: false },
+        metadata: { source: 'viewer' },
+        timestamp: now,
+      },
+    });
 
     jest.restoreAllMocks();
   });
@@ -185,7 +193,52 @@ describe('ChatHandler', () => {
     });
 
     expect(ctx.broadcastToRoom).not.toHaveBeenCalled();
+    expect(client.send).toHaveBeenCalledWith(expect.stringContaining('"code":"CHAT_NOT_SENT"'));
 
     jest.restoreAllMocks();
+  });
+
+  it('tells the sender about every other message that was not delivered', async () => {
+    const message = { robotId: ROBOT_ID, content: 'hello', clientMessageId: CLIENT_MESSAGE_ID };
+    const cases: Array<[string, (built: ReturnType<typeof buildHandler>) => Record<string, unknown> | undefined, unknown]> = [
+      ['Messages must have 1 to 300 characters', () => undefined, { ...message, content: '' }],
+      ['Join the room before chatting', () => ({ watchingRobotId: undefined }), message],
+      ['Chat is off for this robot', ({ robotsService }) => {
+        robotsService.getAccessPolicy.mockResolvedValue({ chat: 'DISABLED' });
+        return undefined;
+      }, message],
+      ['Message is empty', ({ moderationService }) => {
+        moderationService.sanitizeChatContent.mockReturnValue({ sanitized: '', hasIllegalChars: false });
+        return undefined;
+      }, message],
+      ['Message not sent. Please try again.', ({ robotsService }) => {
+        robotsService.findByIdCached.mockRejectedValue(new Error('database offline'));
+        return undefined;
+      }, message],
+    ];
+    for (const [text, prepare, data] of cases) {
+      const built = buildHandler();
+      const client = createClient(prepare(built) ?? {});
+      await built.handler.handle(client, data);
+      expect(client.send).toHaveBeenCalledWith(JSON.stringify({
+        event: WS_EVENTS.ERROR,
+        data: { code: 'CHAT_NOT_SENT', message: text, clientMessageId: CLIENT_MESSAGE_ID },
+      }));
+      expect(built.ctx.broadcastToRoom).not.toHaveBeenCalled();
+    }
+  });
+
+  it('stays quiet about a repeated message and lets the owner write while chat is off', async () => {
+    const { handler, ctx, robotsService } = buildHandler();
+    const message = { robotId: ROBOT_ID, content: 'hello', clientMessageId: CLIENT_MESSAGE_ID };
+    ctx.reserveChatMessage.mockResolvedValueOnce(false);
+    const client = createClient();
+    await handler.handle(client, message);
+    expect(client.send).not.toHaveBeenCalled();
+    expect(ctx.broadcastToRoom).not.toHaveBeenCalled();
+
+    robotsService.getAccessPolicy.mockResolvedValue({ chat: 'DISABLED' });
+    await handler.handle(createClient({ userId: 'owner-1' }), message);
+    expect(ctx.broadcastToRoom).toHaveBeenCalledTimes(1);
   });
 });

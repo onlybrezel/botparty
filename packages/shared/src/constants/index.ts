@@ -95,13 +95,15 @@ export const WS_EVENTS = {
   ROBOT_TELEMETRY: 'robot:telemetry',
   ROBOT_CONTROLS_UPDATED: 'robot:controls-updated',
   ROBOT_ACTIONS_PULL: 'robot:actions:pull',
+  ROBOT_EMERGENCY_STOPPED: 'robot:emergency-stopped', // Room: { robotId, by, at }
+  ROBOT_EMERGENCY_RESET: 'robot:emergency-reset',     // Room: { robotId }
+  ROBOT_RECORDING: 'robot:recording',                 // Room: { robotId, active }
 
   // Control
   CONTROL_COMMAND: 'control:command',
   CONTROL_ACK: 'control:ack',
   CONTROL_COMMAND_STATUS: 'control:command-status',
   CONTROL_EMERGENCY_STOP: 'control:emergency-stop',
-  CONTROL_LATENCY_WARNING: 'control:latency-warning',
 
   // Crowd presence (broadcast to all viewers)
   PRESENCE_JOIN: 'presence:join',       // User entered the room
@@ -184,10 +186,6 @@ export const LIMITS = {
   DEFAULT_TURN_TIME_MS: 60_000, // 1 min
   MAX_VIEWERS: 10_000,
   MAX_CONTROLLERS: 50,
-  MAX_CONTROL_COMMAND_AGE_MS: 750,
-  MAX_CONTROL_CLOCK_SKEW_MS: 10_000,
-  LATENCY_WARNING_MS: 200,
-  LATENCY_EMERGENCY_STOP_MS: 300,
   MAX_CHAT_MESSAGE_LENGTH: 300,  // Matching Remo convention
   MAX_ROBOT_NAME_LENGTH: 64,
   MAX_ROBOT_DESCRIPTION_LENGTH: 2000,

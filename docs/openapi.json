@@ -2186,14 +2186,6 @@
             }
           },
           {
-            "name": "control",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "roomAccessToken",
             "required": true,
             "in": "query",
@@ -2212,7 +2204,7 @@
             "bearer": []
           }
         ],
-        "summary": "Get LiveKit viewer/controller token",
+        "summary": "Get LiveKit viewer token",
         "tags": [
           "livekit"
         ]
