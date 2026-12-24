@@ -7,6 +7,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 ### For viewers
 
 - Robots with two cameras show both: one large, one in the corner. A click on the small one swaps them, and the button next to the camera names hides it.
+- If one of two cameras shows nothing, the other stays usable and the missing one is requested again.
 
 ### For server operators
 
