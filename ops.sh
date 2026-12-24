@@ -80,7 +80,12 @@ check_storage() {
 }
 
 check_certificate() {
-  local certificate=docker/nginx/ssl/fullchain.pem key=docker/nginx/ssl/privkey.pem domain="$1" subject
+  local certificate=docker/nginx/ssl/fullchain.pem key=docker/nginx/ssl/privkey.pem domain="$1" subject own
+  own="$(env_value NGINX_CONF)"
+  if [[ -n "$own" ]] && grep -qs 'nginx-upstreams' "$own"; then
+    problem "$own is for an older version. Set NGINX_CONF=./docker/nginx/nginx.conf in .env if another web server provides HTTPS, otherwise remove the line."
+    return
+  fi
   if [[ "$(env_value NGINX_CONF)" == ./docker/nginx/nginx.conf ]]; then
     note 'nginx.conf without HTTPS is selected. Another server must provide HTTPS.'
     return
