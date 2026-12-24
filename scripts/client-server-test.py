@@ -134,13 +134,25 @@ async def count_pictures(user, robot_id, seconds):
     return counted[0]
 
 
+async def join_queue(user, robot_id):
+    """Possible as soon as the robot is online."""
+    end = time.monotonic() + 40
+    while True:
+        try:
+            return await user.call("POST", f"/queue/{robot_id}/join", {})
+        except RuntimeError:
+            if time.monotonic() > end:
+                raise
+            await asyncio.sleep(0.5)
+
+
 async def main():
     owner = await User().sign_in("owner")
     viewer = await User().sign_in("viewer")
     robots = await owner.call("GET", "/robots/my")
     robots = robots if isinstance(robots, list) else robots["items"]
     robot_id = next(robot["id"] for robot in robots if robot["visibility"] == "PUBLIC")
-    token = (await owner.call("POST", f"/robots/{robot_id}/regenerate-token"))["claimToken"]
+    token = (await owner.call("POST", f"/robots/{robot_id}/regenerate-token", {}))["claimToken"]
 
     WORK.mkdir()
     (WORK / "config.yaml").write_text(CONFIG.format(token=token))
@@ -155,7 +167,7 @@ async def main():
 
     await viewer.enter(robot_id)
     try:
-        await viewer.call("POST", f"/queue/{robot_id}/join", {})
+        await join_queue(viewer, robot_id)
         started = time.time()
         while time.time() - started < 40 and not await viewer.hold("forward", 0.5):
             pass
