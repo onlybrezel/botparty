@@ -94,7 +94,8 @@ part 'Start'
   || fail 'certificate checks do not reach their folder'
 # An own copy of the video settings hides the one from this version.
 printf 'services: {livekit-config: {volumes: ["/tmp/old.mjs:/scripts/render-livekit-config.mjs:ro"]}}\n' > docker-compose.override.yml
-./ops.sh check 2>&1 | grep -q 'replaces render-livekit-config.mjs with /tmp/old.mjs' || fail 'an old copy of the video settings is not noticed'
+problems="$(./ops.sh check 2>&1 || true)"
+[[ "$problems" == *'replaces render-livekit-config.mjs with /tmp/old.mjs'* ]] || fail 'an old copy of the video settings is not noticed'
 rm docker-compose.override.yml
 for id in $(docker compose ps -q); do
   [[ "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$id")" == unless-stopped ]] \
