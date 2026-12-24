@@ -81,9 +81,9 @@ export class LivekitController {
       throw new ForbiddenException('Guest video access is disabled');
     }
 
-    const grantedActorId = await this.robotsService.resolveRoomAccessActorId(robotId, roomAccessToken);
-    const guestActorId = grantedActorId
-      ?? this.robotsService.resolveGuestActorId(guestSessionId)
+    // The same order as when joining the room, so that a ban reaches the video too.
+    const guestActorId = this.robotsService.resolveGuestActorId(guestSessionId)
+      ?? await this.robotsService.resolveRoomAccessActorId(robotId, roomAccessToken)
       ?? `guest:${randomUUID()}`;
     const allowed = await this.robotsService.validateRoomAccess({
       robotId,
@@ -93,10 +93,9 @@ export class LivekitController {
     if (!allowed) throw new ForbiddenException('Room access verification required');
     await this.assertNotBanned(robotId, guestActorId, ip.replace(/^::ffff:/i, ''));
 
-    const guestId = guestActorId.replace(/^guest:/, 'guest-');
     const token = await this.livekitService.generateViewerToken(
       robotId,
-      guestId,
+      guestActorId,
       'Guest',
     );
 

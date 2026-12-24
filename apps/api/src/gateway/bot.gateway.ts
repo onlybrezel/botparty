@@ -67,7 +67,7 @@ export class BotGateway
   constructor(
     private readonly robotsService: RobotsService,
     sessionsService: SessionsService,
-    queueService: QueueService,
+    private readonly queueService: QueueService,
     redis: RedisService,
     moderationService: ModerationService,
     jwtService: JwtService,
@@ -345,6 +345,19 @@ export class BotGateway
     this.emergencyStops.clear(robotId);
     this.broadcastToRoom(robotId, WS_EVENTS.ROBOT_EMERGENCY_RESET, { robotId });
     await this.turnHandler.sync(robotId);
+  }
+
+  async accessChanged(robotId: string) {
+    for (const userId of await this.roomHandler.removeRefused(robotId)) {
+      if (this.live.currentDriver(robotId) === userId) await this.turnHandler.finish(robotId, 'clear');
+      else await this.queueService.leave(robotId, userId);
+    }
+    // Everyone still allowed gets a new video token.
+    await this.livekitService.removeViewers(robotId);
+  }
+
+  async accountChanged(userId: string) {
+    await this.runtime.revalidateAuthenticatedSockets(userId);
   }
 
   private emergencyStop(robotId: string, by: string) {

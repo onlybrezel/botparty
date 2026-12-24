@@ -4,7 +4,10 @@ import { Role } from '@botparty/shared';
 
 jest.mock('argon2', () => ({ hash: jest.fn(), verify: jest.fn().mockResolvedValue(true) }));
 
-const connections = { disconnectRobot: jest.fn().mockResolvedValue(undefined) };
+const connections = {
+  accountChanged: jest.fn().mockResolvedValue(undefined),
+  disconnectRobot: jest.fn().mockResolvedValue(undefined),
+};
 
 const adminActor = {
   sub: 'admin-1',
@@ -119,6 +122,7 @@ describe('UsersService staff data minimization', () => {
       { displayName: 'Updated', balance: 150 },
     );
 
+    expect(connections.accountChanged).toHaveBeenCalledWith('user-1');
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
     expect(wallet.adminAdjustInTransaction).toHaveBeenCalledWith(tx, {
       userId: 'user-1',
@@ -224,6 +228,7 @@ describe('UsersService staff data minimization', () => {
     expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
     expect(tx.robot.deleteMany).toHaveBeenCalledWith({ where: { ownerId: 'user-1' } });
     expect(connections.disconnectRobot).toHaveBeenCalledWith('robot-1', 'This robot was deleted.');
+    expect(connections.accountChanged).toHaveBeenCalled();
   });
 
   it('locks and revalidates both actor and target before a staff deletion', async () => {

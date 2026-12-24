@@ -510,7 +510,7 @@ describe('ControlHandler', () => {
     };
 
     function track(handler: ReturnType<typeof buildHandler>['handler'], viewer = createClient()) {
-      handler.trackPendingCommand(COMMAND_ID, {
+      handler['pending'].set(COMMAND_ID, {
         robotId: ROBOT_ID,
         userId: 'user-1',
         ownerId: 'owner-1',

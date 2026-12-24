@@ -12,6 +12,7 @@ export interface WsClient extends Pick<WebSocket, 'close' | 'ping' | 'readyState
   isGuest?: boolean | undefined;
   /** Which robot room this client is subscribed to */
   watchingRobotId?: string | undefined;
+  roomAccessToken?: string | undefined;
   joinedAt?: number | undefined;
   /** True if this socket is the robot hardware client */
   isRobot?: boolean | undefined;

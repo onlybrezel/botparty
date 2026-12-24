@@ -58,6 +58,10 @@ export class ModerationService {
       throw new ForbiddenException('Only an admin can do this to another admin');
     }
 
+    if (isStaffRole(target?.role) && !isSiteStaff) {
+      throw new ForbiddenException('Only site staff can do this to a moderator');
+    }
+
     if (isGuestTarget) {
       return this._moderateGuest(robotId, dto, moderatorId);
     }

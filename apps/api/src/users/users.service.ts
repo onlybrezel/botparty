@@ -59,7 +59,7 @@ export class UsersService {
     @Inject(StorageDeletionService)
     private readonly storageDeletion: Pick<StorageDeletionService, 'enqueue' | 'recordingBucket' | 'thumbnailBucket'>,
     @Inject(LiveRobots)
-    private readonly connections: Pick<LiveRobots, 'disconnectRobot'>,
+    private readonly connections: Pick<LiveRobots, 'accountChanged' | 'disconnectRobot'>,
   ) {}
 
   async findById(id: string) {
@@ -460,6 +460,7 @@ export class UsersService {
 
       return updated;
     });
+    await this.connections.accountChanged(id);
     return result;
   }
 
@@ -500,6 +501,7 @@ export class UsersService {
       }
       return this.removeAccountData(tx, target.id);
     });
+    await this.connections.accountChanged(id);
     await this.disconnectRobots(robotIds);
   }
 
@@ -527,6 +529,7 @@ export class UsersService {
       }
       return this.removeAccountData(tx, userId);
     });
+    await this.connections.accountChanged(userId);
     await this.disconnectRobots(robotIds);
   }
 

@@ -23,7 +23,7 @@ type RoomRuntimePort = Pick<
 };
 type RoomRobotsPort = Pick<
   RobotsService,
-  'getRecentChatMessages' | 'resolveRoomAccessActorId' | 'validateRoomAccess'
+  'getRecentChatMessages' | 'resolveGuestActorId' | 'resolveRoomAccessActorId' | 'validateRoomAccess'
 >;
 
 export interface RoomHandlerContext {
@@ -68,7 +68,9 @@ export class RoomHandler {
     if (user) {
       userId = user.sub;
     } else {
-      const granted = await this.robotsService.resolveRoomAccessActorId(robotId, roomAccessToken);
+      // The page knows itself by this ID and uses it for the video and all other requests.
+      const granted = this.robotsService.resolveGuestActorId(parsed.guestSessionId ?? undefined)
+        ?? await this.robotsService.resolveRoomAccessActorId(robotId, roomAccessToken);
       userId = granted?.startsWith('guest:') ? granted : `guest:${client.id.replace(/-/g, '').slice(0, 16)}`;
     }
 
@@ -96,6 +98,7 @@ export class RoomHandler {
     client.authAccessToken = user ? accessToken : undefined;
     client.joinedAt = Date.now();
     client.watchingRobotId = robotId;
+    client.roomAccessToken = roomAccessToken;
     if (!user) this.runtime.guestSockets.register(client);
 
     const isFirstConnection = !this.runtime.isInRoom(robotId, userId);
@@ -134,6 +137,21 @@ export class RoomHandler {
         ...state,
       },
     };
+  }
+
+  /** Sends away everyone who may no longer be here and returns the users among them. */
+  async removeRefused(robotId: string): Promise<string[]> {
+    const refused = new Set<string>();
+    await Promise.all([...this.runtime.clients.values()].map(async (client) => {
+      const { roomAccessToken, userId } = client;
+      if (client.watchingRobotId !== robotId || !userId) return;
+      if (await this.robotsService.validateRoomAccess({ robotId, actorId: userId, roomAccessToken })) return;
+      if (client.watchingRobotId !== robotId) return;
+      this.leaveRoom(client);
+      this.sendError(client, 'Room access verification required');
+      if (!client.isGuest) refused.add(userId);
+    }));
+    return [...refused].filter((userId) => !this.runtime.isInRoom(robotId, userId));
   }
 
   leaveRoom(client: WsClient) {

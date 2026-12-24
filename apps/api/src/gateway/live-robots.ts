@@ -12,6 +12,8 @@ export interface LiveGateway {
   getRestriction(robotId: string, userId: string, ip?: string): Promise<Restriction | null>;
   disconnectRobot(robotId: string, reason: string): Promise<void>;
   actionQueued(robotId: string, type: string): Promise<void>;
+  accessChanged(robotId: string): Promise<void>;
+  accountChanged(userId: string): Promise<void>;
 }
 
 /** What is going on right now, for services that cannot depend on the gateway itself. */
@@ -46,6 +48,16 @@ export class LiveRobots {
   /** Call after storing an action: sends it to a connected robot at once. */
   async actionQueued(robotId: string, type: string): Promise<void> {
     await this.gateway?.actionQueued(robotId, type);
+  }
+
+  /** Call after changing who may enter: everyone else leaves the room, the queue and the video. */
+  async accessChanged(robotId: string): Promise<void> {
+    await this.gateway?.accessChanged(robotId);
+  }
+
+  /** Call after switching off, deleting or changing an account: checks its open connections at once. */
+  async accountChanged(userId: string): Promise<void> {
+    await this.gateway?.accountChanged(userId);
   }
 
   isRecording(robotId: string): boolean {

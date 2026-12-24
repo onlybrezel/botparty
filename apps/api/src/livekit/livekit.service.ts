@@ -139,7 +139,7 @@ export class LivekitService {
     const roomName = `robot-${robotId}`;
     const at = new AccessToken(this.apiKey, this.apiSecret, {
       // One per window, otherwise a second window ends the video in the first.
-      identity: `user-${userId}:${randomUUID()}`,
+      identity: `${this.viewerIdentity(userId)}${randomUUID()}`,
       name: username,
       ttl: '15m',
     });
@@ -166,23 +166,30 @@ export class LivekitService {
     return this.roomService.listRooms(names);
   }
 
-  async listParticipants(roomName: string) {
-    return this.roomService.listParticipants(roomName);
-  }
-
   /** For banned users. Everyone else keeps watching after their turn. */
   async removeViewer(robotId: string, userId: string): Promise<void> {
-    const roomName = `robot-${robotId}`;
-    for (const { identity } of await this.safeListParticipants(roomName)) {
-      if (identity.startsWith(`user-${userId}:`)) await this.removeParticipant(roomName, identity);
-    }
+    await this.removeParticipants(robotId, this.viewerIdentity(userId));
+  }
+
+  /** After a change of the access rules. Pages ask for a new token, which checks the new rules. */
+  async removeViewers(robotId: string): Promise<void> {
+    await this.removeParticipants(robotId, 'user-');
   }
 
   /** Ends the video of a robot that lost its access. */
   async removeRobot(robotId: string): Promise<void> {
+    await this.removeParticipants(robotId, 'robot-');
+  }
+
+  /** The colon separates user and window, so guest IDs must not contain one. */
+  private viewerIdentity(userId: string): string {
+    return `user-${userId.replace(/^guest:/, 'guest-')}:`;
+  }
+
+  private async removeParticipants(robotId: string, prefix: string): Promise<void> {
     const roomName = `robot-${robotId}`;
     for (const { identity } of await this.safeListParticipants(roomName)) {
-      if (identity.startsWith('robot-')) await this.removeParticipant(roomName, identity);
+      if (identity.startsWith(prefix)) await this.removeParticipant(roomName, identity);
     }
   }
 
@@ -313,60 +320,6 @@ export class LivekitService {
     }
 
     return this.toRecordingStatus(roomName, [], false, new Map());
-  }
-
-  async ensureRobotWhipIngress(
-    robotId: string,
-    robotName: string,
-  ): Promise<RobotWhipIngress | null> {
-    const roomName = `robot-${robotId}`;
-    const participantIdentity = `robot-media-${robotId}`;
-
-    try {
-      const existing = (await this.ingressService.listIngress({ roomName })).find(
-        (entry) =>
-          entry.inputType === IngressInput.WHIP_INPUT &&
-          entry.participantIdentity === participantIdentity,
-      );
-      if (existing) {
-        if (!existing.enableTranscoding) {
-          const updated = await this.ingressService.updateIngress(existing.ingressId, {
-            name: `${robotName} Camera`,
-            roomName,
-            participantIdentity,
-            participantName: `${robotName} Camera`,
-            participantMetadata: JSON.stringify({
-              kind: 'robot-media',
-              robotId,
-            }),
-            enableTranscoding: true,
-          });
-          return this.mapRobotWhipIngress(updated);
-        }
-        return this.mapRobotWhipIngress(existing);
-      }
-
-      const created = await this.ingressService.createIngress(IngressInput.WHIP_INPUT, {
-        name: `${robotName} Camera`,
-        roomName,
-        participantIdentity,
-        participantName: `${robotName} Camera`,
-        participantMetadata: JSON.stringify({
-          kind: 'robot-media',
-          robotId,
-        }),
-        enableTranscoding: true,
-      });
-
-      return this.mapRobotWhipIngress(created);
-    } catch (error) {
-      this.logger.warn(
-        `Failed to provision WHIP ingress for robot ${robotId}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-      return null;
-    }
   }
 
   async ensureRobotCameraWhipIngress(

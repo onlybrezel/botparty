@@ -142,7 +142,10 @@ function buildService(
     getPlatformUserId: jest.fn().mockReturnValue('00000000-0000-0000-0000-00000000fee5'),
     isPlatformUser: jest.fn((id: string) => id === '00000000-0000-0000-0000-00000000fee5'),
   };
-  const mockConnections = { disconnectRobot: jest.fn().mockResolvedValue(undefined) };
+  const mockConnections = {
+    accessChanged: jest.fn().mockResolvedValue(undefined),
+    disconnectRobot: jest.fn().mockResolvedValue(undefined),
+  };
   const mockStorageDeletion = {
     recordingBucket: 'botparty-recordings',
     thumbnailBucket: 'botparty-thumbnails',
@@ -952,6 +955,17 @@ describe('RobotsService create and update', () => {
     expect(mockConnections.disconnectRobot).toHaveBeenCalledWith('robot-1', expect.any(String));
     await expect(service.setTakenOffline('robot-1', false)).resolves.toMatchObject({ takenOffline: false });
     expect(mockConnections.disconnectRobot).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks the people in the room again when the access rules change, not for other changes', async () => {
+    const { service, mockConnections } = withRobot();
+    await service.update('robot-1', 'owner-1', { description: 'New text' });
+    expect(mockConnections.accessChanged).not.toHaveBeenCalled();
+    await service.update('robot-1', 'owner-1', { accessMode: 'ALLOWED_USERS' });
+    expect(mockConnections.accessChanged).toHaveBeenCalledWith('robot-1');
+    await service.removeAllowedUser('robot-1', 'owner-1', 'user-1');
+    await service.setTakenOffline('robot-1', true);
+    expect(mockConnections.accessChanged).toHaveBeenCalledTimes(3);
   });
 
   it('lists live robots before the others', async () => {

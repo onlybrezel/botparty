@@ -221,14 +221,12 @@ describe('LivekitService', () => {
       );
     });
 
-    it('returns public URL overrides and delegates room/participant queries', async () => {
+    it('returns public URL overrides and delegates room queries', async () => {
       expect(service.getLivekitUrl()).toBe('ws://livekit:7880');
       values['LIVEKIT_PUBLIC_URL'] = 'wss://media.example';
       expect(service.getLivekitUrl()).toBe('wss://media.example');
       await service.listRooms(['one']);
-      await service.listParticipants('one');
       expect(mockRoomService.listRooms).toHaveBeenCalledWith(['one']);
-      expect(mockRoomService.listParticipants).toHaveBeenCalledWith('one');
     });
 
     it('removes a banned viewer and treats an absent one as done', async () => {
@@ -241,6 +239,15 @@ describe('LivekitService', () => {
       ]);
       mockRoomService.removeParticipant.mockRejectedValueOnce(new Error('not found'));
       await expect(service.removeViewer(robotId, 'user-1')).resolves.toBeUndefined();
+    });
+
+    it('finds the video of a banned guest', async () => {
+      await service.generateViewerToken(robotId, 'guest:browser-1', 'Guest');
+      const identity = String(mockTokens[0]?.options['identity']);
+      expect(identity).toMatch(/^user-guest-browser-1:.+/);
+      mockRoomService.listParticipants.mockResolvedValueOnce([{ identity, tracks: [] }]);
+      await service.removeViewer(robotId, 'guest:browser-1');
+      expect(mockRoomService.removeParticipant.mock.calls).toEqual([[roomName, identity]]);
     });
 
     it('removes only the robot when it loses its access', async () => {
@@ -426,41 +433,6 @@ describe('LivekitService', () => {
   });
 
   describe('WHIP ingress lifecycle', () => {
-    it('creates the default ingress, upgrades old ingress, and reuses current ingress', async () => {
-      mockIngressService.createIngress.mockResolvedValueOnce(ingress());
-      await expect(service.ensureRobotWhipIngress(robotId, 'Rover')).resolves.toEqual(
-        expect.objectContaining({ endpointUrl: 'https://ingress.example/whip/secret-key' }),
-      );
-
-      mockIngressService.listIngress.mockResolvedValueOnce([
-        ingress({ participantIdentity: `robot-media-${robotId}` }),
-      ]);
-      mockIngressService.updateIngress.mockResolvedValueOnce(ingress({ enableTranscoding: true }));
-      await expect(service.ensureRobotWhipIngress(robotId, 'Rover')).resolves.toEqual(
-        expect.objectContaining({ enableTranscoding: true }),
-      );
-
-      mockIngressService.listIngress.mockResolvedValueOnce([
-        ingress({
-          enableTranscoding: true,
-          url: 'https://ingress.example/whip/secret-key',
-          participantIdentity: `robot-media-${robotId}`,
-        }),
-      ]);
-      await expect(service.ensureRobotWhipIngress(robotId, 'Rover')).resolves.toEqual(
-        expect.objectContaining({ endpointUrl: 'https://ingress.example/whip/secret-key' }),
-      );
-    });
-
-    it('returns null for invalid SDK responses and both Error/non-Error failures', async () => {
-      mockIngressService.createIngress.mockResolvedValueOnce(ingress({ streamKey: '' }));
-      await expect(service.ensureRobotWhipIngress(robotId, 'Rover')).resolves.toBeNull();
-      mockIngressService.listIngress.mockRejectedValueOnce(new Error('offline'));
-      await expect(service.ensureRobotWhipIngress(robotId, 'Rover')).resolves.toBeNull();
-      mockIngressService.listIngress.mockRejectedValueOnce('offline');
-      await expect(service.ensureRobotWhipIngress(robotId, 'Rover')).resolves.toBeNull();
-    });
-
     it('normalizes camera ids and creates or updates camera-specific ingresses', async () => {
       await expect(
         service.ensureRobotCameraWhipIngress(robotId, 'Rover', ' Front Camera!! ', ' Main ', true),
