@@ -17,20 +17,6 @@ const manifest = {
   gitCommit: process.env.BACKUP_GIT_COMMIT,
   postgresMajor: Math.floor(versionNum / 10000),
   buckets: (process.env.BACKUP_BUCKETS ?? '').split(/\s+/).filter(Boolean),
-  requiredSecretFiles: [
-    'api_database_url',
-    'jwt_secret',
-    'jwt_refresh_secret',
-    'robot_jwt_secret',
-    'webhook_secret_encryption_key',
-    'payout_destination_encryption_key',
-    'livekit_api_secret',
-    'redis_password',
-    'object_storage_secret_access_key',
-    'metrics_password',
-  ],
-  restoreCommand:
-    'BACKUP_ENCRYPTION_KEY_FILE=/run/secrets/backup_encryption_key ./scripts/restore-drill.sh <archive>',
 };
 
 writeFileSync(outputPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });

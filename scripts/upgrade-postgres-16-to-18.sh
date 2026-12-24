@@ -22,7 +22,7 @@ UPGRADE_SUCCEEDED=0
 cleanup() {
   local container
   for container in "${SOURCE_CONTAINER}" "${TARGET_CONTAINER}"; do
-    docker rm -f "${container}" >/dev/null 2>&1 || true
+    docker rm -fv "${container}" >/dev/null 2>&1 || true
   done
   docker network rm "${NETWORK}" >/dev/null 2>&1 || true
   rm -rf "${WORK}"
@@ -35,8 +35,7 @@ trap cleanup EXIT
 wait_for_database() {
   local container="$1"
   local expected_major="$2"
-  local attempt
-  for attempt in $(seq 1 90); do
+  for _ in $(seq 1 90); do
     if docker exec "${container}" /bin/sh -ec \
       'test "$(head -n 1 "$PGDATA/postmaster.pid" 2>/dev/null)" = 1' >/dev/null 2>&1 \
       && docker exec "${container}" pg_isready -U "${DB_USER}" -d "${DB_NAME}" >/dev/null 2>&1; then
@@ -165,6 +164,6 @@ Database:                ${DB_NAME}
 Row-count verification:  passed
 Data checksums:           on
 
-Start the migrated release with: docker compose up -d
-Remove ${OLD_VOLUME} only after the application and a restore drill have been verified.
+Start BotParty with: ./ops.sh start
+Remove ${OLD_VOLUME} only after the application works and a backup exists.
 EOF
