@@ -1,7 +1,16 @@
-import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { inputError } from '../common/input-error';
 import { SLUG_PROFANITY_TERMS } from './profanity-terms';
+
+export function slugTakenError() {
+  return new ConflictException({
+    statusCode: 409,
+    message: 'This web address is already taken.',
+    field: 'slug',
+  });
+}
 
 @Injectable()
 export class RobotSlugService {
@@ -29,12 +38,12 @@ export class RobotSlugService {
   validateAndNormalizeSlugInput(rawSlug: string): string {
     const slug = rawSlug.trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/.test(slug)) {
-      throw new BadRequestException('Slug must be 3-50 lowercase alphanumeric characters and hyphens');
+      throw inputError('slug', 'Use 3 to 50 lowercase letters, numbers and hyphens.');
     }
 
     const compact = slug.replace(/-/g, '');
     if (SLUG_PROFANITY_TERMS.some((term) => compact.includes(term))) {
-      throw new BadRequestException('Slug blocked by moderation policy');
+      throw inputError('slug', 'This contains a word that is not allowed.');
     }
 
     return slug;
@@ -56,7 +65,7 @@ export class RobotSlugService {
       select: { id: true },
     });
     if (conflict) {
-      throw new ConflictException('This slug is already taken');
+      throw slugTakenError();
     }
 
     await this.reclaimSlugAlias(nextSlug, robotId);

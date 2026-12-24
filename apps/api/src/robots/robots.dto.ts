@@ -106,7 +106,7 @@ export class IngestRobotLogsDto {
   declare lines: string[];
 }
 
-const ROBOT_ACTION_TYPES = ['restart_video', 'restart_control', 'restart_chat', 'update_client', 'set_log_stream', 'reset_safety'] as const;
+const ROBOT_ACTION_TYPES = ['restart_video', 'restart_control', 'restart_chat', 'set_log_stream', 'reset_safety'] as const;
 
 export class EnqueueActionDto {
   @IsIn(ROBOT_ACTION_TYPES)
@@ -119,74 +119,6 @@ export class EnqueueActionDto {
   durationSec?: number;
 }
 
-export class PushTelemetryDto {
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  clientVersion?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(128)
-  gitBranch?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  gitCommit?: string;
-
-  @IsOptional()
-  @IsBoolean()
-  gitDirty?: boolean;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  botpartyStreamerVersion?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  streamerVersion?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(64)
-  pythonVersion?: string;
-
-  @IsOptional()
-  @IsNumber()
-  cpuPercent?: number;
-
-  @IsOptional()
-  @IsNumber()
-  memoryPercent?: number;
-
-  @IsOptional()
-  @IsNumber()
-  temperatureC?: number;
-
-  @IsOptional()
-  @IsNumber()
-  uptimeSec?: number;
-
-  @IsOptional()
-  @IsBoolean()
-  controlConnected?: boolean;
-
-  @IsOptional()
-  @IsBoolean()
-  livekitConnected?: boolean;
-
-  @IsOptional()
-  @IsNumber()
-  commandsReceived?: number;
-
-  @IsOptional()
-  @IsNumber()
-  cameraFrames?: number;
-}
-
 export class CreateRobotWebhookDto {
   @IsUrl({ require_tld: false })
   @MaxLength(1024)
@@ -197,8 +129,4 @@ export class CreateRobotWebhookDto {
   @IsString({ each: true })
   @IsIn(ROBOT_WEBHOOK_EVENTS, { each: true })
   declare events: Array<(typeof ROBOT_WEBHOOK_EVENTS)[number]>;
-
-  @IsOptional()
-  @IsBoolean()
-  isActive?: boolean;
 }

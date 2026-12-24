@@ -12,7 +12,7 @@ import { RobotSlugService } from './robot-slug.service';
 import { RobotInviteService } from './robot-invite.service';
 import { RobotCameraService } from './robot-camera.service';
 import { RobotActionQueueService } from './robot-action-queue.service';
-import { RobotPublicOverviewService } from './robot-public-overview.service';
+import { RobotConnections } from './robot-connections';
 import { RobotsController } from './robots.controller';
 import { RobotWebhooksController } from './robot-webhooks.controller';
 import { RobotSecretsController } from './robot-secrets.controller';
@@ -39,7 +39,7 @@ import { StorageDeletionModule } from '../storage/storage-deletion.module';
     RobotInviteService,
     RobotCameraService,
     RobotActionQueueService,
-    RobotPublicOverviewService,
+    RobotConnections,
   ],
   controllers: [RobotsController, RobotWebhooksController, RobotSecretsController],
   exports: [
@@ -54,7 +54,7 @@ import { StorageDeletionModule } from '../storage/storage-deletion.module';
     RobotInviteService,
     RobotCameraService,
     RobotActionQueueService,
-    RobotPublicOverviewService,
+    RobotConnections,
   ],
 })
 export class RobotsModule {}

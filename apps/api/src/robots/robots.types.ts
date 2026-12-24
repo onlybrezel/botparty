@@ -4,7 +4,6 @@ export interface RobotAccessPolicy {
   video: GuestAccess;
   control: GuestAccess;
   chat: GuestAccess;
-  estop: GuestAccess;
 }
 
 export interface RobotStreamCameraDescriptor {
@@ -53,7 +52,6 @@ export type RobotActionType =
   | 'restart_video'
   | 'restart_control'
   | 'restart_chat'
-  | 'update_client'
   | 'set_log_stream'
   | 'reset_safety';
 

@@ -1,24 +1,42 @@
-import { BadRequestException } from '@nestjs/common';
-import type {
-  GuestAccess,
-  RobotAccessPolicy,
-  RobotStreamCameraDescriptor,
-  RobotStreamPolicy,
-} from './robots.types';
+import type { RobotGoLive } from '@botparty/shared';
+import type { Prisma } from '@botparty/prisma';
+import { inputError } from '../common/input-error';
+import { parseJsonRecord } from '../common/json-value';
+import type { GuestAccess, RobotStreamCameraDescriptor } from './robots.types';
 import { mergeRobotMetadata, normalizeRobotMetadata } from './robot-metadata.schema';
 import { normalizePublicRobotStatus, normalizePublicViewerCount } from './robot-public-state';
 import { SLUG_PROFANITY_TERMS } from './profanity-terms';
 
-const DEFAULT_ACCESS_POLICY: RobotAccessPolicy = {
-  video: 'AUTHENTICATED',
+/** New robots: everyone may watch, driving and chatting needs an account. */
+export const NEW_ROBOT_ACCESS = {
+  video: 'ALL',
   control: 'AUTHENTICATED',
   chat: 'AUTHENTICATED',
-  estop: 'AUTHENTICATED',
-};
+} as const;
 
-const DEFAULT_STREAM_POLICY: RobotStreamPolicy = {
-  targetBitrateKbps: null,
-};
+export const PUBLIC_ROBOT_SELECT = {
+  id: true,
+  name: true,
+  slug: true,
+  description: true,
+  thumbnailUrl: true,
+  status: true,
+  lastOnlineAt: true,
+  visibility: true,
+  takenOffline: true,
+  accessMode: true,
+  queueMode: true,
+  maxTurnTime: true,
+  metadata: true,
+  tags: true,
+  viewerCount: true,
+  createdAt: true,
+  owner: {
+    select: { id: true, username: true, displayName: true, avatarUrl: true },
+  },
+} satisfies Prisma.RobotSelect;
+
+const TELEMETRY_FRESH_MS = 180_000;
 
 export const DEFAULT_ROBOT_CONTROLS = [
   { label: 'Forward', command: 'forward', hotKey: 'w', icon: '▲', position: 0 },
@@ -33,30 +51,30 @@ type RobotAclPatch = {
   video?: GuestAccess | undefined;
   control?: GuestAccess | undefined;
   chat?: GuestAccess | undefined;
-  estop?: GuestAccess | undefined;
 };
 
 type RobotStreamPatch = {
-  targetBitrateKbps?: number | undefined;
-  activeCameraId?: string | undefined;
+  targetBitrateKbps?: number | null | undefined;
+  activeCameraId?: string | null | undefined;
   cameras?: RobotStreamCameraDescriptor[] | undefined;
 };
 
+/** Changes only the values that were sent. A null camera means "no preference". */
 export function mergeRobotMetadataPatch(
   current: unknown,
   acl?: RobotAclPatch,
   stream?: RobotStreamPatch,
 ): Record<string, unknown> {
+  const streamPatch = stream ? sentValues(stream) : undefined;
+  if (streamPatch?.['activeCameraId'] === null) streamPatch['activeCameraId'] = undefined;
   return mergeRobotMetadata(current, {
-    ...(acl ? { access: {
-          ...DEFAULT_ACCESS_POLICY,
-          ...acl,
-        } } : {}),
-    ...(stream ? { stream: {
-          ...DEFAULT_STREAM_POLICY,
-          ...stream,
-        } } : {}),
+    ...(acl ? { access: sentValues(acl) } : {}),
+    ...(streamPatch ? { stream: streamPatch } : {}),
   }) as Record<string, unknown>;
+}
+
+function sentValues(value: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined));
 }
 
 export function stripRobotWriteFields(data: {
@@ -67,12 +85,7 @@ export function stripRobotWriteFields(data: {
   accessMode?: 'OPEN' | 'PASSWORD' | 'LINK_ONLY' | 'ALLOWED_USERS' | undefined;
   queueMode?: 'FIRST_COME' | 'VOTING' | 'DISABLED' | undefined;
   maxTurnTime?: number | undefined;
-  maxViewers?: number | undefined;
-  maxControllers?: number | undefined;
   tags?: string[] | undefined;
-  scheduleStart?: string | null | undefined;
-  scheduleEnd?: string | null | undefined;
-  timezone?: string | undefined;
 }) {
   return {
     ...(data.name === undefined ? {} : { name: data.name }),
@@ -82,21 +95,8 @@ export function stripRobotWriteFields(data: {
     ...(data.accessMode === undefined ? {} : { accessMode: data.accessMode }),
     ...(data.queueMode === undefined ? {} : { queueMode: data.queueMode }),
     ...(data.maxTurnTime === undefined ? {} : { maxTurnTime: data.maxTurnTime }),
-    ...(data.maxViewers === undefined ? {} : { maxViewers: data.maxViewers }),
-    ...(data.maxControllers === undefined ? {} : { maxControllers: data.maxControllers }),
     ...(data.tags === undefined ? {} : { tags: data.tags }),
-    ...(data.scheduleStart === undefined ? {} : { scheduleStart: data.scheduleStart }),
-    ...(data.scheduleEnd === undefined ? {} : { scheduleEnd: data.scheduleEnd }),
-    ...(data.timezone === undefined ? {} : { timezone: data.timezone }),
   };
-}
-
-export function withStreamKeyIssuedAt(metadata: unknown): Record<string, unknown> {
-  const base = metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-    ? { ...(metadata as Record<string, unknown>) }
-    : {};
-  base['streamKeyIssuedAt'] = new Date().toISOString();
-  return base;
 }
 
 export function assertRobotTextAllowed(input: {
@@ -107,11 +107,11 @@ export function assertRobotTextAllowed(input: {
   assertFieldModeration('name', input.name);
   assertFieldModeration('description', input.description);
   for (const tag of input.tags ?? []) {
-    assertFieldModeration('tag', tag);
+    assertFieldModeration('tags', tag);
   }
 }
 
-function assertFieldModeration(field: 'name' | 'description' | 'tag', value?: string) {
+function assertFieldModeration(field: 'name' | 'description' | 'tags', value?: string) {
   if (!value) {
     return;
   }
@@ -127,11 +127,7 @@ function assertFieldModeration(field: 'name' | 'description' | 'tag', value?: st
     return;
   }
 
-  if (field === 'tag') {
-    throw new BadRequestException('One or more tags are blocked by moderation policy');
-  }
-
-  throw new BadRequestException(`${field} blocked by moderation policy`);
+  throw inputError(field, 'This contains a word that is not allowed.');
 }
 
 function normalizeModerationText(value: string): string {
@@ -144,48 +140,77 @@ function normalizeModerationText(value: string): string {
     .trim();
 }
 
-export function sanitizeManagedRobot<
-  T extends {
-    accessPassword?: string | null;
-    claimTokenHash?: string;
-    streamKeyHash?: string;
-  },
->(robot: T): Omit<T, 'claimTokenHash' | 'streamKeyHash'> & { claimToken: null; streamKey: null } {
-  const { claimTokenHash: _claimTokenHash, streamKeyHash: _streamKeyHash, ...safeRobot } = robot;
-  void _claimTokenHash;
-  void _streamKeyHash;
+type RobotRow = {
+  status: string;
+  lastOnlineAt: Date | null;
+  viewerCount: number;
+  metadata: unknown;
+};
+
+function publicState(robot: RobotRow) {
+  // Everything else in the metadata, such as the bound device, stays on the server.
+  const { access, stream } = normalizeRobotMetadata(robot.metadata);
   return {
-    ...safeRobot,
-    accessPassword: null,
-    claimToken: null,
-    streamKey: null,
-  } as Omit<T, 'claimTokenHash' | 'streamKeyHash'> & { claimToken: null; streamKey: null };
+    metadata: { ...(access ? { access } : {}), ...(stream ? { stream } : {}) },
+    status: normalizePublicRobotStatus(robot.status, robot.lastOnlineAt),
+    viewerCount: normalizePublicViewerCount(robot.status, robot.lastOnlineAt, robot.viewerCount),
+  };
+}
+
+export function goLiveChecks(
+  robot: { status: string; lastOnlineAt: Date | null; emergencyStopTestedAt: Date | null },
+  rawTelemetry: string | null,
+): RobotGoLive {
+  const latest = rawTelemetry ? parseJsonRecord(rawTelemetry) : null;
+  const telemetry =
+    typeof latest?.['ts'] === 'number' && Date.now() - latest['ts'] < TELEMETRY_FRESH_MS ? latest : null;
+  const status = normalizePublicRobotStatus(robot.status, robot.lastOnlineAt);
+  return {
+    connected: status === 'ONLINE' || status === 'BUSY',
+    camera: Number(telemetry?.['cameraFrames'] ?? 0) > 0,
+    command: Number(telemetry?.['commandsReceived'] ?? 0) > 0,
+    emergencyStopTested: robot.emergencyStopTestedAt !== null,
+  };
+}
+
+/** The robot for its owner and staff, without any secret. */
+export function toManagedRobot<
+  T extends RobotRow & {
+    accessPassword: string | null;
+    claimTokenHash: string;
+    deviceTokenVersion: number;
+    emergencyStopTestedAt: Date | null;
+  },
+>(robot: T, rawTelemetry: string | null) {
+  const {
+    accessPassword: _password,
+    claimTokenHash: _claimToken,
+    deviceTokenVersion: _tokenVersion,
+    emergencyStopTestedAt: _testedAt,
+    ...rest
+  } = robot;
+  void _password;
+  void _claimToken;
+  void _tokenVersion;
+  void _testedAt;
+  return { ...rest, ...publicState(robot), claimToken: null, goLive: goLiveChecks(robot, rawTelemetry) };
 }
 
 export function toPublicRobot<
-  T extends {
+  T extends RobotRow & {
     id: string;
     name: string;
     slug: string;
     description: string | null;
     thumbnailUrl: string | null;
-    status: string;
-    lastOnlineAt?: Date | null;
     visibility: string;
+    takenOffline: boolean;
     accessMode: string;
     queueMode: string;
-    scheduleStart?: Date | null;
-    scheduleEnd?: Date | null;
-    timezone?: string;
     maxTurnTime: number;
-    maxViewers: number;
-    maxControllers: number;
-    metadata: unknown;
-    recordSessions?: boolean;
     tags: string[];
-    viewerCount: number;
     createdAt: Date;
-    owner?: {
+    owner: {
       id: string;
       username: string;
       displayName: string | null;
@@ -193,14 +218,6 @@ export function toPublicRobot<
     };
   },
 >(robot: T) {
-  const baseMetadata = normalizeRobotMetadata(robot.metadata) ?? {};
-  const metadata = robot.recordSessions
-    ? {
-        ...baseMetadata,
-        recording: { ...(baseMetadata['recording'] ?? {}), enabled: true },
-      }
-    : baseMetadata;
-
   return {
     id: robot.id,
     name: robot.name,
@@ -208,61 +225,24 @@ export function toPublicRobot<
     description: robot.description,
     thumbnailUrl: robot.thumbnailUrl,
     visibility: robot.visibility,
+    takenOffline: robot.takenOffline,
     accessMode: robot.accessMode,
     queueMode: robot.queueMode,
-    scheduleStart: robot.scheduleStart ? robot.scheduleStart.toISOString() : null,
-    scheduleEnd: robot.scheduleEnd ? robot.scheduleEnd.toISOString() : null,
-    timezone: robot.timezone ?? 'UTC',
     maxTurnTime: robot.maxTurnTime,
-    maxViewers: robot.maxViewers,
-    maxControllers: robot.maxControllers,
-    metadata,
     tags: robot.tags,
-    status: normalizePublicRobotStatus(
-      robot.status,
-      'lastOnlineAt' in robot ? (robot as { lastOnlineAt?: Date | null }).lastOnlineAt ?? null : null,
-    ),
-    viewerCount: normalizePublicViewerCount(
-      robot.status,
-      'lastOnlineAt' in robot ? (robot as { lastOnlineAt?: Date | null }).lastOnlineAt ?? null : null,
-      robot.viewerCount,
-    ),
-    owner: robot.owner
-      ? {
-          id: robot.owner.id,
-          username: robot.owner.username,
-          displayName: robot.owner.displayName,
-          avatarUrl: robot.owner.avatarUrl,
-        }
-      : {
-          id: '',
-          username: 'unknown',
-          displayName: null,
-          avatarUrl: null,
-        },
+    ...publicState(robot),
+    owner: {
+      id: robot.owner.id,
+      username: robot.owner.username,
+      displayName: robot.owner.displayName,
+      avatarUrl: robot.owner.avatarUrl,
+    },
     createdAt: robot.createdAt.toISOString(),
   } as const;
 }
 
-/**
- * Checks if a robot is currently within its scheduled time window.
- * If no schedule is set, returns true (always available).
- * If schedule is set, compares current time (converted to robot's timezone) against scheduleStart/End.
- */
-export function isRobotInSchedule(robot: {
-  scheduleStart: Date | null | undefined;
-  scheduleEnd: Date | null | undefined;
-  timezone: string | null | undefined;
-}): boolean {
-  if (!robot.scheduleStart || !robot.scheduleEnd) {
-    return true; // No schedule set, always available
-  }
-
-  const start = robot.scheduleStart.getTime();
-  const end = robot.scheduleEnd.getTime();
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) {
-    return false;
-  }
-  const now = Date.now();
-  return now >= start && now <= end;
+/** Live robots first, otherwise the order stays. */
+export function liveFirst<T extends { status: string }>(robots: T[]): T[] {
+  const isLive = (robot: T) => robot.status === 'ONLINE' || robot.status === 'BUSY';
+  return [...robots.filter(isLive), ...robots.filter((robot) => !isLive(robot))];
 }

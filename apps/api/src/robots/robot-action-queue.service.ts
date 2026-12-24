@@ -3,6 +3,7 @@ import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { RobotAccessService } from './robot-access.service';
+import { RobotConnections } from './robot-connections';
 import type { RobotActionPayload } from './robots.types';
 import { parseJsonRecord } from '../common/json-value';
 
@@ -12,6 +13,7 @@ export class RobotActionQueueService {
     @Inject(PrismaService) private readonly prisma: { robot: Pick<PrismaService['robot'], 'findUnique'> },
     @Inject(RedisService) private readonly redis: Pick<RedisService, 'del' | 'expire' | 'lrange' | 'ltrim' | 'rpush'>,
     @Inject(RobotAccessService) private readonly access: Pick<RobotAccessService, 'getStreamPolicy'>,
+    @Inject(RobotConnections) private readonly connections: Pick<RobotConnections, 'actionQueued'>,
   ) {}
 
   async enqueueAction(robotId: string, ownerId: string, payload: RobotActionPayload) {
@@ -91,6 +93,7 @@ export class RobotActionQueueService {
     await this.redis.rpush(key, JSON.stringify(action));
     await this.redis.ltrim(key, -50, -1);
     await this.redis.expire(key, 900);
+    await this.connections.actionQueued(robotId, payload.type);
     return action;
   }
 

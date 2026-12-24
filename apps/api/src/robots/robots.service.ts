@@ -1,10 +1,13 @@
 import { Inject, Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
-import { isRecord } from '../common/json-value';
+import { inputError, parseInput } from '../common/input-error';
 import { RedisService } from '../redis/redis.service';
-import { createRobotSchema, updateRobotSchema } from '@botparty/shared';
-import type { z } from 'zod';
+import {
+  updateRobotSchema,
+  type RobotGoLiveStep,
+  type UpdateRobotInput,
+} from '@botparty/shared';
 import { Prisma } from '@botparty/prisma';
 import { RobotTelemetryService } from './robot-telemetry.service';
 import { RobotThumbnailService } from './robot-thumbnail.service';
@@ -17,10 +20,7 @@ import { ChatPersistenceService } from './chat-persistence.service';
 import { RobotCameraService } from './robot-camera.service';
 import { RobotActionQueueService } from './robot-action-queue.service';
 import { readNonNegativeIntegerEnv } from '../common/config-number';
-import {
-  RobotPublicOverviewService,
-  type PublicRobotOverview,
-} from './robot-public-overview.service';
+import { RobotConnections } from './robot-connections';
 import { RobotRoomStateHelper, type RobotRoomStateDatabase } from './robot-room-state.helper';
 import {
   RobotWriteHelper,
@@ -28,7 +28,14 @@ import {
   type RobotWriteTransaction,
 } from './robot-write.helper';
 import { PlatformUserService } from '../wallet/platform-user.service';
-import { sanitizeManagedRobot, toPublicRobot } from './robots.service.helpers';
+import {
+  PUBLIC_ROBOT_SELECT,
+  goLiveChecks,
+  liveFirst,
+  toManagedRobot,
+  toPublicRobot,
+} from './robots.service.helpers';
+import { staleRobotCutoff } from './robot-public-state';
 import { NotificationsService } from '../notifications/notifications.service';
 import { StorageDeletionService } from '../storage/storage-deletion.service';
 import type {
@@ -41,32 +48,12 @@ import type {
   RoomAccessGrant,
 } from './robots.types';
 
-const PUBLIC_ROBOT_SELECT = {
-  id: true,
-  name: true,
-  slug: true,
-  description: true,
-  thumbnailUrl: true,
-  status: true,
-  lastOnlineAt: true,
-  visibility: true,
-  accessMode: true,
-  queueMode: true,
-  scheduleStart: true,
-  scheduleEnd: true,
-  timezone: true,
-  maxTurnTime: true,
-  maxViewers: true,
-  maxControllers: true,
-  metadata: true,
-  recordSessions: true,
-  tags: true,
-  viewerCount: true,
-  createdAt: true,
-  owner: {
-    select: { id: true, username: true, displayName: true, avatarUrl: true },
-  },
-} satisfies Prisma.RobotSelect;
+const GO_LIVE_STEPS: Array<[RobotGoLiveStep, string]> = [
+  ['connected', 'connection'],
+  ['camera', 'camera'],
+  ['command', 'a driving command'],
+  ['emergencyStopTested', 'emergency stop test'],
+];
 
 type PublicRobot = ReturnType<typeof toPublicRobot>;
 
@@ -79,8 +66,10 @@ type RobotsDatabase = RobotWriteDatabase &
       callback: (transaction: RobotWriteTransaction) => Promise<T>,
       options?: { isolationLevel?: Prisma.TransactionIsolationLevel },
     ): Promise<T>;
-    controlButton: Pick<PrismaService['controlButton'], 'count'>;
-    robot: Pick<PrismaService['robot'], 'findMany' | 'findUnique' | 'update' | 'updateMany'>;
+    robot: Pick<
+      PrismaService['robot'],
+      'count' | 'findMany' | 'findUnique' | 'update' | 'updateMany'
+    >;
   };
 
 @Injectable()
@@ -154,8 +143,8 @@ export class RobotsService {
       RobotActionQueueService,
       'consumeActionsByRobotId' | 'enqueueAction' | 'enqueueActionForRobot' | 'getPendingActions'
     >,
-    @Inject(RobotPublicOverviewService)
-    private readonly publicOverviewService: Pick<RobotPublicOverviewService, 'getPublicOverview'>,
+    @Inject(RobotConnections)
+    private readonly connections: Pick<RobotConnections, 'disconnectRobot'>,
     @Inject(PlatformUserService)
     private readonly platformUser: Pick<PlatformUserService, 'getPlatformUserId'>,
     @Inject(NotificationsService)
@@ -187,11 +176,12 @@ export class RobotsService {
     );
   }
 
-  async create(ownerId: string, input: z.infer<typeof createRobotSchema>) {
-    const robot = await this.writeHelper.create(ownerId, input, this.maxRobotsPerOwner);
+  /** New robots are always private. The claim token is returned only here. */
+  async create(ownerId: string, input: unknown) {
+    const { robot, claimToken } = await this.writeHelper.create(ownerId, input, this.maxRobotsPerOwner);
     this.publicDiscoveryCache.clear();
     this.logger.log(`Robot created: ${robot.name} (${robot.slug}) by ${ownerId}`);
-    return robot;
+    return { ...toManagedRobot(robot, null), claimToken };
   }
 
   async findAll(filters?: {
@@ -223,7 +213,7 @@ export class RobotsService {
           ? [{ totalSessions: 'desc' }, { viewerCount: 'desc' }, { createdAt: 'desc' }]
           : sort === 'name'
             ? [{ name: 'asc' }, { createdAt: 'desc' }]
-            : [{ isFeatured: 'desc' }, { viewerCount: 'desc' }, { createdAt: 'desc' }];
+            : [{ viewerCount: 'desc' }, { createdAt: 'desc' }];
 
     const cacheKey = JSON.stringify({
       operation: 'findAll',
@@ -235,36 +225,69 @@ export class RobotsService {
       skip,
     });
 
-    return this.cachedPublicDiscovery(cacheKey, async () => {
-      const robots = await this.prisma.robot.findMany({
-        where: {
-          visibility: 'PUBLIC',
-          ownerId: { not: this.platformUserId },
-          ...(statusFilter && { status: statusFilter }),
-          ...(filters?.tag && { tags: { has: filters.tag } }),
-          ...(query && {
-            OR: [
-              { name: { contains: query, mode: 'insensitive' } },
-              { description: { contains: query, mode: 'insensitive' } },
-              { tags: { has: query } },
-              {
-                owner: {
-                  OR: [
-                    { username: { contains: query, mode: 'insensitive' } },
-                    { displayName: { contains: query, mode: 'insensitive' } },
-                  ],
-                },
-              },
-            ],
-          }),
-        },
-        orderBy,
-        take,
-        skip,
-        select: PUBLIC_ROBOT_SELECT,
-      });
+    const where: Prisma.RobotWhereInput = {
+      visibility: 'PUBLIC',
+      takenOffline: false,
+      ownerId: { not: this.platformUserId },
+      ...(statusFilter && { status: statusFilter }),
+      ...(filters?.tag && { tags: { has: filters.tag } }),
+      ...(query && {
+        OR: [
+          { name: { contains: query, mode: 'insensitive' } },
+          { description: { contains: query, mode: 'insensitive' } },
+          { tags: { has: query } },
+          {
+            owner: {
+              OR: [
+                { username: { contains: query, mode: 'insensitive' } },
+                { displayName: { contains: query, mode: 'insensitive' } },
+              ],
+            },
+          },
+        ],
+      }),
+    };
 
-      return robots.map((robot) => toPublicRobot(robot));
+    return this.cachedPublicDiscovery(cacheKey, async () => {
+      const cutoff = staleRobotCutoff();
+      const live: Prisma.RobotWhereInput = {
+        AND: [where, { status: { in: ['ONLINE', 'BUSY'] }, lastOnlineAt: { gte: cutoff } }],
+      };
+      const notLive: Prisma.RobotWhereInput = {
+        AND: [
+          where,
+          {
+            OR: [
+              { status: { notIn: ['ONLINE', 'BUSY'] } },
+              { lastOnlineAt: null },
+              { lastOnlineAt: { lt: cutoff } },
+            ],
+          },
+        ],
+      };
+      const liveCount = await this.prisma.robot.count({ where: live });
+      const liveRobots =
+        skip < liveCount
+          ? await this.prisma.robot.findMany({
+              where: live,
+              orderBy,
+              take,
+              skip,
+              select: PUBLIC_ROBOT_SELECT,
+            })
+          : [];
+      const otherRobots =
+        liveRobots.length < take
+          ? await this.prisma.robot.findMany({
+              where: notLive,
+              orderBy,
+              take: take - liveRobots.length,
+              skip: Math.max(0, skip - liveCount),
+              select: PUBLIC_ROBOT_SELECT,
+            })
+          : [];
+
+      return [...liveRobots, ...otherRobots].map((robot) => toPublicRobot(robot));
     });
   }
 
@@ -302,14 +325,18 @@ export class RobotsService {
   async findBySlug(slug: string) {
     const robot = await this.slugService.findRobotBySlugAny(slug);
     if (!robot) throw new NotFoundException('Robot not found');
-    if (robot.visibility === 'PRIVATE') throw new NotFoundException('Robot not found');
+    if (robot.visibility === 'PRIVATE' || robot.takenOffline) {
+      throw new NotFoundException('Robot not found');
+    }
     return toPublicRobot(robot);
   }
 
   async findByUsernameAndSlug(username: string, slug: string) {
     const robot = await this.slugService.findRobotBySlugAny(slug);
     if (!robot) throw new NotFoundException('Robot not found');
-    if (robot.visibility === 'PRIVATE') throw new NotFoundException('Robot not found');
+    if (robot.visibility === 'PRIVATE' || robot.takenOffline) {
+      throw new NotFoundException('Robot not found');
+    }
     if (robot.owner.username.toLowerCase() !== username.trim().toLowerCase()) {
       throw new NotFoundException('Robot not found');
     }
@@ -339,63 +366,112 @@ export class RobotsService {
         },
       },
     });
-    const normalizedRobots = await Promise.all(
-      robots.map((robot) => this.inviteService.ensureInviteCodeForManagedRobot(robot)),
+    const managed = await Promise.all(
+      robots.map(async (robot) =>
+        this.managedRobot(await this.inviteService.ensureInviteCodeForManagedRobot(robot)),
+      ),
     );
-    return normalizedRobots.map((robot) => sanitizeManagedRobot(robot));
+    return liveFirst(managed);
   }
 
-  async update(id: string, ownerId: string, input: z.infer<typeof updateRobotSchema>) {
-    const robot = await this.findById(id);
-    if (robot.ownerId !== ownerId) {
-      throw new NotFoundException('Robot not found');
-    }
-
-    await this.assertPublicationReady(robot, input, ownerId);
-
-    const updated = await this.writeHelper.applyRobotUpdate(robot, input);
-    this.publicDiscoveryCache.clear();
-    await this.roomStateHelper.invalidateRealtimeRobot(id);
-    return updated;
+  async update(id: string, ownerId: string, input: unknown) {
+    return this.applyUpdate(await this.findOwned(id, ownerId), input);
   }
 
-  async updateByStaff(id: string, input: z.infer<typeof updateRobotSchema>) {
-    const existing = await this.findById(id);
-    await this.assertPublicationReady(existing, input, existing.ownerId);
-    const updated = await this.writeHelper.applyRobotUpdate(existing, input);
-    this.publicDiscoveryCache.clear();
-    await this.roomStateHelper.invalidateRealtimeRobot(id);
-    return updated;
+  async updateByStaff(id: string, input: unknown) {
+    return this.applyUpdate(await this.findById(id), input);
   }
 
-  private async assertPublicationReady(
-    robot: { id: string; visibility: string },
-    input: z.infer<typeof updateRobotSchema>,
-    ownerId: string,
+  private async applyUpdate(
+    robot: Awaited<ReturnType<RobotsService['findById']>>,
+    input: unknown,
   ) {
-    if (input.visibility !== 'PUBLIC' || robot.visibility === 'PUBLIC') return;
-    const onboarding = await this.getOnboardingStatus(robot.id, ownerId);
-    if (onboarding.canPublish) return;
+    const data = parseInput(updateRobotSchema, input);
+    await this.assertReadyToGoLive(robot, data);
+    const updated = await this.writeHelper.applyRobotUpdate(robot, data);
+    await this.robotChanged(robot.id);
+    return this.managedRobot(updated);
+  }
+
+  private async assertReadyToGoLive(
+    robot: Parameters<typeof goLiveChecks>[0] & { id: string; visibility: string },
+    input: UpdateRobotInput,
+  ) {
+    const next = input.visibility ?? robot.visibility;
+    if (next === 'PRIVATE' || next === robot.visibility || robot.visibility === 'PUBLIC') return;
+    const checks = goLiveChecks(robot, await this.latestTelemetry(robot.id));
+    const missing = GO_LIVE_STEPS.filter(([step]) => !checks[step]);
+    if (missing.length === 0) return;
     throw new BadRequestException({
-      code: 'ROBOT_ONBOARDING_INCOMPLETE',
-      message: 'Complete the required go-live checks before publishing this robot.',
-      missingSteps: onboarding.steps
-        .filter((step) => step.required && !step.complete)
-        .map((step) => step.id),
+      statusCode: 400,
+      code: 'GO_LIVE_INCOMPLETE',
+      message: `Not public yet. Still missing: ${missing.map(([, label]) => label).join(', ')}.`,
+      missingSteps: missing.map(([step]) => step),
     });
+  }
+
+  /** The owner confirms that the emergency stop was tried and works. */
+  async confirmEmergencyStopTested(id: string, ownerId: string) {
+    await this.findOwned(id, ownerId);
+    return this.managedRobot(
+      await this.prisma.robot.update({
+        where: { id },
+        data: { emergencyStopTestedAt: new Date() },
+        include: {
+          owner: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
+        },
+      }),
+    );
+  }
+
+  /** Staff hide and disconnect a robot, or allow it again. */
+  async setTakenOffline(id: string, takenOffline: boolean) {
+    await this.findById(id);
+    const robot = await this.prisma.robot.update({
+      where: { id },
+      data: { takenOffline, ...(takenOffline ? { status: 'OFFLINE', viewerCount: 0 } : {}) },
+      select: { id: true, name: true, slug: true, takenOffline: true },
+    });
+    await this.robotChanged(id);
+    if (takenOffline) {
+      await this.connections.disconnectRobot(id, 'A moderator took this robot offline.');
+    }
+    return robot;
+  }
+
+  private async managedRobot<T extends Parameters<typeof toManagedRobot>[0] & { id: string }>(
+    robot: T,
+  ) {
+    return toManagedRobot(robot, await this.latestTelemetry(robot.id));
+  }
+
+  private latestTelemetry(id: string) {
+    return this.redis.get(`robot:telemetry:${id}:latest`);
+  }
+
+  private async findOwned(id: string, ownerId: string) {
+    const robot = await this.findById(id);
+    if (robot.ownerId !== ownerId) throw new NotFoundException('Robot not found');
+    return robot;
+  }
+
+  private async robotChanged(id: string) {
+    this.publicDiscoveryCache.clear();
+    this.access.invalidateCache(id);
+    await this.roomStateHelper.invalidateRealtimeRobot(id);
   }
 
   async delete(id: string, ownerId: string) {
     const name = await this.deleteWithObjects(id, ownerId);
-    this.publicDiscoveryCache.clear();
-    await this.roomStateHelper.invalidateRealtimeRobot(id);
+    await this.robotChanged(id);
+    await this.connections.disconnectRobot(id, 'This robot was deleted.');
     this.logger.log(`Robot deleted: ${name}`);
   }
 
   async deleteByStaff(id: string) {
     const name = await this.deleteWithObjects(id, null);
-    this.publicDiscoveryCache.clear();
-    await this.roomStateHelper.invalidateRealtimeRobot(id);
+    await this.robotChanged(id);
+    await this.connections.disconnectRobot(id, 'This robot was deleted.');
     this.logger.log(`Robot deleted by staff: ${name}`);
   }
 
@@ -446,46 +522,38 @@ export class RobotsService {
   }
 
   async regenerateClaimToken(id: string, ownerId: string) {
-    const robot = await this.findById(id);
-    if (robot.ownerId !== ownerId) {
-      throw new NotFoundException('Robot not found');
-    }
-
-    return this.writeHelper.regenerateClaimToken(robot);
+    const result = await this.writeHelper.regenerateClaimToken(await this.findOwned(id, ownerId));
+    await this.connections.disconnectRobot(id, 'This robot has a new claim token.');
+    return result;
   }
 
   async regenerateInviteCode(id: string, ownerId: string) {
-    const robot = await this.findById(id);
-    if (robot.ownerId !== ownerId) {
-      throw new NotFoundException('Robot not found');
-    }
-
+    const robot = await this.findOwned(id, ownerId);
     if (robot.accessMode !== 'LINK_ONLY') {
-      throw new BadRequestException('Invite links are only used in link-only mode');
+      throw inputError('accessMode', 'Invite links are only used for “People with the link”.');
     }
 
     return this.writeHelper.regenerateInviteCode(robot.id);
   }
 
   async ensureInviteCode(id: string, ownerId: string) {
-    const robot = await this.findById(id);
-    if (robot.ownerId !== ownerId) {
-      throw new NotFoundException('Robot not found');
-    }
-
+    const robot = await this.findOwned(id, ownerId);
     if (robot.inviteCode) {
       return { id: robot.id, inviteCode: robot.inviteCode };
     }
 
-    return this.writeHelper.ensureInviteCode(robot.id);
+    return this.writeHelper.regenerateInviteCode(robot.id);
   }
 
   async saveRobotThumbnail(id: string, ownerId: string, dataUrl: string) {
-    return this.thumbnail.save(id, ownerId, dataUrl);
+    const robot = await this.thumbnail.save(id, ownerId, dataUrl);
+    this.publicDiscoveryCache.clear();
+    return this.managedRobot(robot);
   }
 
   async clearRobotThumbnail(id: string, ownerId: string) {
-    return this.thumbnail.clear(id, ownerId);
+    await this.thumbnail.clear(id, ownerId);
+    this.publicDiscoveryCache.clear();
   }
 
   async readRobotThumbnail(id: string, requesterId: string | null) {
@@ -544,7 +612,6 @@ export class RobotsService {
     });
     if (previous?.status !== updated.status) {
       this.webhooks.emitRobotStatus(updated);
-      await this.roomStateHelper.invalidatePublicOverviewCache();
       if (updated.status === 'OFFLINE') {
         void this.notifications.publishSafely({
           userId: updated.ownerId,
@@ -607,118 +674,9 @@ export class RobotsService {
     return this.telemetry.ingestLogsByRobotId(robotId, lines);
   }
 
-  async ingestRobotTelemetryByRobotId(
-    robotId: string,
-    payload: {
-      clientVersion?: string | undefined;
-      gitBranch?: string | undefined;
-      gitCommit?: string | undefined;
-      gitDirty?: boolean | undefined;
-      botpartyStreamerVersion?: string | undefined;
-      streamerVersion?: string | undefined;
-      pythonVersion?: string | undefined;
-      cpuPercent?: number | undefined;
-      memoryPercent?: number | undefined;
-      temperatureC?: number | undefined;
-      uptimeSec?: number | undefined;
-      controlConnected?: boolean | undefined;
-      livekitConnected?: boolean | undefined;
-      commandsReceived?: number | undefined;
-      cameraFrames?: number | undefined;
-      emergencyStopVerified?: boolean | undefined;
-    },
-  ) {
+  async ingestRobotTelemetryByRobotId(robotId: string, payload: Readonly<Record<string, unknown>>) {
     await this.findById(robotId);
     return this.telemetry.ingestTelemetryByRobotId(robotId, payload);
-  }
-
-  async getOnboardingStatus(robotId: string, ownerId: string) {
-    const robot = await this.prisma.robot.findUnique({
-      where: { id: robotId },
-      select: { id: true, ownerId: true, status: true, accessMode: true, metadata: true },
-    });
-    if (!robot) throw new NotFoundException('Robot not found');
-    if (robot.ownerId !== ownerId) throw new NotFoundException('Robot not found');
-
-    const [rawTelemetry, buttonCount] = await Promise.all([
-      this.redis.get(`robot:telemetry:${robotId}:latest`),
-      this.prisma.controlButton.count({ where: { robotId, isEnabled: true } }),
-    ]);
-    const telemetry: Record<string, unknown> = (() => {
-      try {
-        const parsed: unknown = rawTelemetry ? JSON.parse(rawTelemetry) : {};
-        return isRecord(parsed) ? parsed : {};
-      } catch {
-        return {};
-      }
-    })();
-    const fresh = typeof telemetry['ts'] === 'number' && Date.now() - telemetry['ts'] < 180_000;
-    const access = await this.getAccessPolicy(robotId);
-    const videoRequired = access.video !== 'DISABLED';
-    const controlRequired = access.control !== 'DISABLED';
-    const connected = fresh && (robot.status === 'ONLINE' || robot.status === 'BUSY');
-    const steps = [
-      { id: 'claim' as const, label: 'Robot claimed', required: true, complete: connected },
-      {
-        id: 'connectivity' as const,
-        label: 'Connection healthy',
-        required: true,
-        complete: connected && telemetry['controlConnected'] === true,
-      },
-      {
-        id: 'camera' as const,
-        label: 'Camera publishing',
-        required: videoRequired,
-        complete:
-          !videoRequired ||
-          (fresh &&
-            telemetry['livekitConnected'] === true &&
-            Number(telemetry['cameraFrames'] ?? 0) > 0),
-      },
-      {
-        id: 'control' as const,
-        label: 'Control command received',
-        required: controlRequired,
-        complete:
-          !controlRequired ||
-          (fresh &&
-            telemetry['controlConnected'] === true &&
-            Number(telemetry['commandsReceived'] ?? 0) > 0),
-      },
-      {
-        id: 'emergency_stop' as const,
-        label: 'Hardware E-Stop verified',
-        required: controlRequired,
-        complete: !controlRequired || (fresh && telemetry['emergencyStopVerified'] === true),
-      },
-      {
-        id: 'access' as const,
-        label: 'Room access configured',
-        required: true,
-        complete: Boolean(robot.accessMode),
-      },
-      {
-        id: 'moderation' as const,
-        label: 'Control policy configured',
-        required: controlRequired,
-        complete: !controlRequired || buttonCount > 0,
-      },
-      {
-        id: 'preview' as const,
-        label: 'Live preview ready',
-        required: videoRequired,
-        complete:
-          !videoRequired ||
-          (fresh &&
-            telemetry['livekitConnected'] === true &&
-            Number(telemetry['cameraFrames'] ?? 0) > 0),
-      },
-    ];
-    return {
-      canPublish: steps.every((step) => !step.required || step.complete),
-      generatedAt: new Date().toISOString(),
-      steps,
-    };
   }
 
   async getRobotTelemetry(robotId: string, ownerId: string) {
@@ -780,21 +738,6 @@ export class RobotsService {
     return this.roomStateHelper.getChatHistoryPage(input);
   }
 
-  async getFeatured() {
-    return this.cachedPublicDiscovery('featured', async () => {
-      const robots = await this.prisma.robot.findMany({
-        where: { isFeatured: true, visibility: 'PUBLIC', ownerId: { not: this.platformUserId } },
-        select: PUBLIC_ROBOT_SELECT,
-      });
-
-      return robots.map((robot) => toPublicRobot(robot));
-    });
-  }
-
-  async getPublicOverview(): Promise<PublicRobotOverview> {
-    return this.publicOverviewService.getPublicOverview();
-  }
-
   async issueRoomAccessGrant(input: {
     robotId: string;
     requesterUserId: string | null;
@@ -822,9 +765,5 @@ export class RobotsService {
 
   resolveGuestActorId(guestSessionId?: string): string | null {
     return this.access.resolveGuestActorId(guestSessionId);
-  }
-
-  async setViewerCount(robotId: string, viewerCount: number) {
-    return this.roomStateHelper.setViewerCount(robotId, viewerCount);
   }
 }

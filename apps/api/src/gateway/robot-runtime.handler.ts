@@ -210,12 +210,7 @@ export class RobotRuntimeHandler {
     }
 
     try {
-      const access = await this.robotsService.getAccessPolicy(parsed.robotId);
-      if (access.estop === 'DISABLED') {
-        client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'E-STOP is disabled for this room' } }));
-        return;
-      }
-      if (access.estop === 'AUTHENTICATED' && client.isGuest) {
+      if (client.isGuest) {
         client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Please sign in to use E-STOP' } }));
         return;
       }

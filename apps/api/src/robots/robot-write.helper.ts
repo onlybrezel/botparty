@@ -1,22 +1,21 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { createRobotSchema, updateRobotSchema, LIMITS } from '@botparty/shared';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { createRobotSchema, LIMITS, type UpdateRobotInput } from '@botparty/shared';
 import { Prisma } from '@botparty/prisma';
 import { createHash, randomBytes } from 'crypto';
 import { hash } from 'argon2';
-import type { z } from 'zod';
+import { inputError, parseInput } from '../common/input-error';
 import { isStaffRole } from '../common/robot-access';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { RobotAccessService } from './robot-access.service';
 import type { RobotDeviceService } from './robot-device.service';
 import type { RobotInviteService } from './robot-invite.service';
-import type { RobotSlugService } from './robot-slug.service';
+import { slugTakenError, type RobotSlugService } from './robot-slug.service';
 import {
   DEFAULT_ROBOT_CONTROLS,
+  NEW_ROBOT_ACCESS,
   assertRobotTextAllowed,
   mergeRobotMetadataPatch,
-  sanitizeManagedRobot,
   stripRobotWriteFields,
-  withStreamKeyIssuedAt,
 } from './robots.service.helpers';
 
 export type RobotWriteTransaction = {
@@ -47,11 +46,12 @@ export class RobotWriteHelper {
     private readonly inviteService: Pick<RobotInviteService, 'generateUniqueInviteCode' | 'resolveInviteCode'>,
   ) {}
 
-  async create(ownerId: string, input: z.infer<typeof createRobotSchema>, maxRobotsPerOwner: number) {
-    const data = createRobotSchema.parse(input);
+  async create(ownerId: string, input: unknown, maxRobotsPerOwner: number) {
+    const data = parseInput(createRobotSchema, input);
     assertRobotTextAllowed(data);
-    const metadata = withStreamKeyIssuedAt(
-      this.deviceService.withClaimTokenIssuedAt(mergeRobotMetadataPatch(null, data.acl, data.stream)),
+    if (data.accessMode === 'PASSWORD' && !data.accessPassword) throw passwordMissingError();
+    const metadata = this.deviceService.withClaimTokenIssuedAt(
+      mergeRobotMetadataPatch({ access: NEW_ROBOT_ACCESS }, data.acl, data.stream),
     );
     const baseData = stripRobotWriteFields(data);
 
@@ -60,7 +60,6 @@ export class RobotWriteHelper {
       slug = this.slugService.validateAndNormalizeSlugInput(data.slug);
     }
 
-    const streamKey = randomBytes(32).toString('hex');
     const claimToken = randomBytes(32).toString('hex');
     const passwordHash =
       data.accessMode === 'PASSWORD' && data.accessPassword
@@ -69,7 +68,7 @@ export class RobotWriteHelper {
     const inviteCode = await this.inviteService.resolveInviteCode({
       currentAccessMode: null,
       currentInviteCode: null,
-      nextAccessMode: data.accessMode,
+      nextAccessMode: data.accessMode ?? 'OPEN',
     });
 
     let robot;
@@ -81,14 +80,14 @@ export class RobotWriteHelper {
           const existingRobots = await tx.robot.count({ where: { ownerId } });
           if (existingRobots >= maxRobotsPerOwner) {
             throw new BadRequestException(
-              `Maximum of ${maxRobotsPerOwner} robots allowed per operator account`,
+              `You can have at most ${maxRobotsPerOwner} robots.`,
             );
           }
         }
 
         if (data.slug) {
           const conflict = await tx.robot.findUnique({ where: { slug }, select: { id: true } });
-          if (conflict) throw new ConflictException('This slug is already taken');
+          if (conflict) throw slugTakenError();
           const aliasHolders = await tx.robot.findMany({
             where: { slugAliases: { has: slug } },
             select: { id: true, slugAliases: true },
@@ -105,11 +104,11 @@ export class RobotWriteHelper {
           data: {
             ...baseData,
             name: data.name,
+            visibility: 'PRIVATE',
             accessPassword: passwordHash,
             inviteCode,
             metadata: metadata as Prisma.InputJsonValue,
             slug,
-            streamKeyHash: createHash('sha256').update(streamKey).digest('hex'),
             claimTokenHash: createHash('sha256').update(claimToken).digest('hex'),
             ownerId,
           },
@@ -132,13 +131,10 @@ export class RobotWriteHelper {
         return created;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException('This slug is already taken');
-      }
-      throw error;
+      throw isUniqueViolation(error) ? slugTakenError() : error;
     }
 
-    return { ...sanitizeManagedRobot(robot), streamKey, claimToken };
+    return { robot, claimToken };
   }
 
   async applyRobotUpdate(
@@ -151,13 +147,16 @@ export class RobotWriteHelper {
       inviteCode: string | null;
       slugAliases?: string[];
     },
-    input: z.infer<typeof updateRobotSchema>,
+    data: UpdateRobotInput,
   ) {
-    const data = updateRobotSchema.parse(input);
     assertRobotTextAllowed(data);
     const metadata = mergeRobotMetadataPatch(robot.metadata, data.acl, data.stream);
     const baseData = stripRobotWriteFields(data);
-    this.access.invalidateCache(robot.id);
+
+    const nextAccessMode = data.accessMode ?? robot.accessMode;
+    if (data.accessMode === 'PASSWORD' && !data.accessPassword && !robot.accessPassword) {
+      throw passwordMissingError();
+    }
 
     const slugUpdate = await this.slugService.buildSlugUpdate(
       robot.id,
@@ -166,7 +165,6 @@ export class RobotWriteHelper {
       data.slug,
     );
 
-    const nextAccessMode = data.accessMode ?? robot.accessMode;
     const nextAccessPassword =
       nextAccessMode === 'PASSWORD'
         ? data.accessPassword
@@ -179,23 +177,27 @@ export class RobotWriteHelper {
       nextAccessMode,
     });
 
-    const updated = await this.prisma.robot.update({
-      where: { id: robot.id },
-      data: {
-        ...baseData,
-        accessPassword: nextAccessPassword,
-        inviteCode: nextInviteCode,
-        metadata: metadata as Prisma.InputJsonValue,
-        ...slugUpdate,
-      },
-      include: {
-        owner: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
+    try {
+      const updated = await this.prisma.robot.update({
+        where: { id: robot.id },
+        data: {
+          ...baseData,
+          accessPassword: nextAccessPassword,
+          inviteCode: nextInviteCode,
+          ...(data.acl || data.stream ? { metadata: metadata as Prisma.InputJsonValue } : {}),
+          ...slugUpdate,
         },
-      },
-    });
-
-    return sanitizeManagedRobot(updated);
+        include: {
+          owner: {
+            select: { id: true, username: true, displayName: true, avatarUrl: true },
+          },
+        },
+      });
+      this.access.invalidateCache(robot.id);
+      return updated;
+    } catch (error) {
+      throw isUniqueViolation(error) ? slugTakenError() : error;
+    }
   }
 
   async regenerateClaimToken(robot: { id: string; metadata: unknown }) {
@@ -223,31 +225,24 @@ export class RobotWriteHelper {
     });
   }
 
-  async ensureInviteCode(robotId: string) {
-    const inviteCode = await this.inviteService.generateUniqueInviteCode();
-    return this.prisma.robot.update({
-      where: { id: robotId },
-      data: { inviteCode },
-      select: { id: true, inviteCode: true },
-    });
-  }
-
   async assertPrivateAccessForRequester(
-    robot: { visibility: string; ownerId: string },
+    robot: { ownerId: string },
     requesterId: string,
   ): Promise<void> {
     const requester = await this.prisma.user.findUnique({
       where: { id: requesterId },
       select: { role: true },
     });
-    const isStaff = isStaffRole(requester?.role);
-
-    if (robot.visibility !== 'PRIVATE' && !isStaff && robot.ownerId !== requesterId) {
-      throw new NotFoundException('Robot not found');
-    }
-
-    if (robot.ownerId !== requesterId && !isStaff) {
+    if (robot.ownerId !== requesterId && !isStaffRole(requester?.role)) {
       throw new NotFoundException('Robot not found');
     }
   }
+}
+
+function passwordMissingError() {
+  return inputError('accessPassword', 'Enter a password for the room.');
+}
+
+function isUniqueViolation(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }

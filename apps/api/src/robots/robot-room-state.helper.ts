@@ -10,11 +10,10 @@ import type { QueueMode } from '@botparty/prisma';
 
 export type RobotRoomStateDatabase = {
   chatMessage: Pick<PrismaService['chatMessage'], 'findMany'>;
-  robot: Pick<PrismaService['robot'], 'findUnique' | 'update'>;
+  robot: Pick<PrismaService['robot'], 'findUnique'>;
 };
 
 const REALTIME_ROBOT_CACHE_TTL_SEC = 30;
-const PUBLIC_OVERVIEW_CACHE_KEY = 'robots:public-overview';
 
 const REALTIME_QUEUE_MODES: ReadonlySet<string> = new Set<QueueMode>([
   'FIRST_COME',
@@ -154,7 +153,7 @@ export class RobotRoomStateHelper {
   }): Promise<ChatHistoryPage> {
     const robot = await this.prisma.robot.findUnique({
       where: { id: input.robotId },
-      select: { id: true, visibility: true },
+      select: { id: true, visibility: true, ownerId: true },
     });
     if (!robot) {
       throw new NotFoundException('Robot not found');
@@ -178,7 +177,7 @@ export class RobotRoomStateHelper {
     }
 
     const access = await this.access.getAccessPolicy(input.robotId);
-    if (access.chat === 'DISABLED') {
+    if (access.chat === 'DISABLED' && input.requesterUserId !== robot.ownerId) {
       throw new ForbiddenException('Chat is disabled for this room');
     }
 
@@ -246,20 +245,6 @@ export class RobotRoomStateHelper {
       nextCursorId: hasMore && oldest ? oldest.id : null,
       hasMore,
     };
-  }
-
-  async setViewerCount(robotId: string, viewerCount: number) {
-    await this.prisma.robot.update({
-      where: { id: robotId },
-      data: {
-        viewerCount: Math.max(0, viewerCount),
-      },
-      select: { id: true },
-    });
-  }
-
-  async invalidatePublicOverviewCache() {
-    await this.redis.del(PUBLIC_OVERVIEW_CACHE_KEY);
   }
 
   private realtimeRobotCacheKey(robotId: string): string {

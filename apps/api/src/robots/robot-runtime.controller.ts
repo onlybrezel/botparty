@@ -4,7 +4,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { JwtPayload } from '@botparty/shared';
 import { RobotRuntimeService } from './robot-runtime.service';
-import { EnqueueActionDto, IngestRobotLogsDto, PushTelemetryDto, ClaimRobotDto } from './robots.dto';
+import { EnqueueActionDto, IngestRobotLogsDto, ClaimRobotDto } from './robots.dto';
 
 @ApiTags('robots')
 @Controller('robots')
@@ -26,13 +26,13 @@ export class RobotRuntimeController {
   @Post(':id/actions')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Enqueue remote robot action (owner only)' })
+  @ApiOperation({ summary: 'Send an action to the robot (owner; staff may reset an emergency stop)' })
   async enqueueAction(
     @Param('id') robotId: string,
     @CurrentUser() user: JwtPayload,
     @Body() body: EnqueueActionDto,
   ) {
-    return this.runtimeService.enqueueAction(robotId, user.sub, body);
+    return this.runtimeService.enqueueAction(robotId, { id: user.sub, role: user.role }, body);
   }
 
   @Get(':id/actions/pending')
@@ -62,7 +62,7 @@ export class RobotRuntimeController {
   @ApiOperation({ summary: 'Robot uploads temporary runtime telemetry using robot bearer auth' })
   async pushTelemetry(
     @Headers('authorization') authorization: string | undefined,
-    @Body() body: PushTelemetryDto,
+    @Body() body: unknown,
   ) {
     return this.runtimeService.pushTelemetry(authorization, body);
   }

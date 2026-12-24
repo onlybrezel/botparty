@@ -10,6 +10,7 @@ interface RobotAccessContext {
   id: string;
   ownerId: string;
   visibility: Visibility;
+  takenOffline: boolean;
   accessMode: AccessMode;
   accessPassword: string | null;
   inviteCode: string | null;
@@ -48,6 +49,7 @@ function robotContext(
     id: 'robot-1',
     ownerId: 'owner-1',
     visibility: 'PUBLIC',
+    takenOffline: false,
     accessMode: 'OPEN',
     accessPassword: null,
     inviteCode: null,
@@ -84,6 +86,7 @@ describe('RobotAccessService room authorization', () => {
         id: true,
         ownerId: true,
         visibility: true,
+        takenOffline: true,
         accessMode: true,
         accessPassword: true,
         inviteCode: true,
@@ -105,6 +108,7 @@ describe('RobotAccessService room authorization', () => {
         id: true,
         ownerId: true,
         visibility: true,
+        takenOffline: true,
         accessMode: true,
         accessPassword: true,
         inviteCode: true,
@@ -192,39 +196,78 @@ describe('RobotAccessService room authorization', () => {
     },
   );
 
-  it('accepts only a grant for the same authenticated actor', async () => {
-    const { service, redis } = setup({ accessMode: 'PASSWORD' });
-    redis.get.mockResolvedValue(JSON.stringify({ robotId: 'robot-1', actorId: 'user-1' }));
+  /** Lets grants be issued and read back like in Redis. */
+  function keepGrants(redis: ReturnType<typeof buildService>['redis']) {
+    const store = new Map<string, string>();
+    redis.set.mockImplementation((key: string, value: string) => {
+      store.set(key, value);
+      return Promise.resolve('OK');
+    });
+    redis.get.mockImplementation((key: string) => Promise.resolve(store.get(key) ?? null));
+  }
 
-    await expect(
-      service.validateRoomAccess({
-        robotId: 'robot-1',
-        actorId: 'user-1',
-        roomAccessToken: 'valid-token',
-      }),
-    ).resolves.toBe(true);
-    await expect(
-      service.validateRoomAccess({
-        robotId: 'robot-1',
-        actorId: 'user-2',
-        roomAccessToken: 'valid-token',
-      }),
-    ).resolves.toBe(false);
+  it('accepts a grant only from the person it was given to', async () => {
+    const { service, redis } = setup({ accessMode: 'LINK_ONLY', inviteCode: 'invite-1' });
+    keepGrants(redis);
+    const { token } = await service.issueRoomAccessGrant({
+      robotId: 'robot-1',
+      requesterUserId: 'user-1',
+      inviteCode: 'invite-1',
+    });
+
+    const check = (actorId: string) =>
+      service.validateRoomAccess({ robotId: 'robot-1', actorId, roomAccessToken: token });
+    await expect(check('user-1')).resolves.toBe(true);
+    await expect(check('user-2')).resolves.toBe(false);
   });
 
   it('uses a valid guest grant as the authoritative guest identity', async () => {
-    const { service, redis } = setup({ accessMode: 'LINK_ONLY' });
-    redis.get.mockResolvedValue(
-      JSON.stringify({ robotId: 'robot-1', actorId: 'guest:grant-holder' }),
-    );
+    const { service, redis } = setup({ accessMode: 'LINK_ONLY', inviteCode: 'invite-1' });
+    keepGrants(redis);
+    const { token } = await service.issueRoomAccessGrant({
+      robotId: 'robot-1',
+      requesterUserId: null,
+      inviteCode: 'invite-1',
+    });
 
     await expect(
       service.validateRoomAccess({
         robotId: 'robot-1',
         actorId: 'guest:browser-session',
-        roomAccessToken: 'valid-token',
+        roomAccessToken: token,
       }),
     ).resolves.toBe(true);
+  });
+
+  it('ends access from the old invite link when a new one is made', async () => {
+    const { service, prisma, redis } = setup({ accessMode: 'LINK_ONLY', inviteCode: 'invite-1' });
+    keepGrants(redis);
+    const { token } = await service.issueRoomAccessGrant({
+      robotId: 'robot-1',
+      requesterUserId: 'user-1',
+      inviteCode: 'invite-1',
+    });
+    prisma.robot.findUnique.mockResolvedValue(
+      robotContext({ accessMode: 'LINK_ONLY', inviteCode: 'invite-2' }),
+    );
+
+    await expect(
+      service.validateRoomAccess({ robotId: 'robot-1', actorId: 'user-1', roomAccessToken: token }),
+    ).resolves.toBe(false);
+    await expect(
+      service.issueRoomAccessGrant({ robotId: 'robot-1', requesterUserId: 'user-1', inviteCode: 'invite-1' }),
+    ).rejects.toThrow('Invalid invite link');
+  });
+
+  it('keeps everyone except the owner and staff out of a robot taken offline', async () => {
+    const { service, prisma } = setup({ takenOffline: true });
+    const check = (actorId: string) => service.validateRoomAccess({ robotId: 'robot-1', actorId });
+
+    await expect(check('guest:viewer-1')).resolves.toBe(false);
+    await expect(check('user-1')).resolves.toBe(false);
+    await expect(check('owner-1')).resolves.toBe(true);
+    prisma.user.findUnique.mockResolvedValue({ role: 'MOD' });
+    await expect(check('staff-1')).resolves.toBe(true);
   });
 
   it.each([

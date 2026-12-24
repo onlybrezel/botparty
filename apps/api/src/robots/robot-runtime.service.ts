@@ -1,14 +1,16 @@
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
 import { LivekitService } from '../livekit/livekit.service';
 import { RobotsService } from './robots.service';
+import { inputError } from '../common/input-error';
+import { isStaffRole } from '../common/robot-access';
+import { isRecord } from '../common/json-value';
 import { extractBearerToken } from '../auth/auth.cookies';
 import type {
   ClaimRobotDto,
   EnqueueActionDto,
   IngestRobotLogsDto,
-  PushTelemetryDto,
 } from './robots.dto';
 
 @Injectable()
@@ -24,6 +26,9 @@ export class RobotRuntimeService {
     const robot = await this.robotsService.findByClaimToken(body.claimToken.trim());
     if (!robot) {
       throw new UnauthorizedException('Invalid claim token');
+    }
+    if (robot.takenOffline) {
+      throw new ForbiddenException('A moderator took this robot offline.');
     }
 
     const { deviceHash } = await this.robotsService.validateOrBindRobotDevice(robot.id, body.deviceKey);
@@ -86,22 +91,16 @@ export class RobotRuntimeService {
     return { ok: true };
   }
 
-  async enqueueAction(robotId: string, ownerId: string, body: EnqueueActionDto) {
+  async enqueueAction(robotId: string, user: { id: string; role: string }, body: EnqueueActionDto) {
     if (body.type !== 'set_log_stream' && body.durationSec !== undefined) {
-      throw new BadRequestException('durationSec is only supported for set_log_stream');
-    }
-    if (
-      body.type === 'set_log_stream' &&
-      body.durationSec !== undefined &&
-      (body.durationSec < 10 || body.durationSec > 900)
-    ) {
-      throw new BadRequestException('durationSec must be between 10 and 900');
+      throw inputError('durationSec', 'durationSec is only supported for set_log_stream');
     }
 
-    return this.robotsService.enqueueAction(robotId, ownerId, {
-      type: body.type,
-      durationSec: body.durationSec,
-    });
+    const action = { type: body.type, durationSec: body.durationSec };
+    // Staff may release an emergency stop on any robot.
+    return body.type === 'reset_safety' && isStaffRole(user.role)
+      ? this.robotsService.enqueueActionForRobot(robotId, action)
+      : this.robotsService.enqueueAction(robotId, user.id, action);
   }
 
   async getPendingActions(robotId: string, ownerId: string) {
@@ -116,8 +115,11 @@ export class RobotRuntimeService {
     return this.robotsService.ingestRobotLogsByRobotId(await this.requireRobotAuth(authorization), body.lines);
   }
 
-  async pushTelemetry(authorization: string | undefined, body: PushTelemetryDto) {
-    return this.robotsService.ingestRobotTelemetryByRobotId(await this.requireRobotAuth(authorization), body);
+  async pushTelemetry(authorization: string | undefined, body: unknown) {
+    return this.robotsService.ingestRobotTelemetryByRobotId(
+      await this.requireRobotAuth(authorization),
+      isRecord(body) ? body : {},
+    );
   }
 
   async getLogs(robotId: string, ownerId: string) {

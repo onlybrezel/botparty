@@ -3,6 +3,7 @@ import {
   IsString,
   IsOptional,
   IsInt,
+  IsNotEmpty,
   IsBoolean,
   IsEnum,
   IsArray,
@@ -17,10 +18,12 @@ import { ControlButtonAccess, LIMITS } from '@botparty/shared';
 
 export class CreateControlButtonDto {
   @IsString()
+  @IsNotEmpty()
   @MaxLength(32)
   declare label: string;
 
   @IsString()
+  @IsNotEmpty()
   @MaxLength(64)
   declare command: string;
 
@@ -68,11 +71,13 @@ export class CreateControlButtonDto {
 export class UpdateControlButtonDto {
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(32)
   label?: string;
 
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(64)
   command?: string;
 

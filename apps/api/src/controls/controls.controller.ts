@@ -31,12 +31,12 @@ import { AuthService } from '../auth/auth.service';
 export class ControlsController {
   constructor(
     @Inject(ControlsService) private readonly controlsService: Pick<ControlsService, 'getVisibleButtons' | 'getAllButtons' | 'create' | 'update' | 'remove' | 'reorder'>,
-    @Inject(RobotsService) private readonly robotsService: Pick<RobotsService, 'resolveGuestActorId' | 'validateRoomAccess' | 'getAccessPolicy'>,
+    @Inject(RobotsService) private readonly robotsService: Pick<RobotsService, 'findByIdCached' | 'getAccessPolicy' | 'resolveGuestActorId' | 'validateRoomAccess'>,
     @Inject(AuthService) private readonly authService: Pick<AuthService, 'resolveValidAccessTokenPayload'>,
     @Inject(ConfigService) private readonly configService: Pick<ConfigService, 'get'>,
   ) {}
 
-  /** Public: get active buttons for a robot (used by front-end + robot client). */
+  /** Public: get active buttons for a robot . */
   @Get('robot/:robotId')
   @ApiOperation({ summary: 'Get active control buttons for a robot' })
   async getPublicButtons(
@@ -64,8 +64,10 @@ export class ControlsController {
     }
 
     const access = await this.robotsService.getAccessPolicy(robotId);
+    // Turning driving off keeps others out, never the owner.
     if (access.control === 'DISABLED') {
-      return [];
+      const robot = await this.robotsService.findByIdCached(robotId);
+      if (!requester || robot.ownerId !== requester.sub) return [];
     }
 
     if (!requester && access.control !== 'ALL') {

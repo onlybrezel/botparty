@@ -269,29 +269,4 @@ describe('RobotRuntimeHandler', () => {
       'Manual E-STOP by user-1',
     );
   });
-
-  it('blocks emergency stop when the access policy forbids it', async () => {
-    const { runtime, runtimeMock, robotsService, robotsMock, queueService, syncTurnLifecycle } =
-      createDeps();
-    runtimeMock.parseWsPayload.mockReturnValue({ robotId: 'robot-1' });
-    robotsMock.getAccessPolicy.mockResolvedValueOnce({ estop: 'DISABLED' });
-    const handler = new RobotRuntimeHandler(
-      runtime,
-      robotsService,
-      queueService,
-      syncTurnLifecycle,
-    );
-    const client = createClient();
-    client.watchingRobotId = 'robot-1';
-    client.userId = 'user-1';
-
-    await handler.handleEmergencyStopMessage(client, {});
-
-    expect(client.send).toHaveBeenCalledWith(
-      JSON.stringify({
-        event: WS_EVENTS.ERROR,
-        data: { message: 'E-STOP is disabled for this room' },
-      }),
-    );
-  });
 });

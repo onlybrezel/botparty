@@ -18,6 +18,7 @@ describe('RobotActionQueueService', () => {
   let access: {
     getStreamPolicy: jest.Mock;
   };
+  let connections: { actionQueued: jest.Mock };
 
   beforeEach(() => {
     prisma = {
@@ -35,7 +36,8 @@ describe('RobotActionQueueService', () => {
     access = {
       getStreamPolicy: jest.fn().mockResolvedValue({ targetBitrateKbps: 1200 }),
     };
-    service = new RobotActionQueueService(prisma, redis, access);
+    connections = { actionQueued: jest.fn().mockResolvedValue(undefined) };
+    service = new RobotActionQueueService(prisma, redis, access, connections);
   });
 
   it('deduplicates queued actions by type', async () => {
@@ -71,6 +73,7 @@ describe('RobotActionQueueService', () => {
     );
     expect(redis.ltrim).toHaveBeenCalledWith('robot:actions:robot-1', -50, -1);
     expect(redis.expire).toHaveBeenCalledWith('robot:actions:robot-1', 900);
+    expect(connections.actionQueued).toHaveBeenCalledWith('robot-1', 'set_log_stream');
   });
 
   it('returns pending actions and consumes them with current stream policy', async () => {
