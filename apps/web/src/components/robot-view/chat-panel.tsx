@@ -140,7 +140,7 @@ export function RobotChatPanel({
             onChange={(event) => setText(event.target.value)}
             maxLength={300}
             autoComplete="off"
-            className="h-11 min-w-0 flex-1 text-base sm:text-sm"
+            className="h-11 min-w-0 flex-1 scroll-mb-24 text-base sm:text-sm"
           />
           <Button type="submit" className="h-11" disabled={!text.trim()}>
             Send

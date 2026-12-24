@@ -44,7 +44,7 @@ export function EmbedRobotView({ robot }: { robot: RobotPublic }) {
           />
         )}
         {text && (
-          <p className="absolute inset-0 z-[5] flex items-center justify-center bg-black/70 px-6 text-center text-sm text-zinc-200">
+          <p className="absolute inset-0 z-[5] flex items-center justify-center bg-black px-6 text-center text-sm text-zinc-200">
             {text}
           </p>
         )}

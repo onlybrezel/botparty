@@ -88,8 +88,19 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
     />
   );
 
+  const queue = state.queueEnabled ? (
+    <RoomQueue
+      waiting={state.waiting}
+      turn={state.turn}
+      viewerId={state.viewerId}
+      canVote={robot.queueMode === 'VOTING' && state.signedIn}
+      votingForUserId={state.votingForUserId}
+      onVote={(userId) => void state.voteFor(userId)}
+    />
+  ) : null;
+
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-3 lg:pb-6 lg:pt-5">
+    <div className="mx-auto flex min-h-[calc(100svh-3.5rem)] w-full max-w-7xl flex-col px-4 pb-4 pt-3 lg:block lg:min-h-0 lg:pb-6 lg:pt-5">
       <RoomHeader
         robot={robot}
         isOnline={state.isOnline}
@@ -108,7 +119,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
               className={
                 overlay
                   ? 'absolute inset-0'
-                  : 'sticky top-14 z-30 -mx-4 aspect-video overflow-hidden bg-black sm:mx-0 sm:rounded-xl lg:static'
+                  : 'sticky top-14 z-30 -mx-4 aspect-video overflow-hidden bg-black sm:mx-0 sm:rounded-xl lg:relative lg:top-auto lg:z-auto'
               }
             >
               {state.video.credentials && !state.video.openElsewhere && (
@@ -126,7 +137,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                 />
               )}
               {(state.videoText !== null || !state.video.credentials) && (
-                <div className="pointer-events-none absolute inset-0 z-[5] flex flex-col items-center justify-center gap-3 bg-black/70 px-6 text-center text-sm text-zinc-200">
+                <div className="pointer-events-none absolute inset-0 z-[5] flex flex-col items-center justify-center gap-3 bg-black px-6 text-center text-sm text-zinc-200">
                   <p>{state.videoText ?? 'Loading video…'}</p>
                   {state.video.openElsewhere && (
                     <button
@@ -179,7 +190,9 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
             )}
           </div>
 
-          <div className={`mt-6 space-y-3 max-lg:order-last ${tab === 'chat' ? 'max-lg:hidden' : ''}`}>
+          {queue && <div className={`mt-3 lg:hidden ${tab === 'chat' ? 'hidden' : ''}`}>{queue}</div>}
+
+          <div className={`my-6 space-y-3 ${tab === 'chat' ? 'max-lg:hidden' : ''}`}>
             <RoomAbout robot={robot} />
             <div className="flex flex-wrap items-center gap-x-4">
               <button
@@ -206,20 +219,11 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
         </div>
 
         <aside
-          className={`mt-3 flex flex-col gap-3 lg:sticky lg:top-20 lg:mt-0 lg:h-[calc(100svh-6.5rem)] lg:max-h-[46rem] ${
-            tab === 'chat' ? 'h-[max(18rem,calc(100svh-56.25vw-17rem))]' : 'max-lg:hidden'
+          className={`mb-4 mt-3 flex flex-col gap-3 lg:sticky lg:top-20 lg:my-0 lg:h-[calc(100svh-6.5rem)] lg:max-h-[46rem] ${
+            tab === 'chat' ? 'h-[max(15rem,calc(100svh-56.25vw-22rem))]' : 'max-lg:hidden'
           }`}
         >
-          {state.queueEnabled && (
-            <RoomQueue
-              waiting={state.waiting}
-              turn={state.turn}
-              viewerId={state.viewerId}
-              canVote={robot.queueMode === 'VOTING' && state.signedIn}
-              votingForUserId={state.votingForUserId}
-              onVote={(userId) => void state.voteFor(userId)}
-            />
-          )}
+          {queue && <div className="max-lg:hidden">{queue}</div>}
           <RobotChatPanel
             messages={state.chat.messages}
             viewerId={state.viewerId}
@@ -240,10 +244,10 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
       <div
         role="group"
         aria-label="View"
-        className={`fixed z-[61] flex gap-1 rounded-xl border border-[var(--border)] bg-[var(--background)] p-1 shadow-lg lg:hidden ${
+        className={`flex gap-1 rounded-xl border border-[var(--border)] bg-[var(--background)] p-1 shadow-lg lg:hidden ${
           overlay
-            ? `right-2 top-2 ${stage.isFullscreen ? 'hidden' : ''}`
-            : 'safe-bottom left-1/2 w-56 -translate-x-1/2'
+            ? `fixed right-2 top-2 z-[61] ${stage.isFullscreen ? 'hidden' : ''}`
+            : 'safe-bottom sticky z-40 mx-auto mt-auto w-56'
         }`}
       >
         {(['drive', 'chat'] as const).map((entry) => (

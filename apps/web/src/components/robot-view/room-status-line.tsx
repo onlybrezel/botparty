@@ -14,7 +14,7 @@ export function RoomStatusLine({ status, busy = false, signInHref = '/login', on
   const quiet = action?.type === 'leave' || action?.type === 'end-turn' || action?.type === 'other-robots';
   const buttonClass = buttonVariants({
     variant: quiet ? 'secondary' : 'default',
-    className: 'h-11 flex-shrink-0',
+    className: 'h-11 flex-shrink-0 max-sm:grow',
   });
 
   return (

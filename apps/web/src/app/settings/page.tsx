@@ -329,12 +329,14 @@ export default function SettingsPage() {
 
             <p className="mt-5 text-sm font-medium">Picture</p>
             <div className="mt-2 flex items-center gap-3">
-              <div
-                className="h-16 w-16 shrink-0 rounded-full border border-[var(--border)] bg-[var(--background)] bg-cover bg-center"
-                style={avatarUrl ? { backgroundImage: `url(${avatarUrl})` } : undefined}
-                aria-label={avatarUrl ? 'Your picture' : 'No picture'}
-                role="img"
-              />
+              {avatarUrl && (
+                <div
+                  className="h-16 w-16 shrink-0 rounded-full border border-[var(--border)] bg-cover bg-center"
+                  style={{ backgroundImage: `url(${avatarUrl})` }}
+                  aria-label="Your picture"
+                  role="img"
+                />
+              )}
               <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-[var(--border)] px-4 text-sm font-medium focus-within:ring-2 focus-within:ring-[var(--ring)]">
                 {avatarUploading ? 'Uploading…' : 'Choose picture'}
                 <input
