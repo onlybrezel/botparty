@@ -1,0 +1,380 @@
+'use client';
+
+import { useEffect, useState, type FormEvent } from 'react';
+import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
+import type { ControlButtonAccess } from '@botparty/shared';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { api, type ControlButtonRecord } from '@/lib/api';
+import { readError } from '@/lib/api/owner';
+import { releaseFeatures } from '@/lib/release-features';
+import { pushToast } from '@/lib/toast';
+import {
+  ACCESS_LABELS,
+  controlFromDraft,
+  describeControl,
+  draftFromControl,
+  EMPTY_DRAFT,
+  validateDraft,
+  withType,
+  type ControlDraft,
+  type ControlType,
+} from './control-draft';
+import { Field, Section } from './field';
+
+type TextKey = { [K in keyof ControlDraft]: ControlDraft[K] extends string ? K : never }[keyof ControlDraft];
+
+export function ButtonEditor({
+  start,
+  onSave,
+  onCancel,
+}: {
+  start: ControlDraft;
+  onSave: (draft: ControlDraft) => Promise<string | null>;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(start);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const change = (update: Partial<ControlDraft>) => setDraft((current) => ({ ...current, ...update }));
+
+  const text = (label: string, key: TextKey, props?: { type?: string; maxLength?: number; step?: string }) => (
+    <Field key={key} label={label}>
+      {(field) => (
+        <Input
+          {...field}
+          {...props}
+          autoComplete="off"
+          value={draft[key]}
+          onChange={(event) => change({ [key]: event.target.value })}
+        />
+      )}
+    </Field>
+  );
+  const number = (label: string, key: TextKey) => text(label, key, { type: 'number', step: 'any' });
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = validateDraft(draft);
+    setError(problem);
+    if (problem) return;
+    setBusy(true);
+    setError(await onSave(draft));
+    setBusy(false);
+  };
+
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => void save(event)}
+      className="space-y-4 rounded-lg border border-[var(--border)] bg-[var(--background)] p-4"
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        {text('Text', 'text', { maxLength: 32 })}
+        {text('Command', 'command', { maxLength: 64 })}
+        <Field label="Type">
+          {(field) => (
+            <Select
+              {...field}
+              value={draft.type}
+              onChange={(event) => setDraft(withType(draft, event.target.value as ControlType))}
+            >
+              <option value="button">Button</option>
+              <option value="slider">Slider</option>
+              <option value="pad">Pad</option>
+            </Select>
+          )}
+        </Field>
+        {text('Key', 'key', { maxLength: 8 })}
+      </div>
+
+      {draft.type === 'slider' ? (
+        <>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            {number('From', 'from')}
+            {number('To', 'to')}
+            {number('Start', 'start')}
+            {number('Step', 'step')}
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Switch
+              label="Vertical"
+              checked={draft.vertical}
+              onChange={(event) => change({ vertical: event.target.checked })}
+            />
+            <Switch
+              label="Return to start when released"
+              checked={draft.returnToStart}
+              onChange={(event) => change({ returnToStart: event.target.checked })}
+            />
+          </div>
+        </>
+      ) : null}
+      {draft.type === 'pad' ? (
+        <div className="grid grid-cols-3 gap-4">
+          {number('Left', 'from')}
+          {number('Right', 'to')}
+          {number('Start (left/right)', 'start')}
+          {number('Down', 'yFrom')}
+          {number('Up', 'yTo')}
+          {number('Start (up/down)', 'yStart')}
+        </div>
+      ) : null}
+
+      <details>
+        <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          {number('Pause between presses (seconds)', 'pauseSeconds')}
+          <Field label="Who can press">
+            {(field) => (
+              <Select
+                {...field}
+                value={draft.access}
+                onChange={(event) => change({ access: event.target.value as ControlButtonAccess })}
+              >
+                {ACCESS_LABELS.map((entry) => (
+                  <option key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="Colour">
+            {(field) => (
+              <div className="flex items-center gap-2">
+                <input
+                  {...field}
+                  type="color"
+                  className="h-11 w-14 rounded-lg border border-[var(--border)] bg-[var(--card)] p-1"
+                  value={/^#[0-9a-f]{6}$/i.test(draft.colour) ? draft.colour : '#7c3aed'}
+                  onChange={(event) => change({ colour: event.target.value })}
+                />
+                {draft.colour ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => change({ colour: '' })}>
+                    Use standard colour
+                  </Button>
+                ) : (
+                  <span className="text-sm text-[var(--muted-foreground)]">Standard</span>
+                )}
+              </div>
+            )}
+          </Field>
+          {releaseFeatures.paidControls ? number('Credits per press', 'cost') : null}
+        </div>
+      </details>
+
+      {error ? (
+        <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+          {error}
+        </p>
+      ) : null}
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy}>
+          {busy ? 'Saving...' : 'Save button'}
+        </Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function ControlsTab({ robotId }: { robotId: string }) {
+  const [buttons, setButtons] = useState<ControlButtonRecord[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    api.controls
+      .getAllControls(robotId)
+      .then((rows) => active && setButtons([...rows].sort((a, b) => a.position - b.position)))
+      .catch((error: unknown) => active && setLoadError(readError(error, 'Could not load the buttons.').message));
+    return () => {
+      active = false;
+    };
+  }, [robotId]);
+
+  if (loadError) {
+    return (
+      <Section title="Buttons">
+        <p role="alert" className="text-sm">{loadError}</p>
+      </Section>
+    );
+  }
+  if (!buttons) {
+    return (
+      <Section title="Buttons">
+        <p className="text-sm text-[var(--muted-foreground)]">Loading...</p>
+      </Section>
+    );
+  }
+
+  const create = async (draft: ControlDraft) => {
+    try {
+      const colour = draft.colour ? { color: draft.colour } : {};
+      const created = await api.controls.createControl(robotId, { ...controlFromDraft(draft), ...colour });
+      setButtons([...buttons, created]);
+      setEditing(null);
+      return null;
+    } catch (error) {
+      return readError(error, 'Could not save the button.').message;
+    }
+  };
+
+  const update = async (id: string, draft: ControlDraft) => {
+    try {
+      const updated = await api.controls.updateControl(id, {
+        ...controlFromDraft(draft),
+        color: draft.colour || null,
+      });
+      setButtons(buttons.map((button) => (button.id === id ? updated : button)));
+      setEditing(null);
+      return null;
+    } catch (error) {
+      return readError(error, 'Could not save the button.').message;
+    }
+  };
+
+  const change = async (next: ControlButtonRecord[], task: () => Promise<unknown>) => {
+    const before = buttons;
+    setBusy(true);
+    setButtons(next);
+    try {
+      await task();
+    } catch (error) {
+      setButtons(before);
+      pushToast(readError(error, 'Could not change the buttons.').message, 'error', 3200);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const move = (index: number, by: -1 | 1) => {
+    const next = [...buttons];
+    const [moved] = next.splice(index, 1);
+    if (!moved) return;
+    next.splice(index + by, 0, moved);
+    void change(next, () =>
+      api.controls.reorderControls(robotId, next.map(({ id }, position) => ({ id, position }))),
+    );
+  };
+
+  const remove = (button: ControlButtonRecord) => {
+    if (!window.confirm(`Delete the button ${button.label}?`)) return;
+    void change(
+      buttons.filter((entry) => entry.id !== button.id),
+      () => api.controls.deleteControl(button.id),
+    );
+  };
+
+  return (
+    <Section title="Buttons">
+      {buttons.length === 0 ? (
+        <p className="text-sm text-[var(--muted-foreground)]">No buttons yet.</p>
+      ) : (
+        <ul className="space-y-2">
+          {buttons.map((button, index) =>
+            editing === button.id ? (
+              <li key={button.id}>
+                <ButtonEditor
+                  start={draftFromControl(button)}
+                  onSave={(draft) => update(button.id, draft)}
+                  onCancel={() => setEditing(null)}
+                />
+              </li>
+            ) : (
+              <li
+                key={button.id}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[var(--border)] py-2 pl-3 pr-2"
+              >
+                <div className="min-w-0 flex-1 basis-40">
+                  <p className="truncate text-sm font-semibold">
+                    {button.label}
+                    {button.isEnabled === false ? ' (hidden)' : ''}
+                  </p>
+                  <p className="truncate text-xs text-[var(--muted-foreground)]">
+                    {button.command} · {describeControl(button)}
+                  </p>
+                </div>
+                <div className="flex items-center">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Move ${button.label} up`}
+                    disabled={busy || index === 0}
+                    onClick={() => move(index, -1)}
+                  >
+                    <ArrowUp className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Move ${button.label} down`}
+                    disabled={busy || index === buttons.length - 1}
+                    onClick={() => move(index, 1)}
+                  >
+                    <ArrowDown className="h-4 w-4" />
+                  </Button>
+                  {button.isEnabled === false ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Show ${button.label}`}
+                      disabled={busy}
+                      onClick={() =>
+                        void change(
+                          buttons.map((entry) =>
+                            entry.id === button.id ? { ...entry, isEnabled: true } : entry,
+                          ),
+                          () => api.controls.updateControl(button.id, { isEnabled: true }),
+                        )
+                      }
+                    >
+                      Show
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Edit ${button.label}`}
+                    onClick={() => setEditing(button.id)}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Delete ${button.label}`}
+                    disabled={busy}
+                    onClick={() => remove(button)}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
+      {editing === 'new' ? (
+        <ButtonEditor start={EMPTY_DRAFT} onSave={create} onCancel={() => setEditing(null)} />
+      ) : (
+        <Button type="button" variant="secondary" onClick={() => setEditing('new')}>
+          <Plus className="h-4 w-4" />
+          Add button
+        </Button>
+      )}
+    </Section>
+  );
+}

@@ -3,7 +3,8 @@
 import type { ChangeEvent } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { api, type RobotManaged } from '@/lib/api';
+import { api } from '@/lib/api';
+import type { OwnerRobot } from '@/lib/api/owner';
 import { pushToast } from '@/lib/toast';
 
 async function waitForRenderableVideoFrame(
@@ -80,62 +81,34 @@ async function waitForRenderableVideoFrame(
   });
 }
 
-type ThumbnailOperation = 'upload' | 'snapshot' | 'remove' | null;
+type PictureOperation = 'upload' | 'snapshot' | 'remove';
 
-type Options = {
-  accessToken: string | null;
-  selectedRobot: RobotManaged | null;
-  previewAvailable: boolean;
-  onRobotUpdated: (robot: RobotManaged) => void;
-  setError: (message: string | null) => void;
-  setStatus: (message: string | null) => void;
-};
+export function useRobotPicture(
+  robot: OwnerRobot,
+  previewAvailable: boolean,
+  onRobotUpdated: (robot: OwnerRobot) => void,
+) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const triedRef = useRef(false);
+  const [busy, setBusy] = useState<PictureOperation | null>(null);
 
-export function useDashboardThumbnail({
-  accessToken,
-  selectedRobot,
-  previewAvailable,
-  onRobotUpdated,
-  setError,
-  setStatus,
-}: Options) {
-  const thumbnailInputRef = useRef<HTMLInputElement>(null);
-  const previewContainerRef = useRef<HTMLDivElement>(null);
-  const autoThumbnailAttemptedRef = useRef<Set<string>>(new Set());
-  const [thumbnailOp, setThumbnailOp] = useState<ThumbnailOperation>(null);
-
-  const updateThumbnailFromDataUrl = useCallback(
-    async (dataUrl: string, mode: Exclude<ThumbnailOperation, 'remove' | null>) => {
-      if (!accessToken || !selectedRobot) return;
-
-      setThumbnailOp(mode);
-      setError(null);
-      setStatus(null);
-
+  const savePicture = useCallback(
+    async (dataUrl: string, operation: 'upload' | 'snapshot') => {
+      setBusy(operation);
       try {
-        api.setToken(accessToken);
-        const updated = await api.robots.uploadRobotThumbnail(selectedRobot.id, dataUrl);
-        onRobotUpdated(updated);
-        setStatus(
-          mode === 'snapshot' ? 'Thumbnail captured from the live preview.' : 'Thumbnail uploaded.',
-        );
-        pushToast(
-          mode === 'snapshot' ? 'Thumbnail captured.' : 'Thumbnail uploaded.',
-          'success',
-          2600,
-        );
+        onRobotUpdated(await api.robots.uploadRobotThumbnail(robot.id, dataUrl));
+        pushToast('Picture saved.', 'success');
       } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to update thumbnail';
-        setError(message);
-        pushToast(message, 'error', 3200);
+        pushToast(error instanceof Error ? error.message : 'Could not save the picture.', 'error', 3200);
       } finally {
-        setThumbnailOp(null);
+        setBusy(null);
       }
     },
-    [accessToken, onRobotUpdated, selectedRobot, setError, setStatus],
+    [onRobotUpdated, robot.id],
   );
 
-  const handleThumbnailFileChange = useCallback(
+  const chooseFile = useCallback(
     async (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0];
       event.target.value = '';
@@ -165,42 +138,34 @@ export function useDashboardThumbnail({
           canvas.height = height;
           const context = canvas.getContext('2d');
           if (!context) {
-            pushToast('Could not prepare that image.', 'error', 2600);
+            pushToast('Could not read that image file.', 'error', 2600);
             return;
           }
           context.drawImage(image, 0, 0, width, height);
-          void updateThumbnailFromDataUrl(canvas.toDataURL('image/jpeg', 0.82), 'upload');
+          void savePicture(canvas.toDataURL('image/jpeg', 0.82), 'upload');
         };
-        image.onerror = () => pushToast('Could not decode that image file.', 'error', 2600);
+        image.onerror = () => pushToast('Could not read that image file.', 'error', 2600);
         image.src = result;
       };
       reader.onerror = () => pushToast('Could not read that image file.', 'error', 2600);
       reader.readAsDataURL(file);
     },
-    [updateThumbnailFromDataUrl],
+    [savePicture],
   );
 
-  const capturePreviewThumbnail = useCallback(
+  const takePicture = useCallback(
     async (options?: { silent?: boolean }) => {
       const silent = options?.silent === true;
-      if (
-        !selectedRobot ||
-        (selectedRobot.status !== 'ONLINE' && selectedRobot.status !== 'BUSY')
-      ) {
-        if (!silent) pushToast('The robot must be live to capture a snapshot.', 'error', 2600);
-        return;
-      }
-
-      const video = previewContainerRef.current?.querySelector('video') ?? null;
+      const video = previewRef.current?.querySelector('video') ?? null;
       if (!video) {
-        if (!silent) pushToast('No live camera frame is available yet.', 'error', 2600);
+        if (!silent) pushToast('No camera picture yet. Try again in a moment.', 'error', 2600);
         return;
       }
 
       const frameReady = await waitForRenderableVideoFrame(video);
       if (!frameReady || video.videoWidth <= 0 || video.videoHeight <= 0) {
         if (!silent) {
-          pushToast('No rendered live camera frame is available yet.', 'error', 2600);
+          pushToast('No camera picture yet. Try again in a moment.', 'error', 2600);
         }
         return;
       }
@@ -213,78 +178,52 @@ export function useDashboardThumbnail({
       const context = canvas.getContext('2d');
       if (!context) {
         if (!silent) {
-          pushToast('Snapshot capture is not available in this browser.', 'error', 2600);
+          pushToast('This browser cannot take a picture from the camera.', 'error', 2600);
         }
         return;
       }
 
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      await updateThumbnailFromDataUrl(canvas.toDataURL('image/jpeg', 0.82), 'snapshot');
+      await savePicture(canvas.toDataURL('image/jpeg', 0.82), 'snapshot');
     },
-    [selectedRobot, updateThumbnailFromDataUrl],
+    [savePicture],
   );
 
   useEffect(() => {
-    if (!selectedRobot) return;
-    if (selectedRobot.thumbnailUrl) {
-      autoThumbnailAttemptedRef.current.delete(selectedRobot.id);
-      return;
-    }
-    if (selectedRobot.status !== 'ONLINE' && selectedRobot.status !== 'BUSY') return;
-    if (
-      !previewAvailable ||
-      thumbnailOp !== null ||
-      autoThumbnailAttemptedRef.current.has(selectedRobot.id)
-    ) {
-      return;
-    }
+    // Give a new robot a first picture. Once per visit, so a removed picture stays removed.
+    if (robot.thumbnailUrl) triedRef.current = true;
+    if (!previewAvailable || busy !== null || triedRef.current) return;
 
-    autoThumbnailAttemptedRef.current.add(selectedRobot.id);
+    triedRef.current = true;
     let attempts = 0;
     const maxAttempts = 8;
     const interval = window.setInterval(() => {
-      const video = previewContainerRef.current?.querySelector('video') ?? null;
+      const video = previewRef.current?.querySelector('video') ?? null;
       const ready = Boolean(video && video.videoWidth > 0 && video.videoHeight > 0);
       attempts += 1;
       if (ready) {
         window.clearInterval(interval);
-        void capturePreviewThumbnail({ silent: true });
+        void takePicture({ silent: true });
       } else if (attempts >= maxAttempts) {
         window.clearInterval(interval);
       }
     }, 1000);
 
     return () => window.clearInterval(interval);
-  }, [capturePreviewThumbnail, previewAvailable, selectedRobot, thumbnailOp]);
+  }, [busy, previewAvailable, robot.thumbnailUrl, takePicture]);
 
-  const removeThumbnail = useCallback(async () => {
-    if (!accessToken || !selectedRobot) return;
-
-    setThumbnailOp('remove');
-    setError(null);
-    setStatus(null);
-
+  const removePicture = async () => {
+    setBusy('remove');
     try {
-      api.setToken(accessToken);
-      await api.robots.deleteRobotThumbnail(selectedRobot.id);
-      onRobotUpdated({ ...selectedRobot, thumbnailUrl: null });
-      setStatus('Thumbnail removed.');
-      pushToast('Thumbnail removed.', 'success', 2400);
+      await api.robots.deleteRobotThumbnail(robot.id);
+      onRobotUpdated({ ...robot, thumbnailUrl: null });
+      pushToast('Picture removed.', 'success');
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Failed to remove thumbnail';
-      setError(message);
-      pushToast(message, 'error', 3200);
+      pushToast(error instanceof Error ? error.message : 'Could not remove the picture.', 'error', 3200);
     } finally {
-      setThumbnailOp(null);
+      setBusy(null);
     }
-  }, [accessToken, onRobotUpdated, selectedRobot, setError, setStatus]);
-
-  return {
-    thumbnailInputRef,
-    previewContainerRef,
-    thumbnailOp,
-    handleThumbnailFileChange,
-    capturePreviewThumbnail,
-    removeThumbnail,
   };
+
+  return { fileInputRef, previewRef, busy, chooseFile, takePicture, removePicture };
 }
