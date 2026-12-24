@@ -194,7 +194,7 @@ export function RobotsView({ isAdmin }: { isAdmin: boolean }) {
               ) : null}
               <Button
                 type="button"
-                variant={robot.takenOffline ? 'default' : 'destructive'}
+                variant={robot.takenOffline ? 'default' : 'secondary'}
                 size="sm"
                 disabled={busy}
                 aria-label={`${robot.takenOffline ? 'Allow again' : 'Take offline'}: ${robot.name}`}
