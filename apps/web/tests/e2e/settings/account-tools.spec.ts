@@ -45,7 +45,7 @@ test('appearance, usage data and notification preferences can be changed and res
   await page.getByRole('button', { name: 'System' }).click();
 
   for (const label of [
-    'My place in the queue changes',
+    'My place in line changes',
     'My turn starts',
     'Email me when my turn starts',
     'Email me when my robot goes offline',

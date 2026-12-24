@@ -8,18 +8,19 @@ type SwitchProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & {
 export function Switch({ label, description, className = '', ...props }: SwitchProps) {
   return (
     <label
-      className={`flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-3 ${className}`}
+      data-switch
+      className={`flex cursor-pointer items-center justify-between gap-4 py-1 ${className}`}
     >
       <span className="min-w-0">
-        <span className="block text-sm font-medium text-[var(--foreground)]">{label}</span>
+        <span className="block text-[15px] font-semibold text-[var(--foreground)]">{label}</span>
         {description ? (
-          <span className="mt-1 block text-xs text-[var(--muted-foreground)]">{description}</span>
+          <span className="mt-0.5 block text-sm text-[var(--muted-foreground)]">{description}</span>
         ) : null}
       </span>
       <span className="relative inline-flex shrink-0 items-center">
         <input {...props} type="checkbox" className="peer sr-only" />
-        <span className="h-6 w-11 rounded-full bg-[var(--muted)] transition peer-checked:bg-[var(--primary)]" />
-        <span className="pointer-events-none absolute left-1 h-4 w-4 rounded-full bg-white transition peer-checked:translate-x-5" />
+        <span className="h-[26px] w-11 rounded-full bg-[var(--control-border)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--ring)] transition peer-checked:bg-[var(--primary)]" />
+        <span className="pointer-events-none absolute left-[3px] h-5 w-5 rounded-full bg-white transition peer-checked:translate-x-[18px]" />
       </span>
     </label>
   );

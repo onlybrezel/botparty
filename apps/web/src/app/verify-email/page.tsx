@@ -93,7 +93,7 @@ export default function VerifyEmailPage() {
       <Card className="w-full border-[var(--border)] bg-[var(--card)]">
         <CardContent className="p-6 sm:p-8">
           <div className="mb-6">
-            <h1 className="text-2xl font-bold tracking-tight">{heading}</h1>
+            <h1 className="text-2xl font-bold">{heading}</h1>
             {state === 'idle' && !message ? (
               <p className="mt-2 text-sm text-[var(--muted-foreground)]">{intro}</p>
             ) : null}

@@ -298,8 +298,8 @@ export default function SettingsPage() {
 
   if (!hasHydrated || !accessToken) return null;
 
-  const cardClass = 'rounded-xl border border-[var(--border)] bg-[var(--card)] p-5';
-  const headingClass = 'mb-4 text-lg font-bold';
+  const sectionClass = 'border-t border-[var(--border)] py-7';
+  const headingClass = 'mb-4 text-[17px] font-bold';
   const setQuietHours = (start: number | null, end: number | null) =>
     void updateNotifications({
       quietStartMin: start,
@@ -308,10 +308,10 @@ export default function SettingsPage() {
     });
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 px-4 py-8">
-      <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
+    <div className="mx-auto max-w-2xl px-4 py-8">
+      <h1 className="mb-6 text-2xl font-bold">Settings</h1>
 
-      <form onSubmit={handleSaveProfile} className={cardClass}>
+      <form onSubmit={handleSaveProfile} className="pb-7">
         <h2 className={headingClass}>Profile</h2>
         {loading ? (
           <p className="text-sm text-[var(--muted-foreground)]">Loading…</p>
@@ -331,7 +331,7 @@ export default function SettingsPage() {
               </Button>
             </div>
 
-            <p className="mt-5 text-sm font-medium">Picture</p>
+            <p className="mt-5 text-[15px] font-semibold">Picture</p>
             <div className="mt-2 flex items-center gap-3">
               {avatarUrl && (
                 <div
@@ -341,7 +341,7 @@ export default function SettingsPage() {
                   role="img"
                 />
               )}
-              <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-[var(--border)] px-4 text-sm font-medium focus-within:ring-2 focus-within:ring-[var(--ring)]">
+              <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-[var(--control-border)] px-4 text-[15px] font-semibold hover:bg-[var(--muted)] focus-within:ring-2 focus-within:ring-[var(--ring)]">
                 {avatarUploading ? 'Uploading…' : 'Choose picture'}
                 <input
                   type="file"
@@ -357,12 +357,12 @@ export default function SettingsPage() {
                 </Button>
               ) : null}
             </div>
-            <p className="mt-2 text-xs text-[var(--muted-foreground)]">PNG, JPEG or WebP, up to 750 KB.</p>
+            <p className="mt-2 text-sm text-[var(--muted-foreground)]">PNG, JPEG or WebP, up to 750 KB.</p>
           </>
         )}
       </form>
 
-      <section className={cardClass}>
+      <section className={sectionClass}>
         <h2 className={headingClass}>Theme</h2>
         <div className="flex flex-wrap gap-2">
           {(['system', 'dark', 'light'] as const).map((option) => (
@@ -379,7 +379,7 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <section className={cardClass}>
+      <section className={sectionClass}>
         <h2 className={headingClass}>Notifications</h2>
         <div className="space-y-3">
           {notificationPermission === 'denied' || notificationPermission === 'unsupported' ? (
@@ -397,7 +397,7 @@ export default function SettingsPage() {
               updatePreference('queuePositionNotifications', event.target.checked);
               if (event.target.checked) void updateNotifications({ inAppEnabled: true });
             }}
-            label="My place in the queue changes"
+            label="My place in line changes"
           />
           <Switch
             checked={queueTurnNotifications}
@@ -425,7 +425,7 @@ export default function SettingsPage() {
             />
           ) : null}
           <div className="grid grid-cols-2 gap-3 pt-2">
-            <label className="text-sm">
+            <label className="text-[15px] font-semibold">
               Quiet from
               <Input
                 type="time"
@@ -437,7 +437,7 @@ export default function SettingsPage() {
                 className="mt-1"
               />
             </label>
-            <label className="text-sm">
+            <label className="text-[15px] font-semibold">
               Quiet until
               <Input
                 type="time"
@@ -453,7 +453,7 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <section className={cardClass}>
+      <section className={sectionClass}>
         <h2 className={headingClass}>Password</h2>
         <ChangePasswordForm />
         <Button
@@ -467,7 +467,7 @@ export default function SettingsPage() {
         </Button>
       </section>
 
-      <section className={cardClass}>
+      <section className={sectionClass}>
         <h2 className={headingClass}>Your data</h2>
         <Switch
           checked={productAnalyticsEnabled}
@@ -496,8 +496,8 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <section className={cardClass}>
-        <h2 className="mb-1 text-lg font-bold">Delete account</h2>
+      <section className={sectionClass}>
+        <h2 className="mb-1 text-[17px] font-bold">Delete account</h2>
         <p className="mb-4 text-sm text-[var(--muted-foreground)]">
           This deletes your account and your robots. It cannot be undone.
         </p>

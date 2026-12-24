@@ -204,18 +204,16 @@ export default function Nav() {
   const signedIn = mounted && Boolean(accessToken) && Boolean(username);
   const isStaff = role === 'ADMIN' || role === 'MOD';
   const navLinks = [
-    { href: '/', label: 'Robots', active: pathname === '/' || pathname.startsWith('/robot/') },
-    {
-      href: signedIn ? '/dashboard#new-robot' : loginPath('/dashboard#new-robot', 'register'),
-      label: 'Host a robot',
-      active: false,
-    },
+    { href: '/', label: 'Robots', active: pathname === '/' },
+    signedIn
+      ? { href: '/dashboard', label: 'My robots', active: pathname.startsWith('/dashboard') }
+      : { href: loginPath('/dashboard#new-robot', 'register'), label: 'Host a robot', active: false },
+    { href: '/docs', label: 'Help', active: pathname === '/docs' },
   ];
   const accountLinks = [
-    { href: '/dashboard', label: 'My robots' },
     ...(hasRecordings ? [{ href: '/sessions', label: 'My recordings' }] : []),
     ...(paymentsEnabled
-      ? [{ href: '/wallet', label: balance === null ? 'Wallet' : `Wallet · ${balance.toLocaleString()} credits` }]
+      ? [{ href: '/wallet', label: balance === null ? 'Wallet' : `Wallet (${balance.toLocaleString()} credits)` }]
       : []),
     ...(isStaff ? [{ href: '/mod', label: 'Moderation' }, { href: '/status', label: 'Status' }] : []),
     { href: '/settings', label: 'Settings' },
@@ -233,26 +231,20 @@ export default function Nav() {
   const signInClass =
     'rounded-lg bg-[var(--primary)] px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-[var(--primary-hover)]';
 
+  const webVitals = mounted && accessToken && productAnalyticsEnabled ? <WebVitalsReporter /> : null;
+  // The room has its own header, so the video gets the whole height.
+  if (pathname.startsWith('/robot/')) return webVitals;
+
   return (
     <header
       data-site-header
-      className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)]/92 backdrop-blur-md"
+      className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)]"
     >
-      {mounted && accessToken && productAnalyticsEnabled ? <WebVitalsReporter /> : null}
-      <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:h-16 lg:px-8">
+      {webVitals}
+      <div className="mx-auto flex h-14 w-full max-w-[90rem] items-center justify-between px-4 sm:px-7 lg:h-[60px]">
         <div className="flex h-full items-center gap-6">
-          <Link href="/" prefetch={false} className="flex items-center gap-2 text-base font-bold tracking-tight">
-            <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-md border border-[var(--border)]">
-              <Image
-                src="/brand/icon-64.png"
-                alt=""
-                width={28}
-                height={28}
-                style={{ width: 28, height: 28 }}
-                className="h-7 w-7"
-                priority
-              />
-            </span>
+          <Link href="/" prefetch={false} className="flex items-center gap-2 text-[17px] font-bold">
+            <Image src="/brand/icon-64.png" alt="" width={30} height={30} className="h-[30px] w-[30px] rounded-md" priority />
             <span>BotParty</span>
           </Link>
 
@@ -263,10 +255,10 @@ export default function Nav() {
                 href={item.href}
                 prefetch={false}
                 aria-current={item.active ? 'page' : undefined}
-                className={`flex h-full items-center border-b-2 px-3 text-sm font-medium transition-colors ${
+                className={`flex h-full items-center px-3 text-[15px] transition-colors ${
                   item.active
-                    ? 'border-[var(--primary)] text-[var(--foreground)]'
-                    : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                    ? 'font-semibold text-[var(--foreground)]'
+                    : 'font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
                 }`}
               >
                 {item.label}
@@ -290,7 +282,7 @@ export default function Nav() {
                 onClick={() => setDropdownOpen((open) => !open)}
                 className="hidden items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium transition hover:bg-[var(--muted)] lg:flex"
               >
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--primary)] text-xs font-bold uppercase text-white">
+                <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[var(--secondary)] text-sm font-bold uppercase text-[var(--secondary-foreground)]">
                   {username[0]}
                 </span>
                 <span>{username}</span>
@@ -300,7 +292,7 @@ export default function Nav() {
               {dropdownOpen && (
                 <div
                   id="user-navigation"
-                  className="absolute right-0 top-full mt-2 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] py-1 shadow-xl shadow-black/25 animate-fade-in"
+                  className="absolute right-0 top-full mt-2 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] py-1 shadow-lg shadow-black/15 animate-fade-in"
                 >
                   {accountLinks.map((item) => (
                     <Link
@@ -336,9 +328,9 @@ export default function Nav() {
             aria-controls="mobile-navigation"
             aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             onClick={() => setMenuOpen((open) => !open)}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--foreground)] transition hover:bg-[var(--muted)] lg:hidden"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--foreground)] transition hover:bg-[var(--muted)] lg:hidden"
           >
-            {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
       </div>

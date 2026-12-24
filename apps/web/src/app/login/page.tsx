@@ -227,7 +227,7 @@ export default function LoginPage() {
   return (
     <div className="min-h-[calc(100vh-8rem)] px-4 py-10 sm:px-6 sm:py-16 lg:px-8">
       <div className="mx-auto w-full max-w-md">
-        <h1 className="mb-6 text-center text-2xl font-bold tracking-tight sm:text-3xl">
+        <h1 className="mb-6 text-center text-2xl font-bold">
           Watch and drive real robots.
         </h1>
 
@@ -263,9 +263,9 @@ export default function LoginPage() {
                     className={visibleFieldErrors.username ? 'border-[var(--destructive)] focus-visible:ring-[var(--destructive)]' : undefined}
                   />
                   {visibleFieldErrors.username ? (
-                    <p className="text-xs text-[var(--destructive)]">{visibleFieldErrors.username}</p>
+                    <p className="text-sm text-[var(--destructive)]">{visibleFieldErrors.username}</p>
                   ) : (
-                    <p className="text-xs text-[var(--muted-foreground)]">3 to 32 letters, numbers, _ or -.</p>
+                    <p className="text-sm text-[var(--muted-foreground)]">3 to 32 letters, numbers, _ or -.</p>
                   )}
                 </div>
               )}
@@ -285,7 +285,7 @@ export default function LoginPage() {
                   className={visibleFieldErrors.email ? 'border-[var(--destructive)] focus-visible:ring-[var(--destructive)]' : undefined}
                 />
                 {visibleFieldErrors.email ? (
-                  <p className="text-xs text-[var(--destructive)]">{visibleFieldErrors.email}</p>
+                  <p className="text-sm text-[var(--destructive)]">{visibleFieldErrors.email}</p>
                 ) : null}
               </div>
 
@@ -296,7 +296,7 @@ export default function LoginPage() {
                     <Link
                       href="/forgot-password"
                       prefetch={false}
-                      className="text-xs text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
+                      className="text-sm text-[var(--muted-foreground)] underline transition hover:text-[var(--foreground)]"
                     >
                       Forgot password?
                     </Link>
@@ -308,7 +308,6 @@ export default function LoginPage() {
                   required
                   minLength={8}
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  placeholder="********"
                   value={draft.password}
                   onChange={(event) => updateField('password', event.target.value)}
                   onBlur={() => touchField('password')}
@@ -316,9 +315,9 @@ export default function LoginPage() {
                   className={visibleFieldErrors.password ? 'border-[var(--destructive)] focus-visible:ring-[var(--destructive)]' : undefined}
                 />
                 {visibleFieldErrors.password ? (
-                  <p className="text-xs text-[var(--destructive)]">{visibleFieldErrors.password}</p>
+                  <p className="text-sm text-[var(--destructive)]">{visibleFieldErrors.password}</p>
                 ) : mode === 'register' ? (
-                  <p className="text-xs text-[var(--muted-foreground)]">Use at least 8 characters.</p>
+                  <p className="text-sm text-[var(--muted-foreground)]">Use at least 8 characters.</p>
                 ) : null}
               </div>
 
@@ -345,7 +344,7 @@ export default function LoginPage() {
                 </div>
               )}
 
-              <Button type="submit" disabled={!canSubmit} className="mt-2 h-11 w-full text-sm">
+              <Button type="submit" disabled={!canSubmit} className="mt-2 h-11 w-full">
                 {loading ? (
                   <span className="flex items-center justify-center gap-2">
                     <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">

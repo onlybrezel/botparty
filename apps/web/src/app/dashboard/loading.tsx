@@ -1,7 +1,7 @@
 export default function Loading() {
   return (
     <div className="mx-auto max-w-5xl space-y-4 px-4 py-8" aria-busy="true">
-      <h1 className="text-2xl font-black sm:text-3xl">Robots</h1>
+      <h1 className="text-2xl font-bold">Robots</h1>
       <p className="text-[var(--muted-foreground)]">Loading...</p>
     </div>
   );

@@ -16,9 +16,9 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-6">
-      <h2 className="text-lg font-bold">{title}</h2>
-      <div className="mt-3 space-y-3 text-sm leading-7 text-[var(--muted-foreground)]">{children}</div>
+    <section className="border-t border-[var(--border)] py-6">
+      <h2 className="text-[17px] font-bold">{title}</h2>
+      <div className="mt-3 space-y-3 text-[15px] leading-7">{children}</div>
     </section>
   );
 }
@@ -84,16 +84,15 @@ export default function PrivacyPage() {
   const legal = getLegalConfig();
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="mb-8">
-        <p className="text-xs uppercase tracking-[0.22em] text-sky-700 dark:text-sky-300">Legal</p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight">Privacy Policy</h1>
-        <p className="mt-3 max-w-2xl text-sm text-[var(--muted-foreground)]">
+        <h1 className="text-2xl font-bold">Privacy Policy</h1>
+        <p className="mt-2 text-[15px] text-[var(--muted-foreground)]">
           BotParty handles live robot streams, queue state, chat, moderation, and account data. Below is what we store and why.
         </p>
       </div>
 
-      <div className="space-y-5">
+      <div>
         <Section title="What we collect">
           <p>We collect account data such as username, email address, password hash, and optional profile fields.</p>
           <p>When you use a robot room, we may process queue participation, chat messages, moderation actions, room access state, and telemetry needed to keep sessions stable and fair.</p>

@@ -192,6 +192,9 @@ export interface RobotPublic {
   } | null;
   tags: string[];
   viewerCount: number;
+  /** People waiting for a turn, without the one who drives. Only in lists. */
+  waitingCount?: number;
+  lastOnlineAt?: string | null;
   owner: Pick<UserPublic, 'id' | 'username' | 'displayName' | 'avatarUrl'>;
   createdAt: string;
 }

@@ -52,12 +52,12 @@ export function SliderControl({
 
   return (
     <div
-      className="min-w-[14rem] rounded-lg border px-3 py-2 border-[var(--border)] bg-[var(--muted)]"
-      style={color ? { borderColor: color } : undefined}
+      className="w-44 border-l-2 border-transparent text-sm"
+      style={color ? { borderColor: color, paddingLeft: 8 } : undefined}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-[var(--foreground)]">{label}</p>
-        <span className="text-xs text-[var(--muted-foreground)]">{value.toFixed(0)}</span>
+        <p className="font-semibold">{label}</p>
+        <span className="text-[var(--muted-foreground)]">{value.toFixed(0)}</span>
       </div>
       <input
         type="range"
@@ -78,10 +78,6 @@ export function SliderControl({
         }}
         className={`accent-[var(--primary)] ${config.direction === 'vertical' ? 'h-28 w-6 [direction:rtl] [writing-mode:vertical-lr]' : 'w-full'}`}
       />
-      <div className="mt-1 flex items-center justify-between text-xs text-[var(--muted-foreground)]">
-        <span>{config.min}</span>
-        <span>{config.max}</span>
-      </div>
     </div>
   );
 }
@@ -162,13 +158,13 @@ export function XYPadControl({
 
   return (
     <div
-      className="rounded-lg border px-3 py-2 border-[var(--border)] bg-[var(--muted)]"
-      style={color ? { borderColor: color } : undefined}
+      className="border-l-2 border-transparent text-sm"
+      style={color ? { borderColor: color, paddingLeft: 8 } : undefined}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-[var(--foreground)]">{label}</p>
-        <span className="text-xs text-[var(--muted-foreground)]">
-          x {point.x.toFixed(0)} &middot; y {point.y.toFixed(0)}
+        <p className="font-semibold">{label}</p>
+        <span className="text-[var(--muted-foreground)]">
+          x {point.x.toFixed(0)}, y {point.y.toFixed(0)}
         </span>
       </div>
       <div
@@ -180,7 +176,7 @@ export function XYPadControl({
         aria-valuemax={config.xMax}
         aria-valuenow={point.x}
         tabIndex={0}
-        className="relative h-32 w-32 touch-none rounded border border-[var(--border)] bg-[var(--background)]"
+        className="relative h-32 w-32 touch-none rounded-lg border border-[var(--control-border)] bg-[var(--card)]"
         onPointerDown={(event) => {
           (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
           updateFromPointer(event.clientX, event.clientY);
@@ -250,10 +246,10 @@ export function ControlKey({
       onKeyUp={(event) => {
         if (event.key === 'Enter' || event.key === ' ') onRelease();
       }}
-      className={`flex h-16 w-16 touch-none select-none items-center justify-center rounded-2xl border text-lg font-bold transition ${
+      className={`flex h-16 w-16 touch-none select-none items-center justify-center rounded-[10px] border text-lg font-bold transition-colors ${
         isDown
-          ? 'scale-95 border-[var(--primary)] bg-[var(--primary)] text-white'
-          : 'border-[var(--border)] bg-[var(--muted)] text-[var(--foreground)] hover:border-[var(--primary)]'
+          ? 'border-[var(--primary)] bg-[var(--primary)] text-white'
+          : 'border-[var(--control-border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)]'
       }`}
     >
       {children}

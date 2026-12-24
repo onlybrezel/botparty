@@ -17,7 +17,7 @@ const CAMERA_RETRY_MS = 6_000;
 // Without a pause the server ignores it.
 const CAMERA_PAUSE_MS = 1_000;
 const BUTTON =
-  'inline-flex h-11 min-w-11 items-center justify-center rounded-full border border-white/15 bg-black/60 px-3 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-black/80';
+  'inline-flex h-11 min-w-11 items-center justify-center rounded-lg bg-black/60 px-3 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-black/80';
 
 export function VideoRenderer({
   streamConfig,

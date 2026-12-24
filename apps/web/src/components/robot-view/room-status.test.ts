@@ -25,15 +25,15 @@ describe('getRoomStatus', () => {
   it.each<[string, Partial<RoomStatusInput>, string, string | undefined]>([
     ['guest', { signedIn: false, drivingAllowed: false }, 'Sign in to drive this robot.', 'Sign in to drive'],
     ['free', {}, 'Nobody is driving.', 'Drive this robot'],
-    ['in use', { driverName: 'alice', turnLeftMs: 42_000 }, 'alice is driving · 0:42 left', 'Join queue'],
+    ['in use', { driverName: 'alice', turnLeftMs: 42_000 }, 'alice is driving', 'Get in line'],
     [
       'waiting',
       { driverName: 'alice', turnLeftMs: 20_000, waitingPosition: 2 },
-      'You are number 2 · about 1 min',
-      'Leave queue',
+      'You are 2nd in line',
+      'Leave line',
     ],
-    ['next', { driverName: 'alice', turnLeftMs: 5000, waitingPosition: 1 }, 'You are next · about 1 min', 'Leave queue'],
-    ['own turn', { isDriver: true, turnLeftMs: 58_000 }, ' · 0:58 left', 'End turn'],
+    ['next', { driverName: 'alice', turnLeftMs: 5000, waitingPosition: 1 }, 'You are next in line', 'Leave line'],
+    ['own turn', { isDriver: true, turnLeftMs: 58_000 }, 'Your turn', 'End turn'],
     ['turn over', { turnJustEnded: true, driverName: 'bob' }, 'Your turn is over.', 'Drive again'],
     [
       'stopped',
@@ -73,7 +73,19 @@ describe('getRoomStatus', () => {
     expect(status.action?.label).toBe(label);
   });
 
-  it('puts "Your turn" in front of the time', () => {
-    expect(getRoomStatus({ ...free, isDriver: true, turnLeftMs: 58_000 }).strong).toBe('Your turn');
+  it('gives the times next to the text', () => {
+    expect(getRoomStatus({ ...free, isDriver: true, turnLeftMs: 58_000 }).turnLeftMs).toBe(58_000);
+    const alice = { ...free, driverName: 'alice', turnLeftMs: 20_000 };
+    expect(getRoomStatus(alice).detail).toBe('0:20 left');
+    expect(getRoomStatus({ ...alice, waitingPosition: 2 }).detail).toBe('About 1 minute. alice is driving.');
+    expect(getRoomStatus({ ...alice, waitingPosition: 4 }).detail).toBe('About 3 minutes. alice is driving.');
+  });
+
+  it.each([
+    [3, '3rd'],
+    [11, '11th'],
+    [22, '22nd'],
+  ])('counts place %i as %s', (waitingPosition, text) => {
+    expect(getRoomStatus({ ...free, waitingPosition }).text).toBe(`You are ${text} in line`);
   });
 });

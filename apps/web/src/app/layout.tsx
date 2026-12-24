@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import localFont from 'next/font/local';
 import Script from 'next/script';
 import './globals.css';
 import { defaultLocale } from '@/lib/i18n';
@@ -6,6 +7,26 @@ import Nav from '@/components/nav';
 import { SiteFooter } from '@/components/site-footer';
 import { ThemeController } from '@/components/theme-controller';
 import { ToastStack } from '@/components/ui/toast-stack';
+
+const figtree = localFont({
+  src: './fonts/figtree-latin-wght-normal.woff2',
+  weight: '300 900',
+  variable: '--font-figtree-latin',
+});
+// Only loaded when a page contains such letters.
+const figtreeExtended = localFont({
+  src: './fonts/figtree-latin-ext-wght-normal.woff2',
+  weight: '300 900',
+  variable: '--font-figtree-extended',
+  preload: false,
+  adjustFontFallback: false,
+  declarations: [
+    {
+      prop: 'unicode-range',
+      value: 'U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+20A0-20AB, U+20AD-20C0',
+    },
+  ],
+});
 
 // A per-request CSP nonce is injected by middleware and must also reach the
 // framework scripts. Static prerendering would produce nonce-less script tags.
@@ -53,7 +74,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang={defaultLocale} suppressHydrationWarning>
+    <html
+      lang={defaultLocale}
+      className={`${figtree.variable} ${figtreeExtended.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         <Script id="theme-bootstrap" strategy="beforeInteractive" suppressHydrationWarning>
           {`(() => {

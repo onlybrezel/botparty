@@ -124,6 +124,13 @@ export function RobotPage({
     }
   };
 
+  const changed = JSON.stringify(form) !== JSON.stringify(formFromRobot(robot));
+  const discard = () => {
+    setForm(formFromRobot(robot));
+    setErrors({});
+    setFailure(null);
+  };
+
   const letIn = () =>
     send(
       {
@@ -146,10 +153,10 @@ export function RobotPage({
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <h1 className="min-w-0 break-words text-2xl font-black sm:text-3xl">{robot.name}</h1>
+        <h1 className="min-w-0 break-words text-[22px] font-bold leading-tight">{robot.name}</h1>
         <RobotStatusBadge robot={robot} />
         <div className="flex flex-wrap gap-2 sm:ml-auto">
-          <Link href={roomHref(robot)} className={buttonVariants({ variant: 'secondary', className: 'touch-target' })}>
+          <Link href={roomHref(robot)} className={buttonVariants({ variant: isPrivate ? 'secondary' : 'default', className: 'touch-target' })}>
             Open room
           </Link>
           <Button
@@ -170,7 +177,7 @@ export function RobotPage({
       {live && telemetry?.emergencyStopped ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-xl border border-red-600/40 bg-red-500/10 p-4"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-red-600/40 bg-red-500/10 p-4"
         >
           <OctagonAlert className="h-5 w-5 text-red-700 dark:text-red-300" aria-hidden="true" />
           <p className="flex-1 text-sm font-semibold">Emergency stop is active.</p>
@@ -206,7 +213,7 @@ export function RobotPage({
       <div
         role="tablist"
         aria-label="Robot settings"
-        className="sticky top-16 z-10 flex gap-1 border-b border-[var(--border)] bg-[var(--background)]"
+        className="sticky top-14 z-10 flex gap-6 border-b lg:top-[60px] border-[var(--border)] bg-[var(--background)]"
         onKeyDown={switchTab}
       >
         {TABS.map((name) => (
@@ -219,10 +226,10 @@ export function RobotPage({
             aria-controls="robot-tab-panel"
             tabIndex={tab === name ? 0 : -1}
             onClick={() => setTab(name)}
-            className={`flex-1 border-b-2 px-2 py-3 text-sm font-semibold transition-colors sm:flex-none sm:px-4 ${
+            className={`-mb-px border-b-2 py-2.5 text-[15px] transition-colors ${
               tab === name
-                ? 'border-[var(--primary)] text-[var(--foreground)]'
-                : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                ? 'border-[var(--primary)] font-semibold text-[var(--foreground)]'
+                : 'border-transparent font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
             }`}
           >
             {name}
@@ -230,15 +237,16 @@ export function RobotPage({
         ))}
       </div>
 
-      <div id="robot-tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="max-w-3xl space-y-4">
+      <div id="robot-tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={tab === 'General' ? 'grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_20.5rem]' : 'max-w-3xl space-y-8'}>
         {tab === 'Controls' ? (
           <ControlsTab robotId={robot.id} />
         ) : (
           <form
             noValidate
             onSubmit={(event) => void save(event)}
-            className="space-y-5 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 sm:p-5"
+            className="min-w-0"
           >
+            <div className="form-rows">
             {tab === 'General' ? (
               <GeneralFields
                 robot={robot}
@@ -253,17 +261,30 @@ export function RobotPage({
             ) : (
               <AdvancedFields form={form} errors={errors} onChange={change} />
             )}
+            </div>
             {failure ? (
-              <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+              <p role="alert" className="mt-3 text-sm text-red-700 dark:text-red-300">
                 {failure}
               </p>
             ) : null}
-            <Button type="submit" disabled={saving}>
-              {saving ? 'Saving...' : 'Save'}
-            </Button>
+            {changed ? (
+              <div className="safe-bottom sticky z-10 mt-4 flex items-center justify-end gap-2 rounded-[10px] bg-[var(--muted)] py-2.5 pl-4 pr-2.5">
+                <p className="mr-auto text-[15px]">You have unsaved changes.</p>
+                <Button type="button" variant="ghost" disabled={saving} onClick={discard}>
+                  Discard
+                </Button>
+                <Button type="submit" disabled={saving}>
+                  {saving ? 'Saving...' : 'Save'}
+                </Button>
+              </div>
+            ) : null}
           </form>
         )}
-        {tab === 'General' ? <Picture robot={robot} onRobot={onRobot} /> : null}
+        {tab === 'General' ? (
+          <div>
+            <Picture robot={robot} onRobot={onRobot} />
+          </div>
+        ) : null}
         {tab === 'Advanced' ? (
           <AdvancedTools
             robot={robot}

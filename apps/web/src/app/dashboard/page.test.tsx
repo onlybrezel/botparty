@@ -168,6 +168,7 @@ describe('robot page', () => {
         : Promise.reject(apiError('This web address is taken.', { field: 'slug' })),
     );
     await show(robot({ goLive: ready }));
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'New' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     const field = await screen.findByLabelText('Web address');
     expect(field).toBeInvalid();

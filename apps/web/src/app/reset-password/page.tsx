@@ -79,8 +79,8 @@ export default function ResetPasswordPage() {
 
   return (
     <div className="mx-auto max-w-xl px-4 py-12">
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 sm:p-8">
-        <h1 className="text-2xl font-bold tracking-tight">Choose a new password</h1>
+      <div className="rounded-[10px] border border-[var(--border)] bg-[var(--card)] p-6 sm:p-8">
+        <h1 className="text-2xl font-bold">Choose a new password</h1>
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <div>

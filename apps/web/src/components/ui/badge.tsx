@@ -15,7 +15,7 @@ export function Badge({
         : 'border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]';
 
   return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${toneClass}`}>
+    <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[13px] font-semibold ${toneClass}`}>
       {children}
     </span>
   );

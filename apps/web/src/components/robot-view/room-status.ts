@@ -13,10 +13,12 @@ export type RoomAction =
 
 export type RoomStatus = {
   text: string;
+  /** Second, quieter line. */
+  detail?: string;
   /** Only useful with a keyboard. */
   hint?: string;
-  /** Printed bold in front of the text. */
-  strong?: string;
+  /** What is left of the own turn. */
+  turnLeftMs?: number;
   action?: { type: RoomAction; label: string };
 };
 
@@ -45,15 +47,18 @@ export type RoomStatusInput = {
 
 const OTHER_ROBOTS = { type: 'other-robots', label: 'See live robots' } as const;
 
-const KEYBOARD_HINT = ' · Arrow keys or WASD · Esc = stop';
+const KEYBOARD_HINT = 'Arrow keys or WASD drive, Esc stops.';
 
-function timeLeft(turnLeftMs: number | null) {
-  return turnLeftMs === null ? '' : ` · ${formatCountdown(turnLeftMs)} left`;
+function place(position: number) {
+  const ending = position % 100 >= 11 && position % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][position % 10] ?? 'th');
+  return `${position}${ending}`;
 }
 
 function waitingTime(input: RoomStatusInput) {
   const waitMs = (input.turnLeftMs ?? 0) + (input.waitingPosition - 1) * input.maxTurnTimeMs;
-  return ` · about ${Math.max(1, Math.round(waitMs / 60_000))} min`;
+  const minutes = Math.max(1, Math.round(waitMs / 60_000));
+  const driver = input.driverName === null ? '' : ` ${input.driverName} is driving.`;
+  return `About ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.${driver}`;
 }
 
 /** The one line under the video and its one button. */
@@ -115,8 +120,8 @@ export function getRoomStatus(input: RoomStatusInput): RoomStatus {
   if (!input.queueEnabled) return { text: 'Everyone can drive.', hint: KEYBOARD_HINT };
   if (input.isDriver) {
     return {
-      strong: 'Your turn',
-      text: timeLeft(input.turnLeftMs),
+      text: 'Your turn',
+      ...(input.turnLeftMs === null ? {} : { turnLeftMs: input.turnLeftMs }),
       hint: KEYBOARD_HINT,
       action: { type: 'end-turn', label: 'End turn' },
     };
@@ -129,10 +134,9 @@ export function getRoomStatus(input: RoomStatusInput): RoomStatus {
   }
   if (input.waitingPosition > 0) {
     return {
-      text:
-        (input.waitingPosition === 1 ? 'You are next' : `You are number ${input.waitingPosition}`)
-        + waitingTime(input),
-      action: { type: 'leave', label: 'Leave queue' },
+      text: input.waitingPosition === 1 ? 'You are next in line' : `You are ${place(input.waitingPosition)} in line`,
+      detail: waitingTime(input),
+      action: { type: 'leave', label: 'Leave line' },
     };
   }
   if (input.turnJustEnded) {
@@ -140,8 +144,9 @@ export function getRoomStatus(input: RoomStatusInput): RoomStatus {
   }
   if (input.driverName !== null) {
     return {
-      text: `${input.driverName} is driving${timeLeft(input.turnLeftMs)}`,
-      action: { type: 'join', label: 'Join queue' },
+      text: `${input.driverName} is driving`,
+      ...(input.turnLeftMs === null ? {} : { detail: `${formatCountdown(input.turnLeftMs)} left` }),
+      action: { type: 'join', label: 'Get in line' },
     };
   }
   return { text: 'Nobody is driving.', action: { type: 'join', label: 'Drive this robot' } };

@@ -270,6 +270,25 @@ describe('RobotsService.findAll', () => {
     expect(findMany).toHaveBeenCalledTimes(1);
   });
 
+  it('counts who is waiting without the driver', async () => {
+    const list = async (overrides: Partial<RobotFixture>, queueEntries: number) => {
+      const findMany = jest
+        .fn()
+        .mockResolvedValue([])
+        .mockResolvedValueOnce([{ ...robotFixture(overrides), _count: { queueEntries } }]);
+      const { service } = buildService({ robot: { findMany, count: jest.fn().mockResolvedValue(1) } });
+      return (await service.findAll({}))[0];
+    };
+    expect((await list({ status: 'BUSY' }, 3))?.waitingCount).toBe(2);
+    expect((await list({ status: 'ONLINE' }, 0))?.waitingCount).toBe(0);
+    const lastOnlineAt = new Date('2026-01-02T03:04:05Z');
+    expect(await list({ status: 'BUSY', lastOnlineAt }, 2)).toMatchObject({
+      status: 'OFFLINE',
+      waitingCount: 0,
+      lastOnlineAt: '2026-01-02T03:04:05.000Z',
+    });
+  });
+
   it('passes status filter to prisma as uppercase', async () => {
     const { service, mockPrisma } = buildService();
     await service.findAll({ status: 'online' });

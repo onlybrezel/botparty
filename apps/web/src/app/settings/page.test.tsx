@@ -58,6 +58,6 @@ test('changes the password and shows no payment mail switch while payments are o
 
 test('keeps the other notifications when queue messages are turned off', () => {
   render(<SettingsPage />);
-  fireEvent.click(screen.getByLabelText('My place in the queue changes'));
+  fireEvent.click(screen.getByLabelText('My place in line changes'));
   expect(mocks.updatePreferences).not.toHaveBeenCalled();
 });

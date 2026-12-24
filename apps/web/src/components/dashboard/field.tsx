@@ -24,7 +24,7 @@ export function Field({
   const noteId = `${id}-note`;
   const note = error ?? hint;
   return (
-    <div className="min-w-0 space-y-2">
+    <div data-field className="min-w-0 space-y-2">
       <Label htmlFor={id}>{label}</Label>
       {children({
         id,
@@ -35,7 +35,7 @@ export function Field({
         <p
           id={noteId}
           role={error ? 'alert' : undefined}
-          className={`text-xs ${error ? 'text-red-700 dark:text-red-300' : 'text-[var(--muted-foreground)]'}`}
+          className={`text-sm ${error ? 'text-red-700 dark:text-red-300' : 'text-[var(--muted-foreground)]'}`}
         >
           {note}
         </p>
@@ -54,10 +54,10 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 sm:p-5">
+    <section className="space-y-3 border-t border-[var(--border)] pt-5 first:border-t-0 first:pt-0">
       <div>
-        <h2 className="text-base font-bold">{title}</h2>
-        {hint ? <p className="mt-1 text-sm text-[var(--muted-foreground)]">{hint}</p> : null}
+        <h2 className="text-[17px] font-bold">{title}</h2>
+        {hint ? <p className="mt-0.5 text-[15px] text-[var(--muted-foreground)]">{hint}</p> : null}
       </div>
       {children}
     </section>

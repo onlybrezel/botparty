@@ -38,6 +38,7 @@ export function useRoomStage(allowLandscape: boolean) {
   return {
     stageRef,
     isFullscreen,
+    isLandscape,
     overlay: isFullscreen || (isLandscape && allowLandscape),
     toggleFullscreen,
   };

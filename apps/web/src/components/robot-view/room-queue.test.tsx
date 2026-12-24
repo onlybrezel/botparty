@@ -12,7 +12,7 @@ describe('RoomQueue', () => {
     render(
       <RoomQueue waiting={waiting} turn={turn} viewerId="me" canVote={false} votingForUserId={null} onVote={vi.fn()} />,
     );
-    expect(screen.getByLabelText('Queue')).toHaveTextContent('Driving now: alphaNext: beta, You');
+    expect(screen.getByLabelText('Line')).toHaveTextContent('Driving now: alphaNext in line1.beta2.You');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 

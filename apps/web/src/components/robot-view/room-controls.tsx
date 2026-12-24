@@ -18,9 +18,7 @@ const ARROWS = {
   d: { label: 'Right', Icon: ArrowRight, cell: 'col-start-3 row-start-2' },
 } as const;
 
-type Props = { state: RobotViewState; overlay: boolean };
-
-function Arrows({ state }: { state: RobotViewState }) {
+export function Arrows({ state }: { state: RobotViewState }) {
   if (!state.isDriver || !state.controlsLoaded) return null;
   const arrows = (Object.keys(ARROWS) as DriveDirection[]).flatMap((direction) => {
     const control = findDriveControl(state.controlButtons, direction);
@@ -29,7 +27,7 @@ function Arrows({ state }: { state: RobotViewState }) {
   if (arrows.length === 0) return null;
 
   return (
-    <div role="group" aria-label="Drive" className="grid w-max grid-cols-3 gap-2">
+    <div role="group" aria-label="Drive" className="grid w-max grid-cols-3 gap-1.5">
       {arrows.map(({ direction, control }) => {
         const { Icon, cell, label } = ARROWS[direction];
         return (
@@ -74,11 +72,11 @@ function Widget({
   );
 }
 
-function ExtraButtons({ state }: { state: RobotViewState }) {
+export function ExtraButtons({ state }: { state: RobotViewState }) {
   const { extraButtonControls, sliderControls, xyControls } = state.widgets;
   if (extraButtonControls.length + sliderControls.length + xyControls.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-start justify-center gap-2 sm:justify-start">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
       {extraButtonControls.map((button) => (
         <button
           key={button.id}
@@ -86,7 +84,7 @@ function ExtraButtons({ state }: { state: RobotViewState }) {
           onClick={() => state.sendCommand(button.command, { button })}
           title={button.hotKey ? `${button.label} [${button.hotKey}]` : button.label}
           style={button.color ? { borderColor: button.color } : undefined}
-          className="flex min-h-12 min-w-12 select-none items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--muted)] px-3 text-sm font-semibold text-[var(--foreground)] transition hover:border-[var(--primary)] active:scale-95"
+          className="flex min-h-11 min-w-11 select-none items-center justify-center gap-1.5 rounded-lg border border-[var(--control-border)] bg-[var(--card)] px-3.5 text-[15px] font-semibold transition-colors hover:bg-[var(--muted)] active:bg-[var(--secondary)]"
         >
           {button.icon && <span aria-hidden="true">{button.icon}</span>}
           {button.label}
@@ -102,43 +100,36 @@ function ExtraButtons({ state }: { state: RobotViewState }) {
   );
 }
 
-function StopButton({ state, className }: { state: RobotViewState; className: string }) {
+export function StopButton({ state, className }: { state: RobotViewState; className: string }) {
   if (!state.canStop) return null;
   return (
     <button
       type="button"
       onClick={state.triggerEStop}
       aria-label="Stop the robot"
-      className={`touch-none select-none rounded-xl bg-[var(--destructive)] text-xl font-black tracking-wide text-white transition hover:brightness-110 active:scale-95 ${className}`}
+      className={`touch-none select-none rounded-xl bg-[var(--destructive)] text-xl font-bold text-white transition hover:brightness-110 active:brightness-90 ${className}`}
     >
-      STOP
+      Stop
+      <span aria-hidden="true" className="hidden text-[13px] font-medium leading-tight lg:block">
+        {state.isDriver ? 'Esc' : null}
+      </span>
     </button>
   );
 }
 
-export function RoomControls({ state, overlay }: Props) {
-  if (overlay) {
-    return (
-      <>
-        <div className="absolute bottom-16 left-4 z-20 opacity-90">
-          <Arrows state={state} />
-        </div>
-        <div className="absolute bottom-16 right-4 top-16 z-20 flex max-w-[45%] flex-col items-end justify-end gap-3">
-          <div className="min-h-0 overflow-y-auto">
-            <ExtraButtons state={state} />
-          </div>
-          <StopButton state={state} className="h-20 w-28 shrink-0" />
-        </div>
-      </>
-    );
-  }
+/** Lies on the video: in fullscreen and on phones held sideways. */
+export function OverlayControls({ state }: { state: RobotViewState }) {
   return (
-    <div className="flex flex-col items-center gap-4 sm:flex-row sm:flex-wrap sm:items-end">
-      <Arrows state={state} />
-      <StopButton state={state} className="h-16 w-full max-w-xs sm:ml-auto sm:w-36" />
-      <div className="empty:hidden sm:basis-full">
-        <ExtraButtons state={state} />
+    <>
+      <div className="absolute bottom-16 left-4 z-20 opacity-90">
+        <Arrows state={state} />
       </div>
-    </div>
+      <div className="absolute bottom-16 right-4 top-16 z-20 flex max-w-52 flex-col items-end justify-end gap-3">
+        <div className="min-h-0 overflow-y-auto rounded-lg bg-[var(--card)] p-2 empty:hidden">
+          <ExtraButtons state={state} />
+        </div>
+        <StopButton state={state} className="h-20 w-28 shrink-0" />
+      </div>
+    </>
   );
 }

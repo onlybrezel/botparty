@@ -8,7 +8,7 @@ export function RoomAbout({ robot }: { robot: Pick<RobotPublic, 'description' | 
         by {robot.owner.displayName ?? robot.owner.username}
       </p>
       {robot.description && (
-        <p className="whitespace-pre-line text-sm leading-relaxed text-[var(--muted-foreground)]">
+        <p className="max-w-[70ch] whitespace-pre-line text-[15px]">
           {robot.description}
         </p>
       )}
@@ -19,7 +19,7 @@ export function RoomAbout({ robot }: { robot: Pick<RobotPublic, 'description' | 
               key={tag}
               href={`/?tag=${encodeURIComponent(tag)}`}
               prefetch={false}
-              className="rounded-full bg-[var(--secondary)] px-3 py-1 text-xs text-[var(--secondary-foreground)] transition hover:bg-[var(--muted)]"
+              className="rounded-lg bg-[var(--muted)] px-3 py-1 text-sm text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
             >
               {tag}
             </Link>
