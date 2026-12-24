@@ -196,7 +196,7 @@ require_good_settings() {
   result="$(check_settings; printf 'count=%s' "$PROBLEMS")"
   [[ "$result" == *count=0 ]] && return 0
   grep PROBLEM <<<"$result" >&2 || true
-  die 'Nothing was changed.'
+  die 'The running server was not changed.'
 }
 
 # ─── start, stop, update ────────────────────────────────────────
