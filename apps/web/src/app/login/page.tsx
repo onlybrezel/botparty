@@ -5,9 +5,9 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { LEGAL_POLICY_VERSIONS } from '@botparty/shared/constants';
 import { loadAuthSchemas, type AuthSchemas } from './auth-schemas';
-import { api } from '@/lib/api';
-import { ApiError } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/store';
+import { rememberNextPath, safeNextPath } from '@/lib/next-path';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -52,7 +52,9 @@ function collectFieldErrors(schemas: AuthSchemas, mode: Mode, draft: AuthDraft, 
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, accessToken: currentToken } = useAuth();
+  const nextPath = useRef('/');
+  const signedInHere = useRef(false);
 
   const [mode, setMode] = useState<Mode>('login');
   const [schemas, setSchemas] = useState<AuthSchemas | null>(null);
@@ -71,8 +73,14 @@ export default function LoginPage() {
     password: '',
   });
   useEffect(() => {
-    setResetSucceeded(new URLSearchParams(window.location.search).get('reset') === 'success');
+    const params = new URLSearchParams(window.location.search);
+    nextPath.current = safeNextPath(params.get('next')) ?? '/';
+    setResetSucceeded(params.get('reset') === 'success');
+    if (params.get('mode') === 'register') setMode('register');
   }, []);
+  useEffect(() => {
+    if (currentToken && !signedInHere.current) router.replace(nextPath.current);
+  }, [currentToken, router]);
   const fieldErrors = useMemo(
     () => schemas ? collectFieldErrors(schemas, mode, draft, legalAccepted) : {},
     [draft, legalAccepted, mode, schemas],
@@ -146,6 +154,11 @@ export default function LoginPage() {
 
     const email = draft.email.trim();
     const password = draft.password;
+    const next = nextPath.current;
+    const verifyPath = (reason: 'sent' | 'confirm') => {
+      if (next !== '/') rememberNextPath(next);
+      return `/verify-email?${new URLSearchParams({ email, [reason]: '1' }).toString()}`;
+    };
 
     try {
       if (mode === 'login') {
@@ -153,6 +166,8 @@ export default function LoginPage() {
         if (!accessToken) {
           throw new Error('Login response did not include an access token.');
         }
+        signedInHere.current = true;
+        rememberNextPath(null);
         api.setToken(accessToken);
         login({
           accessToken,
@@ -162,7 +177,7 @@ export default function LoginPage() {
           role: user.role,
         });
 
-        router.push('/explore');
+        router.push(next);
       } else {
         const username = draft.username.trim();
         const result = await api.auth.register({
@@ -173,6 +188,7 @@ export default function LoginPage() {
           acceptedPrivacyVersion: LEGAL_POLICY_VERSIONS.PRIVACY,
         });
         if (result.accessToken) {
+          signedInHere.current = true;
           api.setToken(result.accessToken);
           login({
             accessToken: result.accessToken,
@@ -181,23 +197,27 @@ export default function LoginPage() {
             displayName: result.user.displayName,
             role: result.user.role,
           });
-          router.push('/dashboard#new-robot');
+          router.push(next);
           return;
         }
 
-        router.push(`/verify-email?email=${encodeURIComponent(email)}&sent=1`);
+        router.push(verifyPath('sent'));
       }
     } catch (err) {
       if (
         mode === 'login'
         && err instanceof ApiError
         && err.status === 403
-        && err.message.toLowerCase().includes('verify')
+        && /verif/i.test(err.message)
       ) {
-        router.push(`/verify-email?email=${encodeURIComponent(email)}`);
+        router.push(verifyPath('confirm'));
         return;
       }
-      setError(err instanceof Error ? err.message : 'Something went wrong');
+      setError(
+        mode === 'login' && err instanceof ApiError && err.status === 401
+          ? 'Email or password is wrong.'
+          : err instanceof Error ? err.message : 'Something went wrong. Try again.',
+      );
     } finally {
       submitPending.current = false;
       setLoading(false);
@@ -206,85 +226,20 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-[calc(100vh-8rem)] border-b border-[var(--border)] px-4 py-10 sm:px-6 sm:py-16 lg:px-8">
-      <div className="mx-auto grid w-full max-w-5xl gap-12 lg:grid-cols-[minmax(0,0.85fr)_minmax(420px,1fr)] lg:items-start lg:gap-20">
-        <section className="hidden pt-8 lg:block">
-          <p className="text-sm font-semibold text-[var(--primary)]">For robot hosts</p>
-          <h1 className="mt-3 text-4xl font-bold leading-tight tracking-[-0.03em] text-[var(--foreground)]">
-            Manage your robots and rooms.
-          </h1>
-          <p className="mt-4 max-w-md text-base leading-7 text-[var(--muted-foreground)]">
-            Set up hardware, control room access and keep every live session under control.
-          </p>
-
-          <div className="mt-8 divide-y divide-[var(--border)] border-y border-[var(--border)]">
-            <div className="py-4">
-              <p className="text-sm font-semibold">Room operations</p>
-              <p className="mt-1 text-sm text-[var(--muted-foreground)]">Video, queues, chat and turn-based control</p>
-            </div>
-            <div className="py-4">
-              <p className="text-sm font-semibold">Robot setup</p>
-              <p className="mt-1 text-sm text-[var(--muted-foreground)]">Claim tokens, access rules and remote actions</p>
-            </div>
-            <div className="py-4">
-              <p className="text-sm font-semibold">Safety</p>
-              <p className="mt-1 text-sm text-[var(--muted-foreground)]">Permissions, moderation and emergency controls</p>
-            </div>
-          </div>
-        </section>
+      <div className="mx-auto w-full max-w-md">
+        <h1 className="mb-6 text-center text-2xl font-bold tracking-tight sm:text-3xl">
+          Watch and drive real robots.
+        </h1>
 
         <Card className="w-full border-[var(--border)] bg-[var(--card)]">
           <CardContent className="p-6 sm:p-8">
-            <div className="mb-7">
-              <Link href="/" prefetch={false} className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)]">
-                <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--primary)] text-xs font-bold text-white">
-                  BP
-                </span>
-                BotParty
-              </Link>
-              <h2 className="mt-6 text-2xl font-bold tracking-tight">
-                {mode === 'login' ? 'Sign in' : 'Create your account'}
-              </h2>
-              <p className="mt-2 text-sm text-[var(--muted-foreground)]">
-                {mode === 'login'
-                  ? 'Open your rooms, wallet and account settings.'
-                  : 'Set up your first robot after registration.'}
-              </p>
-            </div>
-
-            <div className="mb-6 grid grid-cols-2 border-b border-[var(--border)]">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError(null);
-                }}
-                className={`border-b-2 px-3 py-3 text-sm font-semibold transition-colors ${
-                  mode === 'login'
-                    ? 'border-[var(--primary)] text-[var(--foreground)]'
-                    : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                }`}
-              >
-                Sign in
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('register');
-                  setError(null);
-                }}
-                className={`border-b-2 px-3 py-3 text-sm font-semibold transition-colors ${
-                  mode === 'register'
-                    ? 'border-[var(--primary)] text-[var(--foreground)]'
-                    : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-                }`}
-              >
-                Create account
-              </button>
-            </div>
+            <h2 className="mb-6 text-xl font-bold">
+              {mode === 'login' ? 'Sign in' : 'Create your account'}
+            </h2>
 
             <form onSubmit={handleSubmit} onFocusCapture={() => { void ensureAuthSchemas(); }} className="space-y-4">
               {resetSucceeded && mode === 'login' && !error && (
-                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+                <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">
                   Password updated. Sign in with your new password.
                 </div>
               )}
@@ -310,7 +265,7 @@ export default function LoginPage() {
                   {visibleFieldErrors.username ? (
                     <p className="text-xs text-[var(--destructive)]">{visibleFieldErrors.username}</p>
                   ) : (
-                    <p className="text-xs text-[var(--muted-foreground)]">3-32 chars, letters, numbers, `_` or `-`.</p>
+                    <p className="text-xs text-[var(--muted-foreground)]">3 to 32 letters, numbers, _ or -.</p>
                   )}
                 </div>
               )}
@@ -333,13 +288,6 @@ export default function LoginPage() {
                   <p className="text-xs text-[var(--destructive)]">{visibleFieldErrors.email}</p>
                 ) : null}
               </div>
-
-              {mode === 'register' ? (
-                <label className="flex items-start gap-3 text-sm text-[var(--muted-foreground)]">
-                  <input type="checkbox" className="mt-1" checked={legalAccepted} onChange={(event) => setLegalAccepted(event.target.checked)} required />
-                  <span>I accept the <Link className="underline" href="/terms" prefetch={false}>Terms of Service</Link> and acknowledge the <Link className="underline" href="/privacy" prefetch={false}>Privacy Policy</Link>.</span>
-                </label>
-              ) : null}
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -374,12 +322,19 @@ export default function LoginPage() {
                 ) : null}
               </div>
 
-              {schemaLoading && <p role="status" className="text-sm text-[var(--muted-foreground)]">Preparing form validation...</p>}
+              {mode === 'register' ? (
+                <label className="flex items-start gap-3 text-sm text-[var(--muted-foreground)]">
+                  <input type="checkbox" className="mt-1" checked={legalAccepted} onChange={(event) => setLegalAccepted(event.target.checked)} required />
+                  <span>I accept the <Link className="underline" href="/terms" prefetch={false}>Terms of Service</Link> and acknowledge the <Link className="underline" href="/privacy" prefetch={false}>Privacy Policy</Link>.</span>
+                </label>
+              ) : null}
+
+              {schemaLoading && <p role="status" className="text-sm text-[var(--muted-foreground)]">Loading...</p>}
               {schemaError && (
                 <div role="alert" className="text-sm text-[var(--destructive)]">
-                  Form validation could not be loaded. Your details have not been submitted.
+                  The form could not be loaded.
                   <button type="button" className="ml-2 underline" onClick={() => { void ensureAuthSchemas(); }}>
-                    Retry validation
+                    Try again
                   </button>
                 </div>
               )}
@@ -400,16 +355,27 @@ export default function LoginPage() {
                     {mode === 'login' ? 'Signing in...' : 'Creating account...'}
                   </span>
                 ) : mode === 'login' ? (
-                  'Continue'
+                  'Sign in'
                 ) : (
                   'Create account'
                 )}
               </Button>
             </form>
 
-            <p className="mt-6 text-xs text-[var(--muted-foreground)]">
-              <Link className="underline" href="/terms">Terms</Link> · <Link className="underline" href="/privacy">Privacy</Link>
+            <p className="mt-6 text-sm text-[var(--muted-foreground)]">
+              {mode === 'login' ? 'New here?' : 'Already have an account?'}{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode(mode === 'login' ? 'register' : 'login');
+                  setError(null);
+                }}
+                className="px-1 font-semibold text-[var(--link)] underline"
+              >
+                {mode === 'login' ? 'Create account' : 'Sign in'}
+              </button>
             </p>
+
           </CardContent>
         </Card>
       </div>

@@ -26,7 +26,7 @@ export default function ResetPasswordPage() {
   const confirmError =
     touched.confirmPassword && password !== confirmPassword ? 'Passwords do not match' : null;
   const tokenError = !token
-    ? 'This password reset link is incomplete. Request a new reset link.'
+    ? 'This link is incomplete. Request a new one.'
     : null;
   const canSubmit = Boolean(token) && passwordResult.success && password === confirmPassword && !loading;
 
@@ -71,19 +71,16 @@ export default function ResetPasswordPage() {
       setMessage(result.message);
       window.setTimeout(() => router.push('/login?reset=success'), 1200);
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Reset failed');
+      setError(submitError instanceof Error ? submitError.message : 'The password could not be saved. Try again.');
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-12">
+    <div className="mx-auto max-w-xl px-4 py-12">
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 sm:p-8">
-        <h1 className="text-3xl font-black tracking-tight">Choose a new password</h1>
-        <p className="mt-3 text-sm leading-6 text-[var(--muted-foreground)]">
-          Set a new password for your account. Reset links expire automatically.
-        </p>
+        <h1 className="text-2xl font-bold tracking-tight">Choose a new password</h1>
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
           <div>
@@ -101,7 +98,7 @@ export default function ResetPasswordPage() {
               onBlur={() => setTouched((current) => ({ ...current, password: true }))}
               aria-invalid={Boolean(passwordError)}
               aria-describedby={passwordError ? 'new-password-error' : undefined}
-              className={`mt-1 w-full rounded-lg border bg-[var(--background)] px-3 py-2 text-sm outline-none transition ${
+              className={`mt-1 w-full rounded-lg border bg-[var(--background)] px-3 py-2.5 text-base outline-none sm:text-sm transition ${
                 passwordError
                   ? 'border-[var(--destructive)] focus:border-[var(--destructive)]'
                   : 'border-[var(--border)] focus:border-[var(--primary)]'
@@ -126,7 +123,7 @@ export default function ResetPasswordPage() {
               onBlur={() => setTouched((current) => ({ ...current, confirmPassword: true }))}
               aria-invalid={Boolean(confirmError)}
               aria-describedby={confirmError ? 'confirm-password-error' : undefined}
-              className={`mt-1 w-full rounded-lg border bg-[var(--background)] px-3 py-2 text-sm outline-none transition ${
+              className={`mt-1 w-full rounded-lg border bg-[var(--background)] px-3 py-2.5 text-base outline-none sm:text-sm transition ${
                 confirmError
                   ? 'border-[var(--destructive)] focus:border-[var(--destructive)]'
                   : 'border-[var(--border)] focus:border-[var(--primary)]'
@@ -155,7 +152,7 @@ export default function ResetPasswordPage() {
             disabled={!canSubmit}
             className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-70"
           >
-            {loading ? 'Saving...' : 'Update password'}
+            {loading ? 'Saving…' : 'Save password'}
           </button>
         </form>
 
@@ -164,7 +161,7 @@ export default function ResetPasswordPage() {
             href="/login"
             className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium"
           >
-            Back to login
+            Back to sign in
           </Link>
         </div>
       </div>
