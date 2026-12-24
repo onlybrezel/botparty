@@ -92,6 +92,10 @@ part 'Start'
 [[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$HTTP_PORT/")" == 301 ]] || fail 'HTTP does not lead to HTTPS'
 [[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$HTTP_PORT/.well-known/acme-challenge/none")" == 404 ]] \
   || fail 'certificate checks do not reach their folder'
+# An own copy of the video settings hides the one from this version.
+printf 'services: {livekit-config: {volumes: ["/tmp/old.mjs:/scripts/render-livekit-config.mjs:ro"]}}\n' > docker-compose.override.yml
+./ops.sh check 2>&1 | grep -q 'replaces render-livekit-config.mjs with /tmp/old.mjs' || fail 'an old copy of the video settings is not noticed'
+rm docker-compose.override.yml
 for id in $(docker compose ps -q); do
   [[ "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$id")" == unless-stopped ]] \
     || fail "$(docker inspect -f '{{.Name}}' "$id") would not come back after a reboot"

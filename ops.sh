@@ -79,6 +79,16 @@ check_storage() {
   done
 }
 
+# An own copy from an older version would hide the one that belongs to this version.
+check_video_settings() {
+  local source
+  source="$(docker compose config livekit-config 2>/dev/null \
+    | grep -B 1 'target: /scripts/render-livekit-config.mjs' | sed -n 's/^ *source: //p')"
+  if [[ -n "$source" && "$source" != "$PWD/scripts/render-livekit-config.mjs" ]]; then
+    problem "docker-compose.override.yml replaces render-livekit-config.mjs with $source. Remove those lines, BotParty brings its own."
+  fi
+}
+
 check_certificate() {
   local certificate=docker/nginx/ssl/fullchain.pem key=docker/nginx/ssl/privkey.pem domain="$1" subject own
   own="$(env_value NGINX_CONF)"
@@ -138,6 +148,7 @@ check_settings() {
   fi
   check_secrets
   check_storage
+  check_video_settings
   if result="$(docker compose config --quiet 2>&1)"; then ok 'Docker settings'; else problem "Docker settings: $result"; fi
   if ! grep -qE '^(COMPOSE_PROFILES|COMPOSE_FILE)=' .env; then
     note '.env is from an older version. It keeps working; ./ops.sh setup shortens it.'

@@ -90,10 +90,19 @@ temporary_certificate() {
   openssl x509 -in "$SSL_DIR/fullchain.pem" -noout -subject 2>/dev/null | grep -q 'BotParty temporary'
 }
 
+# Another web server provides HTTPS: no certificate here, and NGINX_CONF stays.
+OWN_HTTPS=false
+case "$(env_value NGINX_CONF)" in
+  '' | */docker/nginx/nginx.ssl.conf) ;;
+  *) [[ -n "$DOMAIN" && -n "$old_domain" ]] && OWN_HTTPS=true ;;
+esac
+
 LETSENCRYPT=false
 SMTP_PASSWORD=''
 if [[ -n "$DOMAIN" ]]; then
-  if [[ ",$PROFILES," == *,letsencrypt,* ]]; then
+  if [[ "$OWN_HTTPS" == true ]]; then
+    :
+  elif [[ ",$PROFILES," == *,letsencrypt,* ]]; then
     LETSENCRYPT=true
   elif [[ -s "$SSL_DIR/fullchain.pem" ]] && ! temporary_certificate; then
     ask answer 'A certificate is already installed. Replace it with a free one that renews itself? (y/n)' n
@@ -203,7 +212,7 @@ chmod 640 "$SECRET_DIR/metrics_password" "$SECRET_DIR/alertmanager_webhook_url"
 
 # ─── Certificate ────────────────────────────────────────────────
 
-if [[ -n "$DOMAIN" ]]; then
+if [[ -n "$DOMAIN" && "$OWN_HTTPS" == false ]]; then
   if [[ ! -s "$SSL_DIR/fullchain.pem" || ! -s "$SSL_DIR/privkey.pem" ]]; then
     # nginx needs a certificate to start. Let's Encrypt replaces this one.
     openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/O=BotParty temporary/CN=${DOMAIN}" \
@@ -245,7 +254,7 @@ is_default() {
     "LIVEKIT_PUBLIC_URL=wss://$old_domain" | "LIVEKIT_PUBLIC_URL=wss://$old_domain/rtc") return 0 ;;
     "LIVEKIT_PUBLIC_URL=ws://localhost:7880") return 0 ;;
     "LIVEKIT_WHIP_BASE_URL=https://$old_domain/whip" | "LIVEKIT_WHIP_BASE_URL=http://localhost:3000/whip") return 0 ;;
-    NGINX_CONF=./docker/nginx/nginx.conf | NGINX_CONF=./docker/nginx/nginx.ssl.conf) return 0 ;;
+    NGINX_CONF=*) [[ "$OWN_HTTPS" == false ]]; return ;;
     PUBLIC_DEPLOYMENT=*) return 0 ;;
     "NEXT_PUBLIC_LEGAL_GOVERNING_LAW=$(first_of NEXT_PUBLIC_LEGAL_OPERATOR_COUNTRY LEGAL_COUNTRY)") return 0 ;;
   esac
@@ -256,13 +265,15 @@ is_default() {
 
 kept=''
 if [[ "$HAD_ENV" == true ]]; then
+  files=(docker-compose.yml docker-compose.dev.yml)
+  [[ -f docker-compose.override.yml ]] && files+=(docker-compose.override.yml)
   while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$line" =~ ^(export )?([A-Za-z_][A-Za-z0-9_]*)= ]] || continue
     key="${BASH_REMATCH[2]}"
     [[ "$managed" == *" $key "* ]] && continue
     case "$key" in
       COMPOSE_* | BACKUP_RETENTION_DAYS) ;;
-      *) grep -qE "\\\$\\{${key}[:}]" docker-compose.yml docker-compose.dev.yml || continue ;;
+      *) grep -qE "\\\$(\\{${key}[^A-Za-z0-9_]|${key}([^A-Za-z0-9_]|\$))" "${files[@]}" || continue ;;
     esac
     is_default "$key" "$(env_unquote "${line#*=}")" && continue
     kept+="$line"$'\n'
@@ -309,7 +320,11 @@ if [[ -n "$NEW_ADMIN_PASSWORD" ]]; then
   say "Also saved in $SECRET_DIR/seed_admin_password. Change it after the first sign-in."
 fi
 say ''
-if [[ -n "$DOMAIN" ]]; then
+if [[ "$OWN_HTTPS" == true ]]; then
+  say "Your web server passes https://$DOMAIN on to BotParty. Open these ports for video:"
+  say '  7881/tcp, 50000/udp'
+  say ''
+elif [[ -n "$DOMAIN" ]]; then
   say "Point $DOMAIN to this server and open these ports:"
   say '  80/tcp, 443/tcp, 7881/tcp, 50000/udp'
   say ''

@@ -89,6 +89,23 @@ same 'older webhook key' old-key-with-at-least-32-characters "$(<docker/secrets/
 grep -q 'old-password@postgres' docker/secrets/api_database_url || fail 'database address without the old password'
 grep -qE '/rtc|THUMBNAIL|REVIEW|APP_VERSION' .env && fail 'old lines are still in .env'
 
+# Another web server provides HTTPS: setup keeps that, asks for no certificate
+# and keeps what the own Compose file uses.
+cd "$ROOT"
+new_copy behind
+sed 's/^NGINX_CONF=.*/NGINX_CONF=.\/docker\/nginx\/nginx.conf/' "$ROOT/scripts/fixtures/env-0.1.3" > .env
+printf '%s\n' COMPOSE_PROFILES= HTTP_HOST_PORT=10.0.0.5:8080 'MAIL_HOST_IP=10.0.0.6' UNUSED_KEY=1 >> .env
+printf 'services: {api: {extra_hosts: ["mail:${MAIL_HOST_IP}"]}}\n' > docker-compose.override.yml
+printf '\n\n\n\n\n\n\n\n' | setup
+same 'own web server' ./docker/nginx/nginx.conf "$(env_value NGINX_CONF)"
+same 'no certificate behind it' '' "$(env_value COMPOSE_PROFILES)"
+[[ ! -e docker/nginx/ssl/fullchain.pem ]] || fail 'a certificate nobody uses'
+same 'fixed address' 10.0.0.5:8080 "$(env_value HTTP_HOST_PORT)"
+same 'value for the own Compose file' 10.0.0.6 "$(env_value MAIL_HOST_IP)"
+grep -q UNUSED_KEY .env && fail 'a setting nobody uses'
+printf '\n\n\n\n\n\n\n\n' | setup
+same 'own web server, again' ./docker/nginx/nginx.conf "$(env_value NGINX_CONF)"
+
 cd "$ROOT"
 new_copy local
 printf '\n' | setup
