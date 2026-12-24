@@ -1,6 +1,7 @@
+import { createServer, type AddressInfo } from 'node:net';
 import nodemailer from 'nodemailer';
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
-import { MailService } from './mail.service';
+import { isRefusedForGood, MailService } from './mail.service';
 
 function config(values: Record<string, string> = {}) {
   return {
@@ -99,5 +100,31 @@ describe('MailService', () => {
     expect(service.isAvailable()).toBe(true);
     await expect(service.sendRaw('user@example.com', 'Subject', '<p>Body</p>', 'Body')).rejects.toThrow('timeout');
     expect(service.isAvailable()).toBe(false);
+  });
+
+  it.each([
+    ['RCPT TO', '550 User unknown', true, true],
+    ['RCPT TO', '451 Try again later', true, false],
+    ['DATA', '554 Refused', true, true],
+    ['MAIL FROM', '550 Sender not allowed', false, false],
+  ])('knows whether %s: %s is about this mail or the mail server', async (command, answer, available, forGood) => {
+    const server = createServer((socket) => {
+      socket.write('220 test\r\n');
+      socket.on('data', (data) => {
+        const line = data.toString();
+        socket.write(line.startsWith(command) ? `${answer}\r\n` : line.startsWith('DATA') ? '354 go\r\n' : '250 ok\r\n');
+      });
+      socket.on('error', () => undefined);
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const service = createMailService(config({ SMTP_HOST: '127.0.0.1', SMTP_PORT: String(port) }));
+
+    const error = await service.sendRaw('gone@example.com', 'Subject', '', 'Body').catch((reason: unknown) => reason);
+    server.close();
+
+    expect(error).toBeInstanceOf(Error);
+    expect(service.isAvailable()).toBe(available);
+    expect(isRefusedForGood(error)).toBe(forGood);
   });
 });

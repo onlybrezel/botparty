@@ -34,7 +34,10 @@ export function VideoRenderer({
   onToggleFullscreen?: () => void;
 }) {
   const room = useRoomContext();
-  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: false }]);
+  // Also the cameras that are not on screen: those are unsubscribed below.
+  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: false }], {
+    onlySubscribed: false,
+  });
   const cameras = useMemo(
     () =>
       buildCameraTracks(

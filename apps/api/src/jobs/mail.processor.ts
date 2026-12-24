@@ -1,7 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
-import { Job } from 'bullmq';
-import { MailService } from '../mail/mail.service';
+import { Job, UnrecoverableError } from 'bullmq';
+import { isRefusedForGood, MailService } from '../mail/mail.service';
 import { JOBS_QUEUE_MAIL, type MailJobData } from './jobs.constants';
 
 @Processor(JOBS_QUEUE_MAIL, { concurrency: 2 })
@@ -15,6 +15,11 @@ export class MailProcessor extends WorkerHost {
   async process(job: Job<MailJobData>): Promise<void> {
     const { to, subject, html, text, from } = job.data;
     this.logger.debug(`Sending email to ${to}: ${subject}`);
-    await this.mail.sendRaw(to, subject, html, text, from);
+    try {
+      await this.mail.sendRaw(to, subject, html, text, from);
+    } catch (error) {
+      if (isRefusedForGood(error)) throw new UnrecoverableError((error as Error).message);
+      throw error;
+    }
   }
 }

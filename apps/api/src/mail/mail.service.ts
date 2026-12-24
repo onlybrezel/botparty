@@ -42,6 +42,17 @@ ${body}
 </html>`;
 }
 
+/** The mail server works but does not take this one mail, for example an unknown address. */
+function isRefused(error: unknown): boolean {
+  const { command, responseCode } = error as { command?: string; responseCode?: number };
+  return responseCode !== undefined && (command === 'RCPT TO' || command === 'DATA');
+}
+
+/** Another attempt with this mail would be refused again. */
+export function isRefusedForGood(error: unknown): boolean {
+  return isRefused(error) && (error as { responseCode: number }).responseCode >= 500;
+}
+
 @Injectable()
 export class MailService implements OnModuleInit {
   private readonly logger = new Logger(MailService.name);
@@ -220,7 +231,7 @@ export class MailService implements OnModuleInit {
       });
       this.transportAvailable = true;
     } catch (error) {
-      this.transportAvailable = false;
+      this.transportAvailable = isRefused(error);
       throw error;
     }
   }
