@@ -160,10 +160,8 @@ export class SessionsService {
       startedAt: session.startedAt,
       endedAt: session.endedAt,
       durationMs: session.durationMs,
-      recordingUrl: session.recordingUrl,
       peakViewers: session.peakViewers,
       totalCommands: session.totalCommands,
-      avgLatencyMs: session.avgLatencyMs,
       metadata: session.metadata,
       robot: {
         id: session.robot.id,

@@ -47,7 +47,7 @@ export class WebhookProcessor extends WorkerHost {
     const { hookId, event, payload } = job.data;
 
     const hook = await this.prisma.robotWebhook.findUnique({ where: { id: hookId } });
-    if (!hook || !hook.isActive) {
+    if (!hook) {
       return;
     }
 

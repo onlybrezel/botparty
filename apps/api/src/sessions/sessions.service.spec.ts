@@ -210,10 +210,8 @@ describe('SessionsService', () => {
       startedAt: new Date('2026-04-29T10:00:00.000Z'),
       endedAt: new Date('2026-04-29T10:10:00.000Z'),
       durationMs: 600_000,
-      recordingUrl: null,
       peakViewers: 12,
       totalCommands: 40,
-      avgLatencyMs: 90,
       metadata: null,
       robot: {
         id: 'robot-1',

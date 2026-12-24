@@ -115,7 +115,6 @@ async function ensureSeedRobot(input: {
       slug: input.fixedSlug ?? (await createUniqueSlug(base)),
       description: input.description,
       ownerId: input.ownerId,
-      streamKeyHash: tokenHash(randomBytes(32).toString('hex')),
       claimTokenHash: tokenHash(randomBytes(32).toString('hex')),
       visibility: 'PUBLIC',
       accessMode: 'OPEN',
@@ -246,7 +245,6 @@ async function ensureE2EFixtures(
       durationMs: 30_000,
       peakViewers: (index % 8) + 1,
       totalCommands: index + 1,
-      avgLatencyMs: 40 + index,
     })),
     skipDuplicates: true,
   });

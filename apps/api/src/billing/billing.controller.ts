@@ -41,13 +41,6 @@ export class BillingController {
     return { packages: this.billing.listPackages() };
   }
 
-  @Get('subscription-plans')
-  @Public()
-  @ApiOperation({ summary: 'List available subscription plans' })
-  listSubscriptionPlans() {
-    return { plans: this.billing.listSubscriptionPlans() };
-  }
-
   @Post('checkout')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
