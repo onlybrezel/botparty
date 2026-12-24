@@ -40,7 +40,7 @@ This document describes the BotParty realtime protocol used on the API gateway w
 
 | Event | Payload (shape) | Auth | Notes |
 |---|---|---|---|
-| `room:join` | `{ robotId, protocolVersion?, accessToken?, roomAccessToken? }` | Optional | Joins the room. The session cookie is used when there is no `accessToken`. |
+| `room:join` | `{ robotId, protocolVersion?, accessToken?, roomAccessToken?, guestSessionId? }` | Optional | Joins the room. Guests send the `guestSessionId` they also use for HTTP requests. The session cookie is used when there is no `accessToken`. |
 | `robot:claim` | `{ robotAuthToken, protocolVersion? }` | Robot token | Identifies the connection as this robot. |
 | `robot:heartbeat` | `{}` | Claimed robot | Keeps the robot marked as online. |
 | `robot:telemetry` | Any of `clientVersion`, `gitBranch`, `gitCommit`, `gitDirty`, `pythonVersion`, `cpuPercent`, `memoryPercent`, `temperatureC`, `uptimeSec`, `controlConnected`, `livekitConnected`, `commandsReceived`, `cameraFrames`, `emergencyStopped` | Claimed robot | Unknown, null and malformed fields are ignored. |

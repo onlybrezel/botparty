@@ -44,9 +44,20 @@ describe('MailService', () => {
         SMTP_FROM: 'BotParty <no-reply@example.com>',
       }));
 
-    await expect(service.onModuleInit()).resolves.toBeUndefined();
+    service.onModuleInit();
+    await new Promise(setImmediate);
     expect(verify).toHaveBeenCalledTimes(1);
     expect(service.isAvailable()).toBe(true);
+  });
+
+  it('does not wait for a mail server that never answers', () => {
+    const transport = nodemailer.createTransport({ jsonTransport: true });
+    jest.spyOn(transport, 'verify').mockReturnValue(new Promise(() => undefined));
+    jest.spyOn(nodemailer, 'createTransport').mockReturnValue(transport);
+    const service = createMailService(config({ NODE_ENV: 'production', SMTP_HOST: 'smtp.example.com' }));
+
+    expect(service.onModuleInit()).toBeUndefined();
+    expect(service.isAvailable()).toBe(false);
   });
 
   it('keeps the API running when production SMTP is temporarily unreachable', async () => {
@@ -59,7 +70,8 @@ describe('MailService', () => {
         SMTP_PORT: '587',
       }));
 
-    await expect(service.onModuleInit()).resolves.toBeUndefined();
+    service.onModuleInit();
+    await new Promise(setImmediate);
     expect(service.isEnabled()).toBe(true);
     expect(service.isAvailable()).toBe(false);
   });
@@ -81,7 +93,8 @@ describe('MailService', () => {
     jest.spyOn(nodemailer, 'createTransport').mockReturnValue(transport);
     const service = createMailService(config({ NODE_ENV: 'production', SMTP_HOST: 'smtp.example.com' }));
 
-    await service.onModuleInit();
+    service.onModuleInit();
+    await new Promise(setImmediate);
     await service.sendRaw('user@example.com', 'Subject', '<p>Body</p>', 'Body');
     expect(service.isAvailable()).toBe(true);
     await expect(service.sendRaw('user@example.com', 'Subject', '<p>Body</p>', 'Body')).rejects.toThrow('timeout');

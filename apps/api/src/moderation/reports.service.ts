@@ -19,7 +19,7 @@ export class ReportsService {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: {
-      report: Pick<PrismaService['report'], 'create' | 'findMany' | 'findUnique' | 'updateMany'>;
+      report: Pick<PrismaService['report'], 'create' | 'findFirst' | 'findMany' | 'findUnique' | 'updateMany'>;
       robot: Pick<PrismaService['robot'], 'findUnique'>;
       user: Pick<PrismaService['user'], 'findUnique'>;
     },
@@ -37,11 +37,17 @@ export class ReportsService {
     if (input.robotId && !robot) throw new NotFoundException('Robot not found');
     if (input.userId && !user) throw new NotFoundException('User not found');
 
+    // One open report per person and subject, otherwise one account can bury all others.
+    const subject = { reporterId, robotId: input.robotId ?? null, userId: input.userId ?? null };
+    const open = await this.prisma.report.findFirst({
+      where: { ...subject, status: 'OPEN' },
+      select: { id: true, status: true, createdAt: true },
+    });
+    if (open) return open;
+
     return this.prisma.report.create({
       data: {
-        reporterId,
-        robotId: input.robotId ?? null,
-        userId: input.userId ?? null,
+        ...subject,
         reason: input.reason,
         details: input.details || null,
       },

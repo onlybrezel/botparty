@@ -6,6 +6,7 @@ export const roomJoinSchema = z.object({
   accessToken: z.string().min(1).nullish(),
   protocolVersion: z.number().int().min(WS_MIN_SUPPORTED_PROTOCOL_VERSION).max(1024).default(WS_MIN_SUPPORTED_PROTOCOL_VERSION),
   roomAccessToken: z.string().min(1).max(1024).nullish(),
+  guestSessionId: z.string().max(64).nullish(),
 });
 
 export const robotClaimSchema = z.object({

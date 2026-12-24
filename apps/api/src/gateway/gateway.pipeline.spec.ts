@@ -168,6 +168,7 @@ async function start(savedValues: Record<string, string> = {}) {
     findByIdCached: async () => robot,
     getAccessPolicy: async () => access,
     resolveRoomAccessActorId: async () => null,
+    resolveGuestActorId: (id?: string) => (id ? `guest:${id}` : null),
     validateRoomAccess: jest.fn().mockResolvedValue(true),
     validateRobotAuth: jest.fn().mockResolvedValue(true),
     getRecentChatMessages: async () => [{ userId: 'old', username: 'old', content: 'earlier', timestamp: 1 }],
@@ -197,6 +198,7 @@ async function start(savedValues: Record<string, string> = {}) {
   const livekit = {
     refreshRecordingState: async () => undefined,
     removeRobot: jest.fn().mockResolvedValue(undefined),
+    removeViewers: jest.fn().mockResolvedValue(undefined),
     removeViewer: jest.fn().mockResolvedValue(undefined),
     stopRoomRecording: jest.fn().mockResolvedValue(undefined),
   };
@@ -250,10 +252,10 @@ async function start(savedValues: Record<string, string> = {}) {
     return socket;
   };
   /** A browser: origin and cookies like the real page, no access token in the message. */
-  const visit = async (user: string | null, ip = '203.0.113.7') => {
+  const visit = async (user: string | null, ip = '203.0.113.7', guestSessionId?: string) => {
     const cookie = user ? `bp_access=${encodeURIComponent(user)}; bp_csrf=csrf; bp_refresh=refresh` : 'theme=dark';
     const socket = await connect({ Origin: ORIGIN, Cookie: cookie, 'X-Forwarded-For': ip });
-    socket.send('room:join', { robotId: ROBOT_ID, roomAccessToken: null, protocolVersion: 1 });
+    socket.send('room:join', { robotId: ROBOT_ID, roomAccessToken: null, protocolVersion: 1, guestSessionId });
     return socket;
   };
   const join = async (user: string | null, ip?: string) => {
@@ -398,6 +400,17 @@ describe('Gateway over real WebSocket connections', () => {
       await waitFor(() => viewer.closed, () => 'close');
       expect(viewer.closed?.code).toBe(1008);
     });
+
+    it('knows a guest by the ID of the page, so a ban reaches page and video', async () => {
+      const guest = await server.visit(null, '203.0.113.7', 'browser-1');
+      await guest.next('presence:update', {
+        viewers: [expect.objectContaining({ userId: 'guest:browser-1' })],
+      });
+      await server.moderate('mod:ban', 'guest:browser-1');
+      await guest.next('mod:ban', { userId: 'guest:browser-1' });
+      await waitFor(() => server.livekit.removeViewer.mock.calls.length, () => 'video to end');
+      expect(server.livekit.removeViewer).toHaveBeenCalledWith(ROBOT_ID, 'guest:browser-1');
+    });
   });
 
   describe('driving', () => {
@@ -452,6 +465,42 @@ describe('Gateway over real WebSocket connections', () => {
       expect((await back.next('room:join'))['turn']).toEqual(
         expect.objectContaining({ sessionId: 'session-1', userId: 'alice' }),
       );
+    });
+
+    it('sends away everyone who lost access: robot stops, turn, queue and video end', async () => {
+      const { robotSocket, driver } = await server.drive('alice');
+      const waiting = await server.join('bob');
+      await server.enqueue('bob');
+      const owner = await server.join('owner');
+      server.robots.validateRoomAccess.mockImplementation(async ({ actorId }) => actorId === 'owner');
+
+      await server.live.accessChanged(ROBOT_ID);
+
+      await robotSocket.next('control:command', { command: 'stop' });
+      await driver.next('error', { message: 'Room access verification required' });
+      await waiting.next('error', { message: 'Room access verification required' });
+      await owner.next('queue:turn-end', { userId: 'alice' });
+      expect(server.queue).toEqual([]);
+      expect(server.live.currentDriver(ROBOT_ID)).toBeNull();
+      expect(server.live.isInRoom(ROBOT_ID, 'owner')).toBe(true);
+      expect(server.livekit.removeViewers).toHaveBeenCalledWith(ROBOT_ID);
+
+      robotSocket.messages.length = 0;
+      driver.send('control:command', command('forward'));
+      await driver.settle();
+      expect(robotSocket.commands()).toEqual([]);
+    });
+
+    it('stops the robot at once when the account of the driver is switched off', async () => {
+      const { robotSocket, driver } = await server.drive('alice');
+      const other = await server.join('bob');
+      server.auth.resolveValidAccessTokenPayload.mockResolvedValue(null);
+
+      await server.live.accountChanged('alice');
+
+      await waitFor(() => driver.closed, () => 'close');
+      await robotSocket.next('control:command', { command: 'stop' });
+      expect(other.closed).toBeNull();
     });
 
     it('hands over to the next person after a kick and lets the first one watch on', async () => {

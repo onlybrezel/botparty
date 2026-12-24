@@ -397,10 +397,6 @@ export class ControlHandler {
     }
   }
 
-  trackPendingCommand(commandId: string, command: PendingControlCommand): void {
-    this.pending.set(commandId, command);
-  }
-
   async authorizeCommand(input: ControlAuthorizationInput): Promise<{ allowed: boolean; message: string; cooldownMs: number; costCredits: number; buttonId: string | null }> {
     const { robot, client, command, currentControllerUserId, buttonId } = input;
     const normalizedCommand = command.trim();

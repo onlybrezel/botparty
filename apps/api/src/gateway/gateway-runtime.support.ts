@@ -152,43 +152,46 @@ export class GatewayRuntimeSupport {
     this.logger.log(`Robot disconnected; grace period started: ${client.robotId}`);
   }
 
-  async revalidateAuthenticatedSockets() {
-    if (this.authRevalidationInFlight || this.shuttingDown) {
-      return;
-    }
+  async revalidateAuthenticatedSockets(userId?: string) {
+    if (this.shuttingDown) return;
+    if (userId) return this.revalidate(userId);
+    if (this.authRevalidationInFlight) return;
 
     this.authRevalidationInFlight = true;
     try {
-      for (const client of this.clients.values()) {
-        if (client.readyState !== WebSocket.OPEN || client.isRobot || client.isGuest || !client.userId) {
+      await this.revalidate();
+    } finally {
+      this.authRevalidationInFlight = false;
+    }
+  }
+
+  private async revalidate(userId?: string) {
+    for (const client of this.clients.values()) {
+      if (client.readyState !== WebSocket.OPEN || client.isRobot || client.isGuest || !client.userId) continue;
+      if (userId && client.userId !== userId) continue;
+
+      try {
+        const authPayload = await this.resolveSocketUser(client.authAccessToken, client.cookieHeader);
+        if (!authPayload || authPayload.sub !== client.userId) {
+          this.logger.debug(`Closing websocket client with expired or revoked auth: ${client.id}`);
+          try {
+            client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Invalid session token' } }));
+          } catch (error) {
+            this.logger.debug(`Failed to notify revoked WebSocket ${client.id}: ${String(error)}`);
+          }
+          try {
+            client.close(1008, 'Invalid session token');
+          } catch (error) {
+            this.logger.debug(`Failed to close revoked WebSocket ${client.id}: ${String(error)}`);
+          }
           continue;
         }
 
-        try {
-          const authPayload = await this.resolveSocketUser(client.authAccessToken, client.cookieHeader);
-          if (!authPayload || authPayload.sub !== client.userId) {
-            this.logger.debug(`Closing websocket client with expired or revoked auth: ${client.id}`);
-            try {
-              client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Invalid session token' } }));
-            } catch (error) {
-              this.logger.debug(`Failed to notify revoked WebSocket ${client.id}: ${String(error)}`);
-            }
-            try {
-              client.close(1008, 'Invalid session token');
-            } catch (error) {
-              this.logger.debug(`Failed to close revoked WebSocket ${client.id}: ${String(error)}`);
-            }
-            continue;
-          }
-
-          client.username = authPayload.username;
-          client.role = authPayload.role;
-        } catch (err) {
-          this.logger.warn(`Failed to revalidate websocket auth for ${client.id}: ${(err as Error).message}`);
-        }
+        client.username = authPayload.username;
+        client.role = authPayload.role;
+      } catch (err) {
+        this.logger.warn(`Failed to revalidate websocket auth for ${client.id}: ${(err as Error).message}`);
       }
-    } finally {
-      this.authRevalidationInFlight = false;
     }
   }
 

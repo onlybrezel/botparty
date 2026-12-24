@@ -27,7 +27,7 @@ export class ModerationEnforcerHandler {
     private readonly redis: Pick<RedisService, 'get' | 'set'>,
   ) {}
 
-  /** A guest gets a new ID with every connection, so guests are also matched by address. */
+  /** A guest gets a new ID by clearing the browser data, so guests are also matched by address. */
   async getRestriction(robotId: string, userId: string, ip?: string): Promise<Restriction | null> {
     const restriction = await this.moderationService.getActiveRestriction(robotId, userId);
     if (restriction || !userId.startsWith('guest:') || !ip) return restriction;
