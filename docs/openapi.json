@@ -281,7 +281,7 @@
             "description": ""
           }
         },
-        "summary": "Logout / revoke refresh tokens",
+        "summary": "Sign out on this device",
         "tags": [
           "auth"
         ]
@@ -302,6 +302,26 @@
           }
         ],
         "summary": "Revoke all refresh tokens for the current user (sign out everywhere)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/change-password": {
+      "post": {
+        "operationId": "AuthController_changePassword",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change own password and sign out all other devices",
         "tags": [
           "auth"
         ]
@@ -355,7 +375,7 @@
             "description": ""
           }
         },
-        "summary": "Verify email address with one-time token",
+        "summary": "Verify email address with the link from the email",
         "tags": [
           "auth"
         ]
@@ -583,46 +603,6 @@
         ]
       }
     },
-    "/users/leaderboard": {
-      "get": {
-        "operationId": "UsersController_getLeaderboard",
-        "parameters": [
-          {
-            "name": "limit",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "period",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "metric",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "summary": "Get credits leaderboard",
-        "tags": [
-          "users"
-        ]
-      }
-    },
     "/users/{id}/avatar-image": {
       "get": {
         "operationId": "UsersController_getAvatar",
@@ -668,86 +648,6 @@
         "summary": "Get user by username",
         "tags": [
           "users"
-        ]
-      }
-    },
-    "/wallet/me": {
-      "get": {
-        "operationId": "WalletController_getMe",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get current wallet summary (balance + recent transactions)",
-        "tags": [
-          "wallet"
-        ]
-      }
-    },
-    "/wallet/transactions": {
-      "get": {
-        "operationId": "WalletController_listTransactions",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "List wallet transactions (cursor-paginated)",
-        "tags": [
-          "wallet"
-        ]
-      }
-    },
-    "/wallet/transactions/export": {
-      "get": {
-        "operationId": "WalletController_exportTransactions",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Export the complete filtered wallet ledger",
-        "tags": [
-          "wallet"
-        ]
-      }
-    },
-    "/wallet/donations": {
-      "post": {
-        "operationId": "WalletController_donate",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Donate credits to a robot owner",
-        "tags": [
-          "wallet"
         ]
       }
     },
@@ -828,36 +728,6 @@
           }
         ],
         "summary": "Create a new robot",
-        "tags": [
-          "robots"
-        ]
-      }
-    },
-    "/robots/featured": {
-      "get": {
-        "operationId": "RobotsController_getFeatured",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "summary": "Get featured robots",
-        "tags": [
-          "robots"
-        ]
-      }
-    },
-    "/robots/overview": {
-      "get": {
-        "operationId": "RobotsController_getOverview",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "summary": "Get public robot overview for discovery surfaces",
         "tags": [
           "robots"
         ]
@@ -949,35 +819,6 @@
         ]
       }
     },
-    "/robots/{id}/onboarding": {
-      "get": {
-        "operationId": "RobotsController_getOnboardingStatus",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get the server-verified host go-live checklist",
-        "tags": [
-          "robots"
-        ]
-      }
-    },
     "/robots/{slug}": {
       "get": {
         "operationId": "RobotsController_findBySlug",
@@ -1053,6 +894,35 @@
           }
         ],
         "summary": "Delete a robot",
+        "tags": [
+          "robots"
+        ]
+      }
+    },
+    "/robots/{id}/emergency-stop-tested": {
+      "post": {
+        "operationId": "RobotsController_confirmEmergencyStopTested",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm that the emergency stop was tested (owner only)",
         "tags": [
           "robots"
         ]
@@ -1619,6 +1489,86 @@
         ]
       }
     },
+    "/wallet/me": {
+      "get": {
+        "operationId": "WalletController_getMe",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get current wallet summary (balance + recent transactions)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/wallet/transactions": {
+      "get": {
+        "operationId": "WalletController_listTransactions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List wallet transactions (cursor-paginated)",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/wallet/transactions/export": {
+      "get": {
+        "operationId": "WalletController_exportTransactions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Export the complete filtered wallet ledger",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
+    "/wallet/donations": {
+      "post": {
+        "operationId": "WalletController_donate",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Donate credits to a robot owner",
+        "tags": [
+          "wallet"
+        ]
+      }
+    },
     "/sessions/my": {
       "get": {
         "operationId": "SessionsController_getMySessions",
@@ -1836,12 +1786,49 @@
         ]
       }
     },
-    "/moderation/robot/{robotId}/log": {
-      "get": {
-        "operationId": "ModerationController_getLog",
+    "/moderation/robot/{robotId}/users/{userId}": {
+      "delete": {
+        "operationId": "ModerationController_liftRestriction",
         "parameters": [
           {
             "name": "robotId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lift a timeout or ban (owner / staff)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/moderation/robots/{id}/offline": {
+      "post": {
+        "operationId": "ModerationController_takeRobotOffline",
+        "parameters": [
+          {
+            "name": "id",
             "required": true,
             "in": "path",
             "schema": {
@@ -1859,7 +1846,36 @@
             "bearer": []
           }
         ],
-        "summary": "Get moderation log for a robot (owner / staff)",
+        "summary": "Take a robot offline: disconnect and hide it (staff only)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/moderation/robots/{id}/online": {
+      "post": {
+        "operationId": "ModerationController_allowRobotAgain",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Allow a robot again that was taken offline (staff only)",
         "tags": [
           "moderation"
         ]
@@ -1894,26 +1910,6 @@
         ]
       }
     },
-    "/moderation/admin/runtime-overview": {
-      "get": {
-        "operationId": "ModerationController_getAdminRuntimeOverview",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get runtime, host, and LiveKit overview for staff dashboard",
-        "tags": [
-          "moderation"
-        ]
-      }
-    },
     "/moderation/admin/robot/{robotId}/actions": {
       "post": {
         "operationId": "ModerationController_enqueueStaffRobotAction",
@@ -1927,6 +1923,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnqueueActionDto"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": ""
@@ -2144,12 +2150,61 @@
         ]
       }
     },
-    "/moderation/robot/{robotId}/profanity": {
+    "/reports": {
+      "post": {
+        "operationId": "ReportsController_create",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Report a robot or a person to the moderators",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/moderation/reports": {
       "get": {
-        "operationId": "ModerationController_getProfanityOverview",
+        "operationId": "ReportsController_list",
         "parameters": [
           {
-            "name": "robotId",
+            "name": "status",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List reports, newest first (staff only)",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
+    "/moderation/reports/{id}": {
+      "patch": {
+        "operationId": "ReportsController_resolve",
+        "parameters": [
+          {
+            "name": "id",
             "required": true,
             "in": "path",
             "schema": {
@@ -2167,9 +2222,9 @@
             "bearer": []
           }
         ],
-        "summary": "Get profanity counters and recent events for a robot",
+        "summary": "Mark a report as resolved (staff only)",
         "tags": [
-          "moderation"
+          "reports"
         ]
       }
     },
@@ -2472,7 +2527,7 @@
             "bearer": []
           }
         ],
-        "summary": "Enqueue remote robot action (owner only)",
+        "summary": "Send an action to the robot (owner; staff may reset an emergency stop)",
         "tags": [
           "robots"
         ]
@@ -2560,16 +2615,6 @@
       "post": {
         "operationId": "RobotRuntimeController_pushTelemetry",
         "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PushTelemetryDto"
-              }
-            }
-          }
-        },
         "responses": {
           "201": {
             "description": ""
@@ -3122,21 +3167,6 @@
         ]
       }
     },
-    "/billing/subscription-plans": {
-      "get": {
-        "operationId": "BillingController_listSubscriptionPlans",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "summary": "List available subscription plans",
-        "tags": [
-          "billing"
-        ]
-      }
-    },
     "/billing/checkout": {
       "post": {
         "operationId": "BillingController_checkout",
@@ -3513,6 +3543,10 @@
         "type": "object",
         "properties": {}
       },
+      "EnqueueActionDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateIngressCameraDto": {
         "type": "object",
         "properties": {}
@@ -3521,15 +3555,7 @@
         "type": "object",
         "properties": {}
       },
-      "EnqueueActionDto": {
-        "type": "object",
-        "properties": {}
-      },
       "IngestRobotLogsDto": {
-        "type": "object",
-        "properties": {}
-      },
-      "PushTelemetryDto": {
         "type": "object",
         "properties": {}
       },

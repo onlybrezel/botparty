@@ -54,7 +54,7 @@ Robot stores robotAuthToken in memory
 | Format | 64-char hex string (`randomBytes(32).toString('hex')`) |
 | Storage | SHA-256 digest in `robots.claimTokenHash`; the plaintext is shown only when generated |
 | Rotation | Via dashboard or staff API; rotation also increments `deviceTokenVersion` and clears the previous device binding |
-| Expiry | Configurable via `ROBOT_CLAIM_TOKEN_MAX_AGE_DAYS` (default: 90 days). Checked on each claim attempt. |
+| Expiry | An unused token expires after `ROBOT_CLAIM_TOKEN_MAX_AGE_DAYS` (default: 90 days). Once bound to a device it no longer expires. |
 | Risk | If leaked, an attacker with the claim token can bind to the same device hash and obtain a JWT. Mitigate by rotating via dashboard. |
 
 ### Robot Auth JWT
