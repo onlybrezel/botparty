@@ -226,12 +226,8 @@ export class RobotAccessService implements OnModuleDestroy {
     // A new password or invite link ends the access given out with the old one.
     if (!grant || grant.key !== this._accessKeyHash(robot)) return false;
 
-    if (grant.actorId === input.actorId) {
-      return true;
-    }
-
-    // For guests, treat a valid room access grant as authoritative identity.
-    return input.actorId.startsWith('guest:') && grant.actorId.startsWith('guest:');
+    // Whoever got in as a guest stays in after signing in.
+    return grant.actorId === input.actorId || grant.actorId.startsWith('guest:');
   }
 
   async resolveRoomAccessActorId(robotId: string, roomAccessToken?: string): Promise<string | null> {

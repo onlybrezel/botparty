@@ -221,7 +221,7 @@ describe('RobotAccessService room authorization', () => {
     await expect(check('user-2')).resolves.toBe(false);
   });
 
-  it('uses a valid guest grant as the authoritative guest identity', async () => {
+  it.each(['guest:browser-session', 'user-1'])('accepts a guest grant from %s', async (actorId) => {
     const { service, redis } = setup({ accessMode: 'LINK_ONLY', inviteCode: 'invite-1' });
     keepGrants(redis);
     const { token } = await service.issueRoomAccessGrant({
@@ -233,7 +233,7 @@ describe('RobotAccessService room authorization', () => {
     await expect(
       service.validateRoomAccess({
         robotId: 'robot-1',
-        actorId: 'guest:browser-session',
+        actorId,
         roomAccessToken: token,
       }),
     ).resolves.toBe(true);

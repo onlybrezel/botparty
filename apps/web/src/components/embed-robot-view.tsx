@@ -9,10 +9,12 @@ import { canonicalRobotPath } from '@/lib/robot-route';
 
 export function EmbedRobotView({ robot }: { robot: RobotPublic }) {
   const isOnline = robot.status === 'ONLINE' || robot.status === 'BUSY';
-  const video = useViewerToken({ robotId: robot.id, enabled: isOnline });
+  const isOpen = robot.accessMode === 'OPEN';
+  const video = useViewerToken({ robotId: robot.id, enabled: isOnline && isOpen });
 
   let text: string | null = null;
   if (!isOnline) text = `${robot.name} is offline.`;
+  else if (!isOpen) text = 'Open this robot on BotParty to watch.';
   else if (video.videoMissing) text = 'No video from the robot. Retrying…';
   else if (!video.credentials) text = 'Loading video…';
 

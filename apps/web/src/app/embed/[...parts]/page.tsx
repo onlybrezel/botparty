@@ -21,7 +21,7 @@ async function getRobot(username: string | null, slug: string): Promise<RobotPub
     ? `${apiUrl}/api/v1/robots/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`
     : `${apiUrl}/api/v1/robots/${encodeURIComponent(slug)}`;
 
-  const res = await fetch(endpoint, { next: { revalidate: 10 } });
+  const res = await fetch(endpoint, { cache: 'no-store' });
   if (res.status >= 500 || res.status === 429) throw new Error(`Robot lookup failed: ${res.status}`);
   if (!res.ok) return null;
   const payload: unknown = await res.json();

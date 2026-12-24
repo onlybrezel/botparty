@@ -57,7 +57,7 @@ Queue, votes, moderation and robot actions go through the HTTP API.
 | Event | Payload (shape) | Notes |
 |---|---|---|
 | `error` | `{ message, code?, ... }` | `EMERGENCY_STOPPED`: the command was refused. `CHAT_NOT_SENT` with `clientMessageId`: the message was not delivered. |
-| `room:join` | `{ ok, viewerCount, emergencyStop, recording, turn, ... }` | Reply to a join. `emergencyStop` is `{ by, at }` or `null`; `turn` is `{ sessionId, userId, username, expiresAt }` or `null`. |
+| `room:join` | `{ ok, viewerCount, status, emergencyStop, recording, turn, ... }` | Reply to a join. `status` is `ONLINE`, `BUSY` or `OFFLINE`. `emergencyStop` is `{ by, at }` or `null`; `turn` is `{ sessionId, userId, username, expiresAt }` or `null`. |
 | `presence:join` / `presence:leave` | `{ userId, username }` | First connection of a user opened, last one closed. |
 | `presence:update` | `{ viewers: [...] }` | Everyone in the room, sent after joining. |
 | `crowd:input` | `{ userId, username, command, commandId, costCredits }` | A button press by someone else. |

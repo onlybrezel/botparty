@@ -1,5 +1,6 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { RobotPublic } from '@botparty/shared';
+import { LIMITS } from '@botparty/shared/constants';
 import { api } from '@/lib/api';
 import { pushToast } from '@/lib/toast';
 import {
@@ -88,6 +89,7 @@ function readEmergencyStop(value: unknown): EmergencyStop | null {
 }
 
 export function createRobotWsEventHandler(params: RobotWsEventHandlerParams) {
+  let historyCount = 0;
   const isMe = (data: Record<string, unknown>) => data['userId'] === params.currentViewerId;
 
   const markNotSent = (clientMessageId: unknown) => {
@@ -134,6 +136,8 @@ export function createRobotWsEventHandler(params: RobotWsEventHandlerParams) {
     switch (event) {
       case 'room:join':
         if (data['ok'] !== true) break;
+        historyCount = 0;
+        if (isRobotStatus(data['status'])) params.setRobotStatus(data['status']);
         params.setEmergencyStop(readEmergencyStop(data['emergencyStop']));
         params.setRecording(data['recording'] === true);
         params.setActiveSession(isRecord(data['turn']) ? readTurn(data['turn']) : null);
@@ -175,7 +179,8 @@ export function createRobotWsEventHandler(params: RobotWsEventHandlerParams) {
           params.setChatHistoryCursor((cursor) =>
             cursor === null ? nextMessage.timestamp : Math.min(cursor, nextMessage.timestamp),
           );
-          params.setChatHistoryHasMore(true);
+          historyCount += 1;
+          if (historyCount >= LIMITS.CHAT_HISTORY_ON_JOIN) params.setChatHistoryHasMore(true);
         }
         params.setMessages((current) => mergeChatMessages(current, [nextMessage]));
         break;

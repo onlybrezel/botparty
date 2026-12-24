@@ -95,7 +95,9 @@ export class BotGateway
       getRestriction,
       roomState: async (robotId) => {
         const turn = live.turns.get(robotId);
+        const online = Boolean(getOpenRobotClient(robotId)) || this.robotDisconnectTimers.has(robotId);
         return {
+          status: online ? (turn ? 'BUSY' : 'ONLINE') : 'OFFLINE',
           emergencyStop: await this.emergencyStops.load(robotId),
           recording: live.isRecording(robotId),
           turn: turn

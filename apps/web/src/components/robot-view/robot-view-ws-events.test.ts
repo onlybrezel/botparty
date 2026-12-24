@@ -101,7 +101,8 @@ describe('createRobotWsEventHandler', () => {
 
     handler('room:join', { ok: false });
     expect(states.recording.get()).toBe(true);
-    handler('room:join', { ok: true, emergencyStop: null });
+    handler('room:join', { ok: true, status: 'OFFLINE', emergencyStop: null });
+    expect(states.robotStatus.get()).toBe('OFFLINE');
     expect(states.emergencyStop.get()).toBeNull();
     expect(states.recording.get()).toBe(false);
     expect(states.turn.get()).toBeNull();
@@ -146,6 +147,11 @@ describe('createRobotWsEventHandler', () => {
 
     expect(states.messages.get()).toHaveLength(4);
     expect(states.historyCursor.get()).toBe(50);
+    // Two old messages are everything there is.
+    expect(states.historyHasMore.get()).toBe(false);
+    for (let index = 0; index < 23; index += 1) {
+      handler('chat:message', { ...bob, content: `m${index}`, timestamp: 200 + index, historical: true });
+    }
     expect(states.historyHasMore.get()).toBe(true);
     expect(states.messages.get().at(-1)).toEqual(
       expect.objectContaining({ userId: 'system', isSystem: true }),
