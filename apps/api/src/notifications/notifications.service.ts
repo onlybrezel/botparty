@@ -4,7 +4,7 @@ import type {
   NotificationKind,
   UpdateNotificationPreferencesInput,
 } from '@botparty/shared';
-import { MailService } from '../mail/mail.service';
+import { isRefusedForGood, MailService } from '../mail/mail.service';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 type NotificationsDatabase = {
@@ -287,12 +287,13 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
         });
       } catch (error) {
         const attempts = notification.emailAttempts + 1;
+        const giveUp = attempts >= 5 || isRefusedForGood(error);
         await this.prisma.notification.update({
           where: { id: notification.id },
           data: {
-            emailStatus: attempts >= 5 ? 'FAILED' : 'RETRY',
+            emailStatus: giveUp ? 'FAILED' : 'RETRY',
             nextEmailAttemptAt:
-              attempts >= 5
+              giveUp
                 ? null
                 : new Date(Date.now() + Math.min(60 * 60_000, 30_000 * 2 ** attempts)),
           },

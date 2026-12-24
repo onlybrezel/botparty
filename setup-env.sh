@@ -7,7 +7,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 # shellcheck source=scripts/env.sh
 . scripts/env.sh
 
-SECRET_DIR="${BOTPARTY_SECRET_DIR:-docker/secrets}"
+SECRET_DIR="${BOTPARTY_SECRET_DIR:-$(env_value BOTPARTY_SECRET_DIR)}"
+SECRET_DIR="${SECRET_DIR:-docker/secrets}"
 SSL_DIR=docker/nginx/ssl
 umask 077
 

@@ -44,6 +44,8 @@ test('administrators can use every staff section and edit a test account through
     ['Dana Edited', 'Dana Disabled'],
   ] as const) {
     await page.getByLabel('Search users').fill('e2e_disabled');
+    // The list moves when the result arrives, a click before that can miss.
+    await expect(page.getByRole('main').getByRole('listitem')).toHaveCount(1);
     await page
       .getByRole('button', { name: new RegExp(`${current}.*disabled@botparty\\.test`) })
       .click();

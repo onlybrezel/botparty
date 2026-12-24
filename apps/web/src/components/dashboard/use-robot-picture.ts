@@ -156,7 +156,7 @@ export function useRobotPicture(
   const takePicture = useCallback(
     async (options?: { silent?: boolean }) => {
       const silent = options?.silent === true;
-      const video = previewRef.current?.querySelector('video') ?? null;
+      const video = previewRef.current?.querySelector<HTMLVideoElement>('[data-main-camera] video') ?? null;
       if (!video) {
         if (!silent) pushToast('No camera picture yet. Try again in a moment.', 'error', 2600);
         return;
@@ -198,7 +198,7 @@ export function useRobotPicture(
     let attempts = 0;
     const maxAttempts = 8;
     const interval = window.setInterval(() => {
-      const video = previewRef.current?.querySelector('video') ?? null;
+      const video = previewRef.current?.querySelector<HTMLVideoElement>('[data-main-camera] video') ?? null;
       const ready = Boolean(video && video.videoWidth > 0 && video.videoHeight > 0);
       attempts += 1;
       if (ready) {

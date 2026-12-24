@@ -130,4 +130,25 @@ describe('NotificationsService', () => {
       data: expect.objectContaining({ emailStatus: 'DELIVERED' }),
     }));
   });
+
+  it.each([
+    [{ command: 'RCPT TO', responseCode: 550 }, 'FAILED'],
+    [{ command: 'RCPT TO', responseCode: 451 }, 'RETRY'],
+    [{ code: 'ETIMEDOUT' }, 'RETRY'],
+  ])('after the error %j an email is %s', async (error, emailStatus) => {
+    const { service, prisma, mail } = build();
+    prisma.notification.findMany.mockResolvedValue([{
+      id: 'notification-1', title: 'Turn', body: 'Now', actionUrl: null,
+      emailAttempts: 0, user: { email: 'gone@example.com', emailVerified: true, isActive: true },
+    }]);
+    prisma.notification.updateMany.mockResolvedValue({ count: 1 });
+    prisma.notification.update.mockResolvedValue({});
+    mail.sendRaw.mockRejectedValue(Object.assign(new Error('refused'), error));
+
+    await service.deliverPendingEmails();
+
+    expect(prisma.notification.update).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ emailStatus }),
+    }));
+  });
 });

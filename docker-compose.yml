@@ -433,8 +433,9 @@ services:
   # Runs once before the API: database changes and the first admin account.
   migrate:
     logging: *default-logging
-    build: *api-build
+    # The image of api. Building it here too fails in some Docker versions, because both write it.
     image: botparty-api:${APP_VERSION:-local}
+    pull_policy: never
     restart: 'no'
     read_only: true
     security_opt:
