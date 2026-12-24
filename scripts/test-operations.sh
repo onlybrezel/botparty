@@ -32,7 +32,6 @@ free_port() {
 }
 HTTP_PORT="$(free_port)"
 HTTPS_PORT="$(free_port)"
-UDP_START=$((20000 + $$ % 200 * 60))
 # Free ports, and no real certificate for the made-up domain.
 settings() {
   cat <<TEXT
@@ -41,7 +40,7 @@ HTTP_HOST_PORT=$HTTP_PORT
 HTTPS_HOST_PORT=$HTTPS_PORT
 LIVEKIT_HTTP_HOST_PORT=$(free_port)
 LIVEKIT_TCP_HOST_PORT=$(free_port)
-LIVEKIT_UDP_HOST_PORT_RANGE=$UDP_START-$((UDP_START + 100))
+LIVEKIT_UDP_HOST_PORT=$(free_port)
 LIVEKIT_NODE_IP=127.0.0.1
 COMPOSE_PROFILES=
 TEXT

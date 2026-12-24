@@ -33,7 +33,7 @@ cd botparty
 Setup asks eight questions and creates all passwords. Then open your domain and sign in with the
 account it shows.
 
-Firewall: 80/tcp, 443/tcp, 7881/tcp and 50000-50100/udp.
+Firewall: 80/tcp, 443/tcp, 7881/tcp and 50000/udp.
 
 Later: `./ops.sh update`, `./ops.sh backup`, `./ops.sh check`. Everything else is in
 [Running a server](docs/runbook.md).

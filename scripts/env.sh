@@ -57,13 +57,40 @@ env_set() {
   mv "$new" "$file"
 }
 
-# Recording and OBS cameras used to run on every installation. Where they are
-# running, they stay switched on. Prints the value for COMPOSE_PROFILES.
+# Corrects what older versions wrote into .env. A copy is made before the first
+# change. Prints what was changed.
+env_correct() {
+  local name value plain recording current copy copied=false
+  change() {
+    if [[ "$copied" == false ]]; then
+      copy=".env.bak-$(date +%Y%m%d-%H%M%S)"
+      [[ -e "$copy" ]] || cp -p .env "$copy"
+      copied=true
+    fi
+    env_set "$1" "$2"
+    printf '%s is now %s\n' "$1" "$2"
+  }
+  # These addresses have no path: the web app and LiveKit add it.
+  for name in NEXT_PUBLIC_API_URL NEXT_PUBLIC_WS_URL NEXT_PUBLIC_LIVEKIT_URL LIVEKIT_PUBLIC_URL; do
+    value="$(env_value "$name")"
+    [[ "$value" =~ ^([a-z]+://[^/?#]+) ]] || continue
+    plain="${BASH_REMATCH[1]}"
+    [[ "$value" == "$plain" ]] || change "$name" "$plain"
+  done
+  # The website offers recording only where the recorder runs.
+  recording=false
+  [[ ",$(env_value COMPOSE_PROFILES)," == *,recording,* ]] && recording=true
+  current="$(env_value FEATURE_RECORDING_ENABLED)"
+  [[ "${current:-false}" == "$recording" ]] || change FEATURE_RECORDING_ENABLED "$recording"
+}
+
+# OBS cameras used to work on every installation. Where the service is running,
+# it stays switched on. Recording is off until it is chosen.
+# Prints the value for COMPOSE_PROFILES.
 earlier_profiles() {
   local running
   running="$(docker compose --profile '*' ps --services 2>/dev/null || true)"
   local profiles=()
-  grep -qx livekit-egress <<<"$running" && profiles+=(recording)
   grep -qx livekit-ingress <<<"$running" && profiles+=(obs)
   grep -qx prometheus <<<"$running" && profiles+=(monitoring)
   (IFS=,; printf '%s' "${profiles[*]:-}")

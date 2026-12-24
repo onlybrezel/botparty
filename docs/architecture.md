@@ -10,11 +10,9 @@
 - **Chat history in PostgreSQL.** Accepted messages are stored with their `clientMessageId` and sent
   again when someone enters a room. Robot data used by live events is cached for 30 seconds and
   dropped when the robot changes.
-- **Control turns in Redis.** A turn is a lease with a deadline and an increasing number. Only the
-  holder of the current number can end it, so a late timer cannot affect the next turn. Redis
-  therefore runs with persistence and `noeviction`.
 - **Fastify under NestJS.** Business code does not touch Fastify request or reply objects.
-- **One API process.** It handles far more than a hobby site needs, and there is nothing to
-  coordinate.
+- **One API process.** It handles far more than a hobby site needs. Connections, rooms and the
+  current turn are kept in its memory. Redis holds what must survive a restart, such as an active
+  emergency stop, and therefore runs with persistence and `noeviction`.
 
 Credits and payments are switched off by default and described in [wallet.md](wallet.md).

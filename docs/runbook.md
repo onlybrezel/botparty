@@ -17,7 +17,7 @@ Open these ports in the firewall:
 | Port | For |
 | --- | --- |
 | 80/tcp, 443/tcp | Website, control, certificate |
-| 7881/tcp, 50000-50100/udp | Video |
+| 7881/tcp, 50000/udp | Video |
 | 7882/tcp, 7885/udp | Only for OBS cameras |
 
 ## First start

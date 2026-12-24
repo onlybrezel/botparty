@@ -66,6 +66,18 @@ rendered="$(docker compose config --format json | node -e '
     services.web.environment.NEXT_PUBLIC_LEGAL_OPERATOR_NAME,
     services.nginx.volumes.find((v) => v.target === "/etc/nginx/nginx.conf").source.split("/").pop()].join("|"));')"
 same 'older .env' 'https://old.example.org|wss://old.example.org/rtc|botparty-ab12cd34|boss@example.org|smtp.example.org|Old Operator|nginx.ssl.conf' "$rendered"
+# Starting or updating corrects the addresses and leaves everything else alone.
+echo 'COMPOSE_PROFILES=recording' >> .env
+grep -vE '^(NEXT_PUBLIC_(API|LIVEKIT)_URL|LIVEKIT_PUBLIC_URL)=' .env > before.txt
+env_correct >/dev/null
+for name in LIVEKIT_PUBLIC_URL NEXT_PUBLIC_LIVEKIT_URL; do same "$name" wss://old.example.org "$(env_value "$name")"; done
+same 'API address' https://old.example.org "$(env_value NEXT_PUBLIC_API_URL)"
+same 'recording with its profile' true "$(env_value FEATURE_RECORDING_ENABLED)"
+diff before.txt <(grep -vE '^(NEXT_PUBLIC_(API|LIVEKIT)_URL|LIVEKIT_PUBLIC_URL|FEATURE_RECORDING_ENABLED)=' .env) || fail 'other lines were changed'
+[[ -z "$(env_correct)" ]] || fail 'the second correction changed something'
+env_set COMPOSE_PROFILES ''
+env_correct >/dev/null
+same 'recording without its profile' false "$(env_value FEATURE_RECORDING_ENABLED)"
 printf '\n\n\n\n\n\n\n\n\n' | setup
 same 'older domain' old.example.org "$(env_value DOMAIN)"
 same 'older admin' boss@example.org "$(env_value ADMIN_EMAIL)"

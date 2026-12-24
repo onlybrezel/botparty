@@ -124,6 +124,13 @@ check_settings() {
       [[ -n "$value" ]] || problem "${name%%:*} is missing in .env. Run: ./ops.sh setup"
     done
   fi
+  # Named network interfaces need Docker 28.1.
+  result="$(docker version --format '{{.Server.APIVersion}}' 2>/dev/null || true)"
+  if [[ -z "$result" ]]; then
+    problem 'Docker does not answer. Is it running, and may you use it?'
+  elif [[ "$(printf '%s\n' 1.49 "$result" | sort -V | head -n 1)" != 1.49 ]]; then
+    problem 'Docker is too old. Please install Docker Engine 28.1 or newer.'
+  fi
   check_secrets
   check_storage
   if result="$(docker compose config --quiet 2>&1)"; then ok 'Docker settings'; else problem "Docker settings: $result"; fi
@@ -169,6 +176,7 @@ run_check() {
 require_good_settings() {
   local result
   need_setup
+  env_correct
   result="$(check_settings; printf 'count=%s' "$PROBLEMS")"
   [[ "$result" == *count=0 ]] && return 0
   grep PROBLEM <<<"$result" >&2 || true
@@ -192,8 +200,19 @@ wait_healthy() {
   return 1
 }
 
+# Compose leaves containers of a switched-off profile running.
+remove_switched_off() {
+  local wanted service off=()
+  wanted="$(docker compose config --services)"
+  while IFS= read -r service; do
+    [[ -z "$service" ]] || grep -qx "$service" <<<"$wanted" || off+=("$service")
+  done < <(docker compose --profile '*' ps --all --services 2>/dev/null || true)
+  ((${#off[@]} == 0)) || docker compose --profile '*' rm -sf "${off[@]}" >/dev/null
+}
+
 start_services() {
   mkdir -p data/metrics
+  remove_switched_off
   docker compose up -d --no-build --remove-orphans || return 1
   wait_healthy web || return 1
   is_local || wait_healthy nginx

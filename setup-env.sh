@@ -229,7 +229,7 @@ fi
 
 # Settings written above, or worked out from DOMAIN.
 managed=' DOMAIN ADMIN_EMAIL SEED_ADMIN_EMAIL SMTP_HOST SMTP_PORT SMTP_SECURE SMTP_USER SMTP_FROM
- LEGAL_NAME LEGAL_EMAIL LEGAL_ADDRESS LEGAL_COUNTRY COMPOSE_PROFILES COMPOSE_FILE BOTPARTY_SECRET_GID APP_VERSION
+ LEGAL_NAME LEGAL_EMAIL LEGAL_ADDRESS LEGAL_COUNTRY COMPOSE_PROFILES FEATURE_RECORDING_ENABLED COMPOSE_FILE BOTPARTY_SECRET_GID APP_VERSION
  NEXT_PUBLIC_LEGAL_OPERATOR_NAME NEXT_PUBLIC_LEGAL_OPERATOR_EMAIL NEXT_PUBLIC_LEGAL_OPERATOR_ADDRESS
  NEXT_PUBLIC_LEGAL_OPERATOR_COUNTRY '
 managed=" ${managed//$'\n'/ } "
@@ -240,7 +240,7 @@ is_default() {
   case "$key=$value" in
     "APP_URL=https://$old_domain" | "APP_URL=http://localhost:3000") return 0 ;;
     "CORS_ORIGIN=https://$old_domain" | "CORS_ORIGIN=http://localhost:3000") return 0 ;;
-    "NEXT_PUBLIC_API_URL=https://$old_domain/api" | "NEXT_PUBLIC_API_URL=http://localhost:4000") return 0 ;;
+    "NEXT_PUBLIC_API_URL=https://$old_domain" | "NEXT_PUBLIC_API_URL=https://$old_domain/api" | "NEXT_PUBLIC_API_URL=http://localhost:4000") return 0 ;;
     "NEXT_PUBLIC_WS_URL=wss://$old_domain" | "NEXT_PUBLIC_WS_URL=ws://localhost:4000") return 0 ;;
     "LIVEKIT_PUBLIC_URL=wss://$old_domain" | "LIVEKIT_PUBLIC_URL=wss://$old_domain/rtc") return 0 ;;
     "LIVEKIT_PUBLIC_URL=ws://localhost:7880") return 0 ;;
@@ -283,6 +283,7 @@ trap 'rm -f "$new_env"' EXIT
   [[ "$SMTP_SECURE" == true ]] && put SMTP_SECURE true
   [[ -n "$DOMAIN" ]] || put COMPOSE_FILE docker-compose.yml:docker-compose.dev.yml
   put COMPOSE_PROFILES "$PROFILES"
+  [[ ",$PROFILES," != *,recording,* ]] || put FEATURE_RECORDING_ENABLED true
   [[ "$(id -g)" == 1000 ]] || put BOTPARTY_SECRET_GID "$(id -g)"
   if [[ -n "$kept" ]]; then
     say ''
@@ -292,6 +293,7 @@ trap 'rm -f "$new_env"' EXIT
 } > "$new_env"
 chmod 600 "$new_env"
 mv "$new_env" .env
+env_correct >/dev/null
 
 # ─── Done ───────────────────────────────────────────────────────
 
@@ -309,7 +311,7 @@ fi
 say ''
 if [[ -n "$DOMAIN" ]]; then
   say "Point $DOMAIN to this server and open these ports:"
-  say '  80/tcp, 443/tcp, 7881/tcp, 50000-50100/udp'
+  say '  80/tcp, 443/tcp, 7881/tcp, 50000/udp'
   say ''
 fi
 say 'Start with: ./ops.sh start'

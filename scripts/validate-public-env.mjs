@@ -34,6 +34,14 @@ for (const name of ['NEXT_PUBLIC_WS_URL', 'NEXT_PUBLIC_LIVEKIT_URL']) {
   }
 }
 
+// The web app adds /api/v1, /ws and /rtc itself.
+for (const name of ['NEXT_PUBLIC_API_URL', 'NEXT_PUBLIC_WS_URL', 'NEXT_PUBLIC_LIVEKIT_URL']) {
+  const url = new URL(process.env[name]);
+  if (url.pathname !== '/' || url.search || url.hash) {
+    throw new Error(`${name} must be an address without a path, for example ${url.origin === 'null' ? `${url.protocol}//${url.host}` : url.origin}.`);
+  }
+}
+
 if (process.env.PUBLIC_DEPLOYMENT === 'true') {
   for (const name of ['NEXT_PUBLIC_APP_URL', 'NEXT_PUBLIC_API_URL']) {
     if (new URL(process.env[name]).protocol !== 'https:') {
