@@ -1,14 +1,33 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp, Maximize, Volume2, VolumeX } from 'lucide-react';
-import { ArenaPhase, arenaTeamOf } from '@botparty/shared/arena';
+import { ArrowUp, Expand, HandFist, Magnet, Maximize, Snowflake, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
+import { ArenaItem, ArenaMode, ArenaPhase, arenaTeamOf, type ArenaItemValue, type ArenaModeValue } from '@botparty/shared/arena';
 import { Button } from '@/components/ui/button';
-import { ArenaEngine, EMPTY_HUD, formatClock, type ArenaHud, type ArenaNotice } from './engine';
+import { ArenaEngine, EMPTY_HUD, formatClock, type ArenaEvent, type ArenaHud, type ArenaNotice } from './engine';
+import { ITEM_COLORS } from './items';
 import { TEAM_COLORS, TEAM_NAMES } from './models';
+import { MODE_COLORS } from './stage';
 
 const MUTED_KEY = 'botparty.arena.muted';
 const panel = 'rounded-lg bg-[#15131d]/85 text-white';
+const outlined = '[text-shadow:0_4px_24px_rgb(0_0_0/0.65)]';
+const BOOST_COLOR = '#48ff8e';
+
+const ITEMS: Partial<Record<ArenaItemValue, { name: string; Icon: LucideIcon }>> = {
+  [ArenaItem.Magnet]: { name: 'Magnet', Icon: Magnet },
+  [ArenaItem.Glove]: { name: 'Glove', Icon: HandFist },
+  [ArenaItem.Ice]: { name: 'Ice', Icon: Snowflake },
+  [ArenaItem.Giant]: { name: 'Giant', Icon: Expand },
+};
+const MODES: Partial<Record<ArenaModeValue, string>> = {
+  [ArenaMode.LowGravity]: 'Low gravity',
+  [ArenaMode.TwoBalls]: 'Two balls',
+  [ArenaMode.BigBall]: 'Big ball',
+};
+
+type FeedEntry = ArenaEvent & { id: number };
+type Goal = Extract<ArenaNotice, { t: 'goal' }>;
 
 function readMuted(): boolean {
   try {
@@ -55,10 +74,20 @@ function Stick({ onMove }: { onMove: (x: number, y: number) => void }) {
   );
 }
 
-function HoldButton({ label, onHold, className }: { label: string; onHold: (held: boolean) => void; className: string }) {
+interface HoldButtonProps {
+  label: string;
+  onHold: (held: boolean) => void;
+  className: string;
+  style?: React.CSSProperties;
+  children?: React.ReactNode;
+}
+
+function HoldButton({ label, onHold, className, style, children }: HoldButtonProps) {
   return (
     <button
       type="button"
+      aria-label={label}
+      style={style}
       className={`touch-none select-none rounded-full text-[15px] font-bold text-white active:brightness-125 ${className}`}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -68,9 +97,32 @@ function HoldButton({ label, onHold, className }: { label: string; onHold: (held
       onPointerCancel={() => onHold(false)}
       onContextMenu={(event) => event.preventDefault()}
     >
-      {label}
+      {children ?? label}
     </button>
   );
+}
+
+function BoostRing({ fuel, className }: { fuel: number; className: string }) {
+  return (
+    <svg viewBox="0 0 100 100" aria-hidden className={`-rotate-90 ${className}`}>
+      <circle cx="50" cy="50" r="45" fill="none" stroke="#15131d" strokeOpacity="0.75" strokeWidth="9" />
+      <circle
+        cx="50"
+        cy="50"
+        r="45"
+        fill="none"
+        stroke={fuel < 20 ? '#ff6b5e' : BOOST_COLOR}
+        strokeWidth="9"
+        pathLength={100}
+        strokeDasharray={`${fuel} 100`}
+      />
+    </svg>
+  );
+}
+
+function ItemIcon({ item, className }: { item: ArenaItemValue; className: string }) {
+  const Icon = ITEMS[item]?.Icon;
+  return Icon ? <Icon aria-hidden className={className} strokeWidth={2.4} /> : null;
 }
 
 function Key({ children }: { children: React.ReactNode }) {
@@ -84,6 +136,8 @@ export default function ArenaGame() {
   const engine = useRef<ArenaEngine | null>(null);
   const [hud, setHud] = useState<ArenaHud>(EMPTY_HUD);
   const [notice, setNotice] = useState<ArenaNotice | null>(null);
+  const [goal, setGoal] = useState<Goal | null>(null);
+  const [feed, setFeed] = useState<FeedEntry[]>([]);
   const [failed, setFailed] = useState(false);
   const [muted, setMuted] = useState(readMuted);
   const [showKeys, setShowKeys] = useState(true);
@@ -92,6 +146,8 @@ export default function ArenaGame() {
   useEffect(() => {
     if (!canvas.current || !arrow.current) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let feedId = 0;
+    const feedTimers = new Set<ReturnType<typeof setTimeout>>();
     try {
       engine.current = new ArenaEngine({
         canvas: canvas.current,
@@ -100,8 +156,18 @@ export default function ArenaGame() {
         onHud: setHud,
         onNotice: (next) => {
           setNotice(next);
+          if (next.t === 'goal') setGoal(next);
           clearTimeout(timer);
           timer = setTimeout(() => setNotice(null), next.t === 'goal' ? 3000 : 6000);
+        },
+        onEvent: (event) => {
+          const id = (feedId += 1);
+          setFeed((before) => [...before.slice(-3), { ...event, id }]);
+          const feedTimer = setTimeout(() => {
+            feedTimers.delete(feedTimer);
+            setFeed((before) => before.filter((entry) => entry.id !== id));
+          }, 4500);
+          feedTimers.add(feedTimer);
         },
       });
     } catch (error) {
@@ -110,6 +176,7 @@ export default function ArenaGame() {
     }
     return () => {
       clearTimeout(timer);
+      feedTimers.forEach(clearTimeout);
       engine.current?.dispose();
       engine.current = null;
     };
@@ -163,6 +230,16 @@ export default function ArenaGame() {
 
   const team = hud.seat === null ? null : arenaTeamOf(hud.seat);
   const winner = hud.score[0] > hud.score[1] ? 0 : 1;
+  const held = ITEMS[hud.item];
+  const itemAction = hud.holding ? 'Shoot' : held?.name;
+  const itemColor = held ? ITEM_COLORS[hud.item as keyof typeof ITEM_COLORS] : undefined;
+  const mode = MODES[hud.mode];
+  const nameOf = (seat: number) => (seat === hud.seat ? 'You' : (hud.players.find((player) => player.seat === seat)?.name ?? ''));
+  const nameTag = (seat: number) => (
+    <span className="max-w-28 truncate font-bold" style={{ color: arenaTeamOf(seat) === 0 ? '#b79bff' : '#ffb867' }}>
+      {nameOf(seat)}
+    </span>
+  );
   const iconButton = `${panel} inline-flex h-11 w-11 items-center justify-center hover:bg-[#2b2838]`;
 
   return (
@@ -174,22 +251,47 @@ export default function ArenaGame() {
         </span>
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
-        <div className="flex items-stretch overflow-hidden rounded-lg text-center font-bold tabular-nums">
-          <span className="min-w-14 px-3 py-1.5 text-3xl" style={{ background: TEAM_COLORS[0] }}>
-            <span className="sr-only">{TEAM_NAMES[0]} </span>
-            {hud.score[0]}
-          </span>
-          <span className="flex min-w-24 flex-col justify-center bg-[#15131d]/90 px-3 text-xl leading-tight">
+      <div className="pointer-events-none absolute inset-x-0 top-3 flex flex-col items-center">
+        <div className="flex items-start font-extrabold tabular-nums">
+          {([0, 1] as const).map((side) => (
+            <span
+              key={side}
+              className={`flex h-14 w-20 items-center justify-center text-4xl max-sm:w-14 max-sm:text-3xl ${side === 0 ? 'order-1 rounded-l-xl [clip-path:polygon(0_0,100%_0,86%_100%,0_100%)]' : 'order-3 rounded-r-xl text-[#1b1209] [clip-path:polygon(0_0,100%_0,100%_100%,14%_100%)]'}`}
+              style={{ background: TEAM_COLORS[side] }}
+            >
+              <span className="sr-only">{TEAM_NAMES[side]} </span>
+              {hud.score[side]}
+            </span>
+          ))}
+          <span className="order-2 -mx-1 flex h-14 min-w-24 items-center justify-center text-[1.7rem] [text-shadow:0_2px_10px_rgb(0_0_0/0.9)] max-sm:min-w-20 max-sm:text-2xl">
             {hud.phase === ArenaPhase.Ended ? 'End' : formatClock(hud.matchSeconds)}
-            {hud.overtime ? <span className="text-xs font-semibold text-white/80">Next goal wins</span> : null}
-          </span>
-          <span className="min-w-14 px-3 py-1.5 text-3xl text-[#1b1209]" style={{ background: TEAM_COLORS[1] }}>
-            <span className="sr-only">{TEAM_NAMES[1]} </span>
-            {hud.score[1]}
           </span>
         </div>
+        {hud.overtime && hud.phase !== ArenaPhase.Ended ? (
+          <span className={`${panel} mt-1.5 px-2.5 py-1 text-sm font-semibold`}>Next goal wins</span>
+        ) : mode && hud.phase === ArenaPhase.Play ? (
+          <span className={`${panel} mt-1.5 px-2.5 py-1 text-sm font-semibold`}>{mode}</span>
+        ) : null}
       </div>
+
+      <ul className="pointer-events-none absolute right-3 top-[4.25rem] flex flex-col items-end gap-1.5 text-sm max-sm:top-[8.25rem] max-sm:[&>li:nth-last-child(n+3)]:hidden">
+        {hud.replay
+          ? null
+          : feed.map((entry) => (
+              <li key={entry.id} className={`${panel} flex items-center gap-1.5 px-2.5 py-1`}>
+                {entry.t === 'wreck' ? (
+                  <>
+                    {nameTag(entry.by)} wrecked {entry.seat === hud.seat ? <span className="font-bold">you</span> : nameTag(entry.seat)}
+                  </>
+                ) : (
+                  <>
+                    {nameTag(entry.seat)} used {ITEMS[entry.item]?.name}
+                    <ItemIcon item={entry.item} className="h-4 w-4" />
+                  </>
+                )}
+              </li>
+            ))}
+      </ul>
 
       <div className="absolute right-3 top-3 flex gap-2">
         <button type="button" className={iconButton} onClick={toggleMute} aria-label={muted ? 'Turn sound on' : 'Turn sound off'}>
@@ -211,13 +313,16 @@ export default function ArenaGame() {
         </div>
       ) : null}
 
-      <div aria-live="polite" className="pointer-events-none absolute inset-x-0 top-[22%] flex flex-col items-center px-4 text-center">
+      <div aria-live="polite" className="pointer-events-none absolute inset-x-0 top-[22%] max-sm:top-[30%] flex flex-col items-center px-4 text-center">
         {!hud.online ? (
           <p className={`${panel} px-4 py-2.5 font-semibold`}>Connecting to the arena…</p>
         ) : hud.phase === ArenaPhase.Countdown ? (
-          <p className="text-8xl font-extrabold tabular-nums [text-shadow:0_4px_24px_rgb(0_0_0/0.6)]">{Math.max(1, hud.seconds)}</p>
-        ) : notice?.t === 'goal' ? (
-          <div className="[text-shadow:0_4px_24px_rgb(0_0_0/0.65)]">
+          <div className={outlined}>
+            {mode ? <p className="text-4xl font-extrabold sm:text-5xl" style={{ color: MODE_COLORS[hud.mode] }}>{mode}</p> : null}
+            <p className="text-8xl font-extrabold tabular-nums">{Math.max(1, hud.seconds)}</p>
+          </div>
+        ) : hud.replay ? null : notice?.t === 'goal' ? (
+          <div className={outlined}>
             <p className="text-7xl font-extrabold sm:text-8xl">Goal!</p>
             <p className="mt-1 text-xl font-semibold">
               {notice.own
@@ -229,13 +334,15 @@ export default function ArenaGame() {
           <p className={`${panel} px-4 py-2.5 font-semibold`}>All robots are taken. Try again in a moment.</p>
         ) : notice?.t === 'idle' ? (
           <p className={`${panel} px-4 py-2.5 font-semibold`}>You did not drive for a while, so a bot took over.</p>
+        ) : playing && hud.wrecked && hud.phase === ArenaPhase.Play ? (
+          <p className={`text-3xl font-extrabold ${outlined}`}>Wrecked!</p>
         ) : null}
         {hud.online && hud.phase === ArenaPhase.Ended ? (
           <div className={`${panel} w-full max-w-sm px-5 py-4 text-left`}>
             <p className="text-2xl font-extrabold">{TEAM_NAMES[winner]} wins</p>
             <ul className="mt-2 divide-y divide-white/15 text-[15px]">
               {[...hud.players]
-                .sort((a, b) => b.goals - a.goals)
+                .sort((a, b) => b.goals - a.goals || b.wrecks - a.wrecks)
                 .map((player) => (
                   <li key={player.seat} className="flex items-center gap-2.5 py-1.5">
                     <span className="h-4 w-1.5 rounded-full" style={{ background: TEAM_COLORS[arenaTeamOf(player.seat)] }} />
@@ -243,6 +350,7 @@ export default function ArenaGame() {
                       {player.seat === hud.seat ? 'You' : player.name}
                     </span>
                     <span className="ml-auto tabular-nums">{player.goals === 1 ? '1 goal' : `${player.goals} goals`}</span>
+                    <span className="w-20 text-right tabular-nums text-white/75">{player.wrecks === 1 ? '1 wreck' : `${player.wrecks} wrecks`}</span>
                   </li>
                 ))}
             </ul>
@@ -251,15 +359,39 @@ export default function ArenaGame() {
         ) : null}
       </div>
 
+      {hud.replay ? (
+        <div className={`pointer-events-none absolute inset-x-0 bottom-[14%] px-6 sm:px-12 ${outlined} ${playing ? '' : 'max-sm:bottom-[30%]'}`}>
+          <p className="text-4xl font-extrabold sm:text-5xl">Replay</p>
+          {goal ? (
+            <p className="mt-1 text-lg font-semibold">
+              {goal.own
+                ? `Own goal${goal.name ? ` by ${goal.name}` : ''}`
+                : `${goal.seat === hud.seat && playing ? 'Your goal' : goal.name || TEAM_NAMES[goal.team]}, ${goal.speed} km/h`}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       {playing && team !== null ? (
-        <>
-          <div className="pointer-events-none absolute bottom-5 right-5 w-52 max-sm:bottom-auto max-sm:right-3 max-sm:top-20 max-sm:w-32 pointer-coarse:bottom-auto pointer-coarse:top-20">
-            <div className="flex justify-between text-sm font-bold [text-shadow:0_1px_4px_rgb(0_0_0/0.8)]">
-              <span>Boost</span>
-              <span className="tabular-nums">{hud.fuel}</span>
+        // Only made invisible, so a thumb that stays down keeps its button.
+        <div className={hud.replay || hud.phase === ArenaPhase.Ended ? 'opacity-0' : ''}>
+          <div className="pointer-events-none absolute bottom-6 right-6 flex items-end gap-4 pointer-coarse:hidden">
+            <div className="flex flex-col items-center gap-1.5">
+              <span className={`text-sm font-bold ${outlined}`}>{itemAction ?? 'No item'}</span>
+              <span
+                className={`relative flex h-20 w-20 items-center justify-center rounded-2xl ${held ? 'text-[#15131d]' : 'border-2 border-dashed border-white/40 bg-[#15131d]/50'}`}
+                style={{ background: itemColor }}
+              >
+                <ItemIcon item={hud.item} className="h-11 w-11" />
+                {held ? <kbd className="absolute -bottom-2 -right-2 rounded-md bg-white px-2 py-0.5 font-sans text-sm font-bold">E</kbd> : null}
+              </span>
             </div>
-            <div className="mt-1 h-3 overflow-hidden rounded-full bg-[#15131d]/80">
-              <div className="h-full rounded-full bg-[#48ff8e]" style={{ width: `${hud.fuel}%` }} />
+            <div className="relative h-28 w-28">
+              <BoostRing fuel={hud.fuel} className="h-full w-full" />
+              <span className={`absolute inset-0 flex flex-col items-center justify-center leading-none ${outlined}`}>
+                <span className="text-3xl font-extrabold tabular-nums">{hud.fuel}</span>
+                <span className="mt-1 text-sm font-semibold">Boost</span>
+              </span>
             </div>
           </div>
           {showKeys ? (
@@ -268,24 +400,37 @@ export default function ArenaGame() {
               <span><Key>W A S D</Key> Drive</span>
               <span><Key>Space</Key> Jump</span>
               <span><Key>Shift</Key> Boost</span>
+              <span><Key>E</Key> Use item</span>
               <span><Key>C</Key> Camera</span>
             </p>
           ) : null}
           <div className="safe-pb absolute inset-x-0 bottom-4 hidden items-end justify-between px-5 pointer-coarse:flex">
             <Stick onMove={(x, y) => touch({ x, y })} />
-            <div className="flex items-end gap-3">
-              <HoldButton label="Boost" onHold={(boost) => touch({ boost })} className="h-20 w-20 bg-[#1d8a4e]/90" />
-              <HoldButton label="Jump" onHold={(jump) => touch({ jump })} className="mb-10 h-20 w-20 bg-[#6536d8]/90" />
+            <div className="relative h-[13.75rem] w-44">
+              <HoldButton label="Boost" onHold={(boost) => touch({ boost })} className="absolute bottom-0 left-0 h-[5.5rem] w-[5.5rem] bg-[#1d8a4e]/90">
+                <BoostRing fuel={hud.fuel} className="absolute inset-0 h-full w-full" />
+                <span className="relative">Boost</span>
+              </HoldButton>
+              <HoldButton label="Jump" onHold={(jump) => touch({ jump })} className="absolute bottom-14 right-0 h-20 w-20 bg-[#6536d8]/90" />
+              <HoldButton
+                label={itemAction ? `Use ${itemAction}` : 'No item'}
+                onHold={(use) => touch({ use })}
+                className={`absolute right-1.5 top-0 flex h-[4.25rem] w-[4.25rem] flex-col items-center justify-center text-[13px] ${held ? '!text-[#15131d]' : 'border-2 border-dashed border-white/40 bg-[#15131d]/45'}`}
+                style={{ background: itemColor }}
+              >
+                <ItemIcon item={hud.item} className="h-7 w-7" />
+                {held ? itemAction : null}
+              </HoldButton>
             </div>
           </div>
-        </>
+        </div>
       ) : (
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#15131d]/90 to-transparent px-5 pb-6 pt-16 sm:px-7">
           <div className="mx-auto flex max-w-[86rem] flex-wrap items-end justify-between gap-4">
             <div>
               <h1 className="text-3xl font-extrabold">Robot football</h1>
               <p className="mt-1 max-w-lg text-[15px] text-white/85">
-                Three against three on a workbench. Take over a robot, bots play the rest.
+                Three against three on a workbench, with boost, power-ups and wrecks. Take over a robot, bots play the rest.
               </p>
             </div>
             <Button className="h-12 px-7 text-base" disabled={!hud.online} onClick={() => engine.current?.join()}>

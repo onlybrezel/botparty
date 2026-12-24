@@ -195,6 +195,10 @@ export class RobotModel {
     return this.label;
   }
 
+  get named(): boolean {
+    return this.labelText !== '';
+  }
+
   setName(name: string, team: ArenaTeam): void {
     if (name === this.labelText) return;
     this.labelText = name;
@@ -240,7 +244,7 @@ export class RobotModel {
       this.antenna.rotation.z = this.sway;
     }
     this.label.position.copy(this.group.position);
-    this.label.position.y += 2.3;
+    this.label.position.y += 1.3 + 1.5 * this.group.scale.y;
   }
 }
 

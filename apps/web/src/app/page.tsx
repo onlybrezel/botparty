@@ -139,8 +139,8 @@ export default async function HomePage({
           <div>
             <h2 className="text-[22px] font-bold leading-tight">Robot football</h2>
             <p className="mt-1.5 max-w-prose text-[15px] text-[var(--muted-foreground)]">
-              Three against three on a workbench, played live with everyone who is here. Bots fill the empty places, so
-              there is always a match. No account needed.
+              Three against three on a workbench, with boost, power-ups and wrecks, played live with everyone who is here.
+              Bots fill the empty places, so there is always a match. No account needed.
             </p>
             <Link href="/arena" prefetch={false} className={buttonVariants({ className: 'mt-4 h-11' })}>
               Go to the arena

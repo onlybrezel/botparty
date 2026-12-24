@@ -9,6 +9,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - New look for the whole site, light and dark. The room has no menu bar any more, so the video is as large as the screen allows, with the line and the chat next to it.
 - On phones, the video, the controls and the chat are on one page instead of behind tabs.
 - Robot football at `/arena`: three against three, live in the browser, without an account. Computer players fill the free places.
+- In the arena, power-ups (magnet, boxing glove, ice, giant), wrecking opponents at full boost, flips, special rounds and a replay after every goal.
 - On phones, the driving controls are directly below the video and no longer cut off at the bottom.
 - The start page shows how many people are waiting, and when an offline robot was last online.
 - Robots with two cameras show both: one large, one in the corner. A click on the small one swaps them, and the button next to the camera names hides it.

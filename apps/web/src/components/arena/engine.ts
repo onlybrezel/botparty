@@ -6,19 +6,28 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {
   ARENA,
+  ArenaItem,
+  ArenaMode,
   ArenaPhase,
+  arenaBallRadius,
   arenaTeamOf,
   type ArenaBody,
+  type ArenaItemValue,
+  type ArenaModeValue,
   type ArenaPhaseValue,
   type ArenaPlayer,
   type ArenaServerMessage,
 } from '@botparty/shared/arena';
-import { ArenaConnection, arenaUrl } from './connection';
+import { ArenaConnection, arenaUrl, type ArenaFrame } from './connection';
 import { ArenaControls } from './controls';
 import { Particles, Trail } from './effects';
 import { ballModel, BoostPads, mesh, RobotModel, TEAM_COLORS, TEAM_NAMES } from './models';
+import { Crates, ItemRig, ITEM_COLORS } from './items';
+import { lensPass } from './lens';
+import { Replay } from './replay';
 import { pitch, workshop, type Monitor } from './scenery';
 import { ArenaSound } from './sound';
+import { Atmosphere, Blasts, Crowd, Debris, GoalCurtains, LightStrips, Train } from './stage';
 
 export interface ArenaHud {
   online: boolean;
@@ -33,6 +42,12 @@ export interface ArenaHud {
   players: ArenaPlayer[];
   watching: number;
   followBall: boolean;
+  item: ArenaItemValue;
+  /** The magnet holds the ball, another press shoots it. */
+  holding: boolean;
+  mode: ArenaModeValue;
+  wrecked: boolean;
+  replay: boolean;
 }
 
 export const EMPTY_HUD: ArenaHud = {
@@ -47,9 +62,15 @@ export const EMPTY_HUD: ArenaHud = {
   players: [],
   watching: 0,
   followBall: false,
+  item: ArenaItem.None,
+  holding: false,
+  mode: ArenaMode.Normal,
+  wrecked: false,
+  replay: false,
 };
 
 export type ArenaNotice = Extract<ArenaServerMessage, { t: 'goal' | 'full' | 'idle' }>;
+export type ArenaEvent = Extract<ArenaServerMessage, { t: 'wreck' | 'use' }>;
 
 export const formatClock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -60,6 +81,7 @@ interface Options {
   muted: boolean;
   onHud: (hud: ArenaHud) => void;
   onNotice: (notice: ArenaNotice) => void;
+  onEvent: (event: ArenaEvent) => void;
 }
 
 export class ArenaEngine {
@@ -73,12 +95,27 @@ export class ArenaEngine {
   private readonly target = new THREE.Vector3();
   private readonly robots: RobotModel[] = [];
   private readonly speeds = Array.from({ length: ARENA.seats }, () => new THREE.Vector3());
-  private readonly ball = ballModel();
-  private readonly ballSpeed = new THREE.Vector3();
-  private readonly marker: THREE.Mesh;
+  private readonly rigs = Array.from({ length: ARENA.seats }, () => new ItemRig());
+  private readonly balls = [ballModel(), ballModel()];
+  private readonly ballSpeeds = [new THREE.Vector3(), new THREE.Vector3()];
+  private readonly replay = new Replay();
+  private readonly strips = new LightStrips();
+  private readonly curtains = new GoalCurtains();
+  private readonly crates = new Crates();
+  private readonly blasts = new Blasts();
+  private readonly debris = new Debris();
+  private readonly train = new Train();
+  private readonly crowd: Crowd;
+  private readonly atmosphere: Atmosphere;
+  private readonly lens = lensPass();
+  private readonly wrecked = new Set<number>();
+  private pull = 0;
+  private steam = 0;
+  private readonly markers: THREE.Mesh[] = [];
   private readonly pads = new BoostPads();
   private readonly particles: Particles;
-  private readonly trail = new Trail();
+  private readonly trails = [new Trail('#fff2cc'), new Trail('#fff2cc')];
+  private readonly ribbons = Array.from({ length: ARENA.seats }, (_, seat) => new Trail(TEAM_COLORS[arenaTeamOf(seat)], 0.5, 18));
   private readonly monitor: Monitor;
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private readonly observer: ResizeObserver;
@@ -125,21 +162,42 @@ export class ArenaEngine {
 
     const room = workshop();
     this.monitor = room.monitor;
-    this.scene.add(room.group, pitch(), this.pads.group, this.ball, this.trail.mesh);
-    this.particles = new Particles(small ? 260 : 620);
-    this.scene.add(this.particles.mesh);
-    this.marker = mesh(
-      new THREE.RingGeometry(1.15, 1.42, 48).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false }),
-      0,
-      0.05,
-      0,
-      false,
+    this.crowd = new Crowd(small);
+    this.atmosphere = new Atmosphere(small);
+    this.scene.add(
+      room.group,
+      pitch(this.strips.material),
+      this.pads.group,
+      this.crates.group,
+      this.curtains.group,
+      this.crowd.group,
+      this.train.group,
+      this.atmosphere.group,
+      this.blasts.group,
+      this.debris.group,
+      ...this.balls,
+      ...[...this.trails, ...this.ribbons].map((trail) => trail.mesh),
     );
-    this.scene.add(this.marker);
+    this.particles = new Particles(small ? 320 : 900);
+    this.scene.add(this.particles.mesh);
+    for (const ball of this.balls) {
+      const marker = mesh(
+        new THREE.RingGeometry(1.15, 1.42, 48).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false }),
+        0,
+        0.05,
+        0,
+        false,
+      );
+      this.markers.push(marker);
+      this.scene.add(marker);
+      ball.position.y = ARENA.ballRadius;
+    }
+    (this.balls[1] as THREE.Mesh).visible = false;
     for (let seat = 0; seat < ARENA.seats; seat += 1) {
       const robot = new RobotModel(arenaTeamOf(seat), Math.floor(seat / 2) + 1);
       robot.group.position.set(arenaTeamOf(seat) ? 15 : -15, 0.55, (Math.floor(seat / 2) - 1) * 7);
+      robot.group.add((this.rigs[seat] as ItemRig).group);
       this.robots.push(robot);
       this.scene.add(robot.group, robot.nameTag);
     }
@@ -148,7 +206,8 @@ export class ArenaEngine {
       const buffer = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
       this.composer = new EffectComposer(this.renderer, buffer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.4, 1.5));
+      this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.5, 1.35));
+      if (!this.calm) this.composer.addPass(this.lens);
       this.composer.addPass(new OutputPass());
     }
 
@@ -222,17 +281,54 @@ export class ArenaEngine {
         break;
       }
       case 'goal': {
-        const side = message.team === 0 ? 1 : -1;
-        const at = new THREE.Vector3(side * ARENA.halfLength, 2.5, 0);
-        this.particles.confetti(at, TEAM_COLORS[message.team], 240);
+        this.replay.goal(this.connection.latest?.tick ?? 0, message.team, this.nearGoal(message.team).z);
+        this.explodeGoal(message.team);
         this.sound.goal();
-        this.shake = 0.8;
         this.options.onNotice(message);
+        break;
+      }
+      case 'wreck': {
+        const at = new THREE.Vector3(message.x, message.y, message.z);
+        const distance = at.distanceTo(this.camera.position);
+        this.sound.wreck(distance);
+        this.crowd.cheer(arenaTeamOf(message.by), 0.5);
+        if (message.seat === this.hud.seat || message.by === this.hud.seat) this.shake = 0.9;
+        this.options.onEvent(message);
+        break;
+      }
+      case 'use': {
+        const at = this.robots[message.seat]?.group.position ?? new THREE.Vector3();
+        const color = ITEM_COLORS[message.item];
+        this.blasts.add(at, color, message.item === ArenaItem.Ice ? 16 : 5, 0.8);
+        this.particles.burst(at, [color, '#ffffff'], 26, 12);
+        this.sound.item(message.item, at.distanceTo(this.camera.position));
+        this.options.onEvent(message);
         break;
       }
       default:
         this.options.onNotice(message);
     }
+  }
+
+  /** The ball that is deepest in a goal. */
+  private nearGoal(team: 0 | 1): THREE.Vector3 {
+    const side = team === 0 ? 1 : -1;
+    const [first, second] = this.balls as [THREE.Mesh, THREE.Mesh];
+    return second.visible && second.position.x * side > first.position.x * side ? second.position : first.position;
+  }
+
+  private explodeGoal(team: 0 | 1): void {
+    const side = team === 0 ? 1 : -1;
+    const at = new THREE.Vector3(side * (ARENA.halfLength + 1), 2.5, this.nearGoal(team).z);
+    const color = TEAM_COLORS[team];
+    this.particles.confetti(at, color, 240);
+    this.particles.burst(at, ['#ffffff', color, '#ffe28a'], 110, 34);
+    this.blasts.add(at, color, 17, 1);
+    this.blasts.add(at, '#ffffff', 8, 0.5);
+    this.strips.goal(team);
+    this.crowd.cheer(team, 1.5);
+    this.shake = 1;
+    this.pull = 1;
   }
 
   private updateNames(): void {
@@ -262,16 +358,45 @@ export class ArenaEngine {
     this.adaptQuality(delta);
 
     if (this.hud.seat !== null) this.connection.sendInput(this.controls.read());
-    this.move(delta);
+    const event = this.replay.update(delta, this.connection);
+    if (event === 'start' || event === 'end') {
+      this.snapCamera = true;
+      this.setHud({ replay: event === 'start' });
+    }
+    const frame = this.replay.frame(this.connection) ?? this.connection.frame();
+    const mode = frame?.to.mode ?? ArenaMode.Normal;
+    if (frame) this.move(frame, delta);
+    if (event === 'goal') this.explodeGoal(this.replay.team);
     this.updateHud();
     this.moveCamera(delta);
-    this.pads.update(this.time, delta, this.connection.latest?.pads ?? 0);
+    this.pads.update(this.time, delta, frame?.to.pads ?? 0);
+    this.crates.update(this.time, delta, frame?.to.crates ?? 0);
+    this.strips.update(this.time, delta, mode);
+    this.curtains.update(this.time, this.balls.filter((ball) => ball.visible).map((ball) => ball.position).concat(this.balls[0]?.position ?? []));
+    this.crowd.update(this.time, delta, this.calm);
+    this.atmosphere.update(this.time, delta, mode);
+    this.moveTrain(delta);
+    this.blasts.update(delta);
+    this.debris.update(delta);
     this.particles.update(delta);
-    this.trail.update(this.ball.position, this.ballSpeed.length(), this.camera.position);
     this.pointToBall();
+    this.pull *= Math.exp(-delta * 3.2);
     if (this.composer) this.composer.render(delta);
     else this.renderer.render(this.scene, this.camera);
   };
+
+  private moveTrain(delta: number): void {
+    if (this.calm) {
+      if (this.steam === 0) this.train.update(0);
+      this.steam = 1;
+      return;
+    }
+    this.train.update(delta);
+    this.steam += delta;
+    if (this.steam < 0.09) return;
+    this.steam = 0;
+    this.particles.smoke(this.train.chimney);
+  }
 
   /** Lowers the resolution when the graphics card cannot keep up. */
   private adaptQuality(delta: number): void {
@@ -295,42 +420,88 @@ export class ArenaEngine {
     else speed.lerp(moved, Math.min(1, delta * 14));
   }
 
-  private move(delta: number): void {
-    const frame = this.connection.frame();
-    if (!frame) return;
-    const { from, to, mix } = frame;
-    this.place(this.ball, from.ball, to.ball, mix, delta, this.ballSpeed);
+  private move({ from, to, mix }: ArenaFrame, delta: number): void {
+    const radius = arenaBallRadius(to.mode);
+    this.balls.forEach((ball, index) => {
+      const [marker, trail, speed] = [this.markers[index], this.trails[index], this.ballSpeeds[index]];
+      const end = to.balls[index];
+      if (!marker || !trail || !speed) return;
+      // A ball in the goal has exploded.
+      const scored = to.phase === ArenaPhase.Goal && end !== undefined && Math.abs(end.p[0]) > ARENA.halfLength;
+      ball.visible = end !== undefined && !scored;
+      marker.visible = false;
+      if (!end) {
+        trail.mesh.visible = false;
+        return;
+      }
+      this.place(ball, from.balls[index] ?? end, end, mix, delta, speed);
+      ball.scale.setScalar(radius / ARENA.ballRadius);
+      trail.update(ball.position, ball.visible ? Math.max(0, Math.min(1, (speed.length() - 13) / 20)) : 0, this.camera.position);
+      const height = Math.max(0, ball.position.y - radius);
+      marker.position.set(ball.position.x, 0.05, ball.position.z);
+      marker.scale.setScalar((radius / ARENA.ballRadius) * (1 + height * 0.09));
+      marker.visible = ball.visible && height > 0.35;
+    });
     this.robots.forEach((robot, seat) => {
       const [a, b] = [from.robots[seat], to.robots[seat]];
-      const speed = this.speeds[seat];
-      if (!a || !b || !speed) return;
-      const yaw = robot.group.rotation.y;
+      const [speed, rig, ribbon] = [this.speeds[seat], this.rigs[seat], this.ribbons[seat]];
+      if (!a || !b || !speed || !rig || !ribbon) return;
+      const color = TEAM_COLORS[arenaTeamOf(seat)];
+      if (b.wrecked !== this.wrecked.has(seat)) {
+        if (b.wrecked) {
+          this.wrecked.add(seat);
+          this.debris.burst(seat, robot.group.position, robot.group.quaternion, speed);
+          this.blasts.add(robot.group.position, '#ffb060', 7, 0.6);
+          this.particles.burst(robot.group.position, ['#ffb347', '#ffffff', color, '#4b4a55'], 70, 20);
+        } else {
+          this.wrecked.delete(seat);
+          this.blasts.add(new THREE.Vector3(...b.p), color, 4, 0.6);
+          robot.group.scale.setScalar(0.05);
+        }
+      }
+      robot.group.visible = !b.wrecked;
+      robot.nameTag.visible = !b.wrecked && robot.named;
       const heading = new THREE.Vector3(1, 0, 0).applyQuaternion(robot.group.quaternion);
       this.place(robot.group, a, b, mix, delta, speed);
+      const size = b.giant ? ARENA.giantScale : 1;
+      robot.group.scale.setScalar(robot.group.scale.x + (size - robot.group.scale.x) * Math.min(1, delta * 11));
       const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(robot.group.quaternion);
       const turn = heading.cross(forward).y / delta;
       robot.group.updateMatrixWorld();
-      robot.update(delta, speed.dot(forward), Number.isFinite(yaw) ? turn : 0, b.boosting, this.ball.position);
-      if (b.boosting && !this.calm) {
+      robot.update(delta, speed.dot(forward), turn, b.boosting, this.nearestBall(robot.group.position));
+      rig.update(this.time, delta, b);
+      const back = robot.group.localToWorld(new THREE.Vector3(-1.1, 0.15, 0));
+      ribbon.update(back, b.wrecked ? 0 : Math.max(0, Math.min(1, (speed.length() - 15) / 8)), this.camera.position);
+      if (b.boosting && !b.wrecked && !this.calm) {
         const exhaust = robot.group.localToWorld(new THREE.Vector3(-1.5, 0.15, (Math.random() - 0.5) * 0.7));
-        this.particles.exhaust(exhaust, forward, TEAM_COLORS[arenaTeamOf(seat)]);
+        this.particles.exhaust(exhaust, forward, color);
       }
     });
-    this.marker.position.set(this.ball.position.x, 0.05, this.ball.position.z);
-    const height = Math.max(0, this.ball.position.y - ARENA.ballRadius);
-    this.marker.scale.setScalar(1 + height * 0.09);
-    this.marker.visible = height > 0.35;
+  }
+
+  private nearestBall(at: THREE.Vector3): THREE.Vector3 {
+    const [first, second] = this.balls as [THREE.Mesh, THREE.Mesh];
+    const other = second.visible && second.position.distanceTo(at) < first.position.distanceTo(at);
+    return other || !first.visible ? (second.visible ? second.position : first.position) : first.position;
   }
 
   private updateHud(): void {
     const latest = this.connection.latest;
     if (!latest) return;
     const seconds = Math.ceil(latest.clock / 10);
-    const fuel = this.hud.seat === null ? 0 : Math.round(latest.robots[this.hud.seat]?.fuel ?? 0);
+    const robot = this.hud.seat === null ? undefined : latest.robots[this.hud.seat];
+    const fuel = Math.round(robot?.fuel ?? 0);
+    const item = robot?.item ?? ArenaItem.None;
+    const holding = robot?.magnet ?? false;
+    const wrecked = robot?.wrecked ?? false;
     const { hud } = this;
     if (
       seconds !== hud.seconds ||
       fuel !== hud.fuel ||
+      item !== hud.item ||
+      holding !== hud.holding ||
+      wrecked !== hud.wrecked ||
+      latest.mode !== hud.mode ||
       latest.phase !== hud.phase ||
       latest.overtime !== hud.overtime ||
       latest.score[0] !== hud.score[0] ||
@@ -338,11 +509,23 @@ export class ArenaEngine {
     ) {
       if (latest.phase === ArenaPhase.Countdown && seconds !== this.beeped) this.sound.beep(false);
       if (hud.phase === ArenaPhase.Countdown && latest.phase === ArenaPhase.Play) this.sound.beep(true);
+      if (item !== ArenaItem.None && hud.item === ArenaItem.None) this.sound.pickup();
       this.beeped = latest.phase === ArenaPhase.Countdown ? seconds : 0;
       const paused = latest.phase === ArenaPhase.Ended ? ARENA.matchSeconds : hud.matchSeconds;
       const running = latest.phase === ArenaPhase.Play || latest.phase === ArenaPhase.Goal;
       const matchSeconds = running ? seconds : paused;
-      this.setHud({ seconds, matchSeconds, fuel, phase: latest.phase, overtime: latest.overtime, score: latest.score });
+      this.setHud({
+        seconds,
+        matchSeconds,
+        fuel,
+        item,
+        holding,
+        wrecked,
+        mode: latest.mode,
+        phase: latest.phase,
+        overtime: latest.overtime,
+        score: latest.score,
+      });
       const winner = latest.score[0] > latest.score[1] ? 0 : 1;
       this.monitor.show(
         latest.score,
@@ -354,7 +537,7 @@ export class ArenaEngine {
             : `${TEAM_NAMES[0]} against ${TEAM_NAMES[1]}`,
       );
     }
-    const own = hud.seat === null ? undefined : this.speeds[hud.seat];
+    const own = hud.seat === null || wrecked || hud.replay ? undefined : this.speeds[hud.seat];
     const boosting = hud.seat !== null && Boolean(latest.robots[hud.seat]?.boosting);
     this.sound.drive(Boolean(own), own?.length() ?? 0, boosting);
   }
@@ -367,23 +550,30 @@ export class ArenaEngine {
     const narrow = this.camera.aspect < 1;
     let field = narrow ? 72 : 60;
     let follow = 9;
-    if (own) {
-      const toBall = this.ball.position.clone().sub(own.position).setY(0);
+    const spectated = this.nearestBall(this.target);
+    if (this.replay.running) {
+      this.replay.camera(this.nearGoal(this.replay.team), wanted, look);
+      field = narrow ? 62 : 46;
+      follow = 7;
+    } else if (own) {
+      const size = own.scale.x;
+      const ball = this.nearestBall(own.position);
+      const toBall = ball.clone().sub(own.position).setY(0);
       const forward = new THREE.Vector3(1, 0, 0).applyQuaternion(own.quaternion).setY(0).normalize();
       const direction = this.hud.followBall && toBall.length() > 1.5 ? toBall.normalize() : forward;
-      wanted.copy(own.position).addScaledVector(direction, -8.2);
-      wanted.y = own.position.y + 4;
+      wanted.copy(own.position).addScaledVector(direction, -8.2 - (size - 1) * 4);
+      wanted.y = own.position.y + 4 + (size - 1) * 2.4;
       look.copy(own.position).addScaledVector(direction, 7);
       look.y = own.position.y + 1.2;
-      if (this.hud.followBall) look.y += Math.min(5, this.ball.position.y * 0.45);
+      if (this.hud.followBall) look.y += Math.min(5, ball.y * 0.45);
       wanted.x = Math.max(-ARENA.halfLength - 3, Math.min(ARENA.halfLength + 3, wanted.x));
       wanted.z = Math.max(-ARENA.halfWidth - 4, Math.min(ARENA.halfWidth + 4, wanted.z));
       if (!this.calm) field += Math.max(0, speed - 12) * 0.9;
     } else {
       // Like a television camera at the side of the pitch.
       const drift = this.calm ? 0 : Math.sin(this.time * 0.12) * 7;
-      wanted.set(this.ball.position.x * 0.62 + drift, 15.5, narrow ? 36 : 29);
-      look.set(this.ball.position.x * 0.72, 0.5, this.ball.position.z * 0.45 - 2);
+      wanted.set(spectated.x * 0.62 + drift, 15.5, narrow ? 36 : 29);
+      look.set(spectated.x * 0.72, 0.5, spectated.z * 0.45 - 2);
       field = narrow ? 66 : 50;
       follow = 2.6;
     }
@@ -395,6 +585,8 @@ export class ArenaEngine {
     this.camera.fov += (field - this.camera.fov) * Math.min(1, delta * 6);
     this.camera.updateProjectionMatrix();
     this.camera.lookAt(this.target);
+    const rush = own && !this.replay.running ? Math.max(0, Math.min(1, (speed - 17) / 9)) * 0.22 : 0;
+    this.lens.uniforms['pull']!.value = rush + this.pull * 0.45;
     this.shake = Math.max(0, this.shake - delta * 1.7);
     if (this.shake > 0 && !this.calm) {
       this.camera.rotateZ((Math.random() - 0.5) * this.shake * 0.035);
@@ -406,10 +598,12 @@ export class ArenaEngine {
   /** While driving, an arrow at the edge shows where the ball is when it is out of view. */
   private pointToBall(): void {
     const { arrow } = this.options;
-    const local = this.ball.position.clone().applyMatrix4(this.camera.matrixWorldInverse);
-    const screen = this.ball.position.clone().project(this.camera);
+    const own = this.hud.seat === null ? undefined : this.robots[this.hud.seat]?.group.position;
+    const ball = this.nearestBall(own ?? this.target);
+    const local = ball.clone().applyMatrix4(this.camera.matrixWorldInverse);
+    const screen = ball.clone().project(this.camera);
     const visible = local.z < 0 && Math.abs(screen.x) < 0.95 && Math.abs(screen.y) < 0.95;
-    if (this.hud.seat === null || visible) {
+    if (!own || visible || this.hud.replay || this.hud.wrecked || this.hud.phase === ArenaPhase.Ended) {
       arrow.style.opacity = '0';
       return;
     }

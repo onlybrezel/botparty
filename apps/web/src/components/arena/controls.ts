@@ -1,6 +1,6 @@
 import type { ArenaInput } from '@botparty/shared/arena';
 
-const KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'jump' | 'boost'> = {
+const KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'jump' | 'boost' | 'use'> = {
   KeyW: 'up',
   ArrowUp: 'up',
   KeyS: 'down',
@@ -12,6 +12,8 @@ const KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'jump' | 'boost'> 
   Space: 'jump',
   ShiftLeft: 'boost',
   ShiftRight: 'boost',
+  KeyE: 'use',
+  KeyF: 'use',
 };
 
 const isTyping = (target: EventTarget | null) =>
@@ -19,7 +21,7 @@ const isTyping = (target: EventTarget | null) =>
 
 /** Keyboard, gamepad and touch in one place. */
 export class ArenaControls {
-  readonly touch = { x: 0, y: 0, jump: false, boost: false };
+  readonly touch = { x: 0, y: 0, jump: false, boost: false, use: false };
   enabled = false;
   onCamera: () => void = () => undefined;
   private readonly held = new Set<string>();
@@ -54,6 +56,7 @@ export class ArenaControls {
       steer: limit(Number(held('right')) - Number(held('left')) + stick(0) + this.touch.x),
       jump: held('jump') || button(0) > 0.5 || this.touch.jump,
       boost: held('boost') || button(1) > 0.5 || this.touch.boost,
+      use: held('use') || button(2) > 0.5 || this.touch.use,
     };
   }
 

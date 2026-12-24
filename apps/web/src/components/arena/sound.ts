@@ -1,3 +1,5 @@
+import { ArenaItem, type ArenaItemValue } from '@botparty/shared/arena';
+
 /** All sounds are made in the browser, nothing is downloaded. */
 export class ArenaSound {
   private context: AudioContext | null = null;
@@ -80,7 +82,52 @@ export class ArenaSound {
     this.tone('triangle', last ? 880 : 440, last ? 880 : 440, last ? 0.4 : 0.14, 0.3);
   }
 
+  wreck(distance: number): void {
+    const volume = 1 / (1 + distance / 22);
+    this.burst(500, 0.5, volume);
+    this.tone('square', 160, 38, 0.4, volume * 0.4);
+    [820, 1340, 610].forEach((note, index) => this.tone('triangle', note, note * 0.7, 0.18, volume * 0.22, 0.05 + index * 0.07));
+  }
+
+  pickup(): void {
+    [659, 880, 1319].forEach((note, index) => this.tone('triangle', note, note, 0.16, 0.2, index * 0.06));
+  }
+
+  item(item: ArenaItemValue, distance: number): void {
+    const volume = 0.6 / (1 + distance / 24);
+    if (item === ArenaItem.Magnet) this.tone('sawtooth', 90, 340, 0.5, volume * 0.5);
+    if (item === ArenaItem.Glove) {
+      this.tone('sine', 320, 70, 0.22, volume * 1.4);
+      this.burst(2200, 0.1, volume);
+    }
+    if (item === ArenaItem.Ice) [2093, 1568, 2637, 3136].forEach((note, index) => this.tone('sine', note, note * 0.98, 0.5, volume * 0.35, index * 0.05));
+    if (item === ArenaItem.Giant) [110, 165, 220, 330].forEach((note, index) => this.tone('square', note, note * 1.3, 0.16, volume * 0.35, index * 0.09));
+  }
+
+  /** The rows of small robots. */
+  cheer(): void {
+    if (!this.context || !this.master || !this.noise) return;
+    const start = this.context.currentTime + 0.1;
+    const source = this.context.createBufferSource();
+    source.buffer = this.noise;
+    source.loop = true;
+    const band = this.context.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 1.1;
+    band.frequency.setValueAtTime(700, start);
+    band.frequency.linearRampToValueAtTime(1250, start + 0.6);
+    band.frequency.linearRampToValueAtTime(800, start + 2.8);
+    const gain = this.context.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.3, start + 0.35);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 3);
+    source.connect(band).connect(gain).connect(this.master);
+    source.start(start);
+    source.stop(start + 3);
+  }
+
   goal(): void {
+    this.cheer();
     this.burst(220, 1.1, 0.9);
     this.tone('sine', 110, 32, 0.8, 0.9);
     [261.6, 329.6, 392, 523.3].forEach((note, index) => this.tone('sawtooth', note, note, 1.3, 0.09, 0.1 + index * 0.09));

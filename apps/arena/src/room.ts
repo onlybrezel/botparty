@@ -1,9 +1,13 @@
 import {
   ARENA,
+  ARENA_VERSION,
+  ArenaItem,
+  ArenaMode,
   ArenaPhase,
   arenaTeamOf,
   encodeArenaSnapshot,
   type ArenaInput,
+  type ArenaModeValue,
   type ArenaPhaseValue,
   type ArenaPlayer,
   type ArenaServerMessage,
@@ -13,7 +17,12 @@ import { ArenaWorld } from './world.js';
 
 const seconds = (value: number) => Math.round(value * ARENA.tickRate);
 const COUNTDOWN = seconds(3);
-const AFTER_GOAL = seconds(3.2);
+/** Long enough for the replay of the goal. */
+const AFTER_GOAL = seconds(6.4);
+/** Who touched the ball last in the scoring team gets the goal, unless that was too long ago. */
+const TOUCH_COUNTS = seconds(5.5);
+const SPECIAL_ROUNDS = [ArenaMode.LowGravity, ArenaMode.TwoBalls, ArenaMode.BigBall];
+const SPECIAL_CHANCE = 0.45;
 const AFTER_MATCH = seconds(9);
 const IDLE_LIMIT = seconds(75);
 const BOT_NAMES = ['Sprocket', 'Diode', 'Gizmo', 'Rivet', 'Solder', 'Ratchet'];
@@ -28,6 +37,7 @@ export interface Guest {
 interface Seat {
   guest: Guest | null;
   goals: number;
+  wrecks: number;
   idleTicks: number;
 }
 
@@ -37,12 +47,12 @@ export class Room {
   score: [number, number] = [0, 0];
   phase: ArenaPhaseValue = ArenaPhase.Countdown;
   private readonly bots = new BotDriver();
-  private readonly seats = Array.from({ length: ARENA.seats }, (): Seat => ({ guest: null, goals: 0, idleTicks: 0 }));
+  private readonly seats = Array.from({ length: ARENA.seats }, (): Seat => ({ guest: null, goals: 0, wrecks: 0, idleTicks: 0 }));
   private tick = 0;
   private phaseTicks = COUNTDOWN;
   private matchTicks = seconds(ARENA.matchSeconds);
   private overtime = false;
-  private lastTouch: [number | null, number | null] = [null, null];
+  private touches: { seat: number; tick: number }[] = [];
 
   constructor(readonly id: number) {}
 
@@ -78,7 +88,7 @@ export class Room {
     const free = this.seats.flatMap((seat, index) => (seat.guest ? [] : [index]));
     const index = free.find((entry) => arenaTeamOf(entry) === wanted) ?? free[0];
     if (index === undefined) return false;
-    this.seats[index] = { guest, goals: 0, idleTicks: 0 };
+    this.seats[index] = { guest, goals: 0, wrecks: 0, idleTicks: 0 };
     this.welcome(guest);
     this.announce(guest);
     return true;
@@ -87,7 +97,7 @@ export class Room {
   stand(guest: Guest): void {
     const index = this.seatOf(guest);
     if (index === null) return;
-    this.seats[index] = { guest: null, goals: 0, idleTicks: 0 };
+    this.seats[index] = { guest: null, goals: 0, wrecks: 0, idleTicks: 0 };
     if (this.guests.has(guest)) this.welcome(guest);
     this.announce(guest);
   }
@@ -97,7 +107,7 @@ export class Room {
     const seat = index === null ? undefined : this.seats[index];
     const robot = index === null ? undefined : this.world.robots[index];
     if (!seat || !robot) return;
-    if (input.throttle !== 0 || input.steer !== 0 || input.jump || input.boost) seat.idleTicks = 0;
+    if (input.throttle !== 0 || input.steer !== 0 || input.jump || input.boost || input.use) seat.idleTicks = 0;
     robot.input = input;
   }
 
@@ -114,14 +124,27 @@ export class Room {
       if (hit.power > 5) {
         this.broadcast({ t: 'hit', power: Math.round(hit.power), x: hit.at.x, y: hit.at.y, z: hit.at.z });
       }
-      if (this.lastTouch[0] !== hit.seat) this.lastTouch = [hit.seat, this.lastTouch[0]];
+      this.touches = [{ seat: hit.seat, tick: this.tick }, ...this.touches.filter((touch) => touch.seat !== hit.seat)];
     }
+    this.report();
     this.advance();
     if (this.tick % (ARENA.tickRate / ARENA.snapshotRate) === 0) this.sendSnapshot();
   }
 
   close(): void {
     this.world.free();
+  }
+
+  private report(): void {
+    for (const event of this.world.events.splice(0)) {
+      if (event.t === 'use') {
+        this.broadcast(event);
+        continue;
+      }
+      (this.seats[event.by] as Seat).wrecks += 1;
+      this.broadcast({ t: 'wreck', seat: event.seat, by: event.by, x: event.at.x, y: event.at.y, z: event.at.z });
+      this.announce();
+    }
   }
 
   private advance(): void {
@@ -156,31 +179,37 @@ export class Room {
   }
 
   private goal(team: 0 | 1): void {
-    const speed = this.world.ball.linvel();
+    const fastest = this.world.balls.reduce((a, b) => (Math.abs(b.translation().x) > Math.abs(a.translation().x) ? b : a));
+    const speed = fastest.linvel();
     this.score[team] += 1;
-    const [last, before] = this.lastTouch;
-    const scorer = [last, before].find((seat) => seat !== null && arenaTeamOf(seat) === team) ?? null;
-    const seat = scorer ?? last;
+    const scorer = this.touches.find((touch) => arenaTeamOf(touch.seat) === team && this.tick - touch.tick < TOUCH_COUNTS)?.seat ?? null;
+    const seat = scorer ?? this.touches[0]?.seat ?? null;
     if (scorer !== null) (this.seats[scorer] as Seat).goals += 1;
     this.broadcast({
       t: 'goal',
       team,
       seat,
       name: seat === null ? '' : this.nameOf(seat),
-      own: scorer === null,
+      own: scorer === null && seat !== null && arenaTeamOf(seat) !== team,
       speed: Math.round(Math.hypot(speed.x, speed.y, speed.z)),
     });
     this.announce();
-    this.world.blast();
+    this.world.blast(team);
     this.phase = ArenaPhase.Goal;
     this.phaseTicks = AFTER_GOAL;
   }
 
-  private kickOff(): void {
-    this.world.reset();
-    this.lastTouch = [null, null];
+  private kickOff(mode: ArenaModeValue = this.nextMode()): void {
+    this.world.reset(mode);
+    this.touches = [];
     this.phase = ArenaPhase.Countdown;
     this.phaseTicks = COUNTDOWN;
+  }
+
+  /** Now and then a round has its own rules, but never two in a row. */
+  private nextMode(): ArenaModeValue {
+    if (this.world.mode !== ArenaMode.Normal || Math.random() > SPECIAL_CHANCE) return ArenaMode.Normal;
+    return SPECIAL_ROUNDS[Math.floor(Math.random() * SPECIAL_ROUNDS.length)] ?? ArenaMode.Normal;
   }
 
   private end(): void {
@@ -192,9 +221,10 @@ export class Room {
     this.score = [0, 0];
     this.overtime = false;
     this.matchTicks = seconds(ARENA.matchSeconds);
-    for (const seat of this.seats) seat.goals = 0;
+    for (const seat of this.seats) seat.goals = seat.wrecks = 0;
+    for (const robot of this.world.robots) robot.item = ArenaItem.None;
     this.announce();
-    this.kickOff();
+    this.kickOff(ArenaMode.Normal);
   }
 
   private dropIdle(): void {
@@ -218,6 +248,7 @@ export class Room {
       name: this.nameOf(index),
       bot: seat.guest === null,
       goals: seat.goals,
+      wrecks: seat.wrecks,
     }));
   }
 
@@ -228,6 +259,7 @@ export class Room {
   private welcome(guest: Guest): void {
     guest.send({
       t: 'welcome',
+      version: ARENA_VERSION,
       room: this.id,
       seat: this.seatOf(guest),
       players: this.players(),
@@ -260,13 +292,21 @@ export class Room {
       overtime: this.overtime,
       clock: (left / ARENA.tickRate) * 10,
       score: this.score,
+      mode: this.world.mode,
       pads: this.world.pads,
-      ball: body(this.world.ball),
+      crates: this.world.crates,
+      balls: this.world.balls.map(body),
       robots: this.world.robots.map((robot) => ({
         ...body(robot.body),
         boosting: robot.boosting,
         grounded: robot.grounded,
+        wrecked: robot.wreckedTicks > 0,
+        giant: robot.scale > 1,
+        frozen: robot.frozenTicks > 0,
+        magnet: robot.magnetTicks > 0,
+        punching: robot.punchTicks > 0,
         fuel: robot.fuel,
+        item: robot.item,
       })),
     });
     for (const guest of this.guests) guest.sendSnapshot(bytes);
