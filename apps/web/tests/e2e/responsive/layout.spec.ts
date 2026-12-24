@@ -67,9 +67,10 @@ for (const viewport of viewports) {
       await expect(page.locator('main')).toBeVisible();
       await expectNoPageOverflow(page);
       if (route === '/dashboard') {
-        await page.getByRole('button', { name: 'Open dashboard for Owner Test Robot' }).click();
-        await expect(page.getByLabel('Robot Name')).toBeVisible();
-        await expectNoPageOverflow(page);
+        for (const tab of ['General', 'Controls', 'Advanced']) {
+          await page.getByRole('tab', { name: tab }).click();
+          await expectNoPageOverflow(page);
+        }
       }
     }
 

@@ -1,79 +1,127 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { CopyLine } from '@/components/dashboard/copy-line';
+import { INSTALL_COMMAND } from '@/lib/api/owner';
 
 export const metadata: Metadata = {
-  title: 'Docs',
-  description: 'Practical BotParty docs for hosts, room setup, and safer first launches.',
+  title: 'Set up a robot',
+  description: 'Connect your robot to BotParty, test it and make it public.',
 };
+
+const CLIENT_DOCS = 'https://github.com/onlybrezel/botparty-client/blob/main/docs';
+
+function GuideLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium underline">
+      {children}
+    </a>
+  );
+}
+
+function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-4">
+      <span
+        aria-hidden="true"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--primary)] text-sm font-bold text-white"
+      >
+        {number}
+      </span>
+      <div className="min-w-0 flex-1 space-y-3 pt-1">
+        <h2 className="text-lg font-bold">{title}</h2>
+        {children}
+      </div>
+    </li>
+  );
+}
 
 export default function DocsPage() {
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8">
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 sm:p-8">
-        <h1 className="text-3xl font-black tracking-tight">Documentation</h1>
-        <p className="mt-2 text-sm text-[var(--muted-foreground)]">
-          Short, practical docs for getting a robot online without guessing your way through the first session.
+    <article className="mx-auto max-w-3xl space-y-8 px-4 py-8 text-sm leading-6 sm:text-base sm:leading-7">
+      <header className="space-y-2">
+        <h1 className="text-2xl font-black sm:text-3xl">Set up a robot</h1>
+        <p>
+          You need a Raspberry Pi 3, 4, 5 or Zero 2 W with Raspberry Pi OS (64-bit), internet and a
+          camera. You can start without motors.
         </p>
+      </header>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
-          <Link
-            href="/docs/getting-started"
-            className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 transition hover:border-[var(--primary)]/60"
-          >
-            <p className="text-sm font-semibold">Getting Started</p>
-            <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-              The quickest safe path from empty dashboard to first live room.
-            </p>
-          </Link>
-          <Link
-            href="/docs/multi-camera"
-            className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 transition hover:border-[var(--primary)]/60"
-          >
-            <p className="text-sm font-semibold">Multi-Camera</p>
-            <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-              The recommended BotParty architecture for front, rear, and other secondary camera views.
-            </p>
-          </Link>
-          <Link
-            href="/docs/obs-whip"
-            className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 transition hover:border-[var(--primary)]/60"
-          >
-            <p className="text-sm font-semibold">OBS via WHIP</p>
-            <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-              Low-latency camera ingress setup for OBS, WHIP endpoints, and troubleshooting.
-            </p>
-          </Link>
-          <Link
-            href="/dashboard"
-            className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 transition hover:border-[var(--primary)]/60"
-          >
-            <p className="text-sm font-semibold">Host Dashboard</p>
-            <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-              Manage robot settings, access rules, control buttons, telemetry, and remote ops.
-            </p>
-          </Link>
-        </div>
+      <ol className="space-y-8">
+        <Step number={1} title="Wire the motors">
+          <p>
+            Switch everything off, then connect the motors to an L298N driver, an Arduino or an
+            Adafruit Motor HAT.{' '}
+            <GuideLink href={`${CLIENT_DOCS}/first-robot.md#wire-the-motors`}>
+              See the wiring
+            </GuideLink>
+          </p>
+        </Step>
+        <Step number={2} title="Add the robot here">
+          <p>
+            Go to{' '}
+            <Link href="/dashboard/robots/new" className="font-medium underline">
+              Add robot
+            </Link>{' '}
+            and give it a name. You get a code that is shown only once, so keep the page open.
+          </p>
+        </Step>
+        <Step number={3} title="Install">
+          <p>Run this on the Raspberry Pi:</p>
+          <CopyLine label="install command" value={INSTALL_COMMAND} />
+          <p>
+            Paste the code when it asks for the claim token. It stays hidden while you paste. Then
+            choose the camera, the motors, the speaker and the microphone.
+          </p>
+          <p>To change something later, run this:</p>
+          <CopyLine label="setup command" value="sudo botparty-robot setup" />
+        </Step>
+        <Step number={4} title="Test with the wheels up">
+          <p>
+            Setup asks you to lift the robot so the wheels turn freely. It turns them for a moment
+            and asks what you saw. If a side runs the wrong way, it corrects that.
+          </p>
+        </Step>
+        <Step number={5} title="Drive and go public">
+          <p>
+            Put the robot on the floor and open its room. Drive a little, then press the emergency
+            stop and check that the robot stops. After an emergency stop, only you or a moderator can
+            allow driving again.
+          </p>
+          <p>
+            Tick <strong>I tested the emergency stop</strong> on the robot page and press{' '}
+            <strong>Make public</strong>. Until then only you can see the robot.
+          </p>
+        </Step>
+      </ol>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4">
-            <p className="text-xs uppercase tracking-[0.18em] text-[var(--muted-foreground)]">Before sharing</p>
-            <p className="mt-2 text-sm font-semibold">Test E-STOP, turn timer, and camera angle</p>
-          </div>
-          <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4">
-            <p className="text-xs uppercase tracking-[0.18em] text-[var(--muted-foreground)]">For public rooms</p>
-            <p className="mt-2 text-sm font-semibold">Start with authenticated control and short queue turns</p>
-          </div>
-          <a
-            href="https://github.com/onlybrezel/botparty-client/blob/main/docs/index.md"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4 transition hover:border-[var(--primary)]/60"
-          >
-            <p className="text-xs uppercase tracking-[0.18em] text-[var(--muted-foreground)]">Robot client</p>
-            <p className="mt-2 text-sm font-semibold">Open the hardware setup docs on GitHub</p>
-          </a>
-        </div>
+      <section id="problems" className="scroll-mt-20 space-y-3 border-t border-[var(--border)] pt-8">
+        <h2 className="text-lg font-bold">If something does not work</h2>
+        <p>This lists what works and how to fix the rest:</p>
+        <CopyLine label="check command" value="sudo botparty-robot check" />
+        <p>
+          <GuideLink href={`${CLIENT_DOCS}/troubleshooting.md`}>More help</GuideLink>
+        </p>
       </section>
-    </div>
+
+      <section id="obs" className="scroll-mt-20 space-y-3 border-t border-[var(--border)] pt-8">
+        <h2 className="text-lg font-bold">Add a camera from OBS</h2>
+        <ol className="list-decimal space-y-2 pl-5">
+          <li>
+            On the robot page, open <strong>Advanced</strong>, enter a camera name and press{' '}
+            <strong>Add camera</strong>.
+          </li>
+          <li>
+            In OBS, open <strong>Settings, Stream</strong>, choose <strong>WHIP</strong> and paste
+            the copied address as the server.
+          </li>
+          <li>
+            Under <strong>Output</strong>, choose H.264, CBR, 2500 kbps, a keyframe interval of 1
+            second and no B-frames. Turn off the stream delay.
+          </li>
+          <li>Start streaming. If OBS cannot connect, add the camera again with compatibility mode.</li>
+        </ol>
+      </section>
+    </article>
   );
 }

@@ -50,21 +50,10 @@ test('explore search, status, sort, clear, and room navigation are usable', asyn
 });
 
 test('documentation and legal footer routes form a complete navigable path', async ({ page }) => {
-  await page.goto('/docs');
-  const docs = [
-    ['Getting Started', /\/docs\/getting-started$/],
-    ['Multi-Camera', /\/docs\/multi-camera$/],
-    ['OBS via WHIP', /\/docs\/obs-whip$/],
-  ] as const;
-
-  for (const [label, route] of docs) {
-    await page
-      .getByRole('link', { name: new RegExp(label, 'i') })
-      .first()
-      .click();
-    await expect(page).toHaveURL(route);
-    await expect(page.getByRole('heading', { name: label })).toBeVisible();
-    await page.goto('/docs');
+  for (const old of ['getting-started', 'robot-setup', 'multi-camera', 'obs-whip']) {
+    await page.goto(`/docs/${old}`);
+    await expect(page).toHaveURL(/\/docs(#obs)?$/);
+    await expect(page.getByRole('heading', { name: 'Set up a robot', level: 1 })).toBeVisible();
   }
 
   const footerRoutes = [
@@ -73,7 +62,7 @@ test('documentation and legal footer routes form a complete navigable path', asy
     ['Imprint', /\/imprint$/],
     ['Cookie Notice', /\/cookies$/],
     ['Status', /\/status$/],
-    ['Robot setup', /\/docs\/robot-setup$/],
+    ['Robot setup', /\/docs$/],
   ] as const;
   for (const [label, route] of footerRoutes) {
     await page.getByRole('contentinfo').getByRole('link', { name: label }).click();

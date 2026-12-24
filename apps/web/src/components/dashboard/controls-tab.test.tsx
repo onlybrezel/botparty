@@ -1,0 +1,93 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { newCameraId } from './advanced-tab';
+import { ControlsTab } from './controls-tab';
+
+const controls = vi.hoisted(() => ({
+  getAllControls: vi.fn(),
+  createControl: vi.fn(),
+  updateControl: vi.fn(),
+  deleteControl: vi.fn(),
+  reorderControls: vi.fn(),
+}));
+vi.mock('@/lib/api', () => ({ api: { controls } }));
+
+const forward = {
+  id: 'a', label: 'Forward', command: 'forward', hotKey: 'w', icon: null, cooldownMs: 200,
+  costCredits: 0, access: 'QUEUE_TURN', position: 0, color: null, isEnabled: true,
+};
+const back = { ...forward, id: 'b', label: 'Back', command: 'back', hotKey: 's', position: 1 };
+
+const labels = () => screen.getAllByRole('listitem').map((item) => within(item).getAllByText(/Forward|Back/)[0]?.textContent);
+
+describe('ControlsTab', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    controls.getAllControls.mockResolvedValue([back, forward]);
+  });
+
+  it('adds a button with text, command and key only', async () => {
+    controls.createControl.mockResolvedValue({ ...forward, id: 'c', label: 'Horn', command: 'horn', position: 2 });
+    render(<ControlsTab robotId="robot-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add button' }));
+    expect(screen.queryByLabelText('From')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save button' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter the text on the button.');
+
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'Horn' } });
+    fireEvent.change(screen.getByLabelText('Command'), { target: { value: 'horn' } });
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'h' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save button' }));
+
+    expect(await screen.findByText('Horn')).toBeInTheDocument();
+    expect(controls.createControl).toHaveBeenCalledWith('robot-1', {
+      label: 'Horn', command: 'horn', hotKey: 'h', icon: '', cooldownMs: 200, costCredits: 0, access: 'QUEUE_TURN',
+    });
+  });
+
+  it('shows From and To only for a slider', async () => {
+    render(<ControlsTab robotId="robot-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Forward' }));
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'slider' } });
+    expect(screen.getByLabelText('From')).toHaveValue(-100);
+    expect(screen.getByLabelText('To')).toHaveValue(100);
+  });
+
+  it('shows the message from the server and keeps the editor open', async () => {
+    controls.updateControl.mockRejectedValue(new Error('This command is already used.'));
+    render(<ControlsTab robotId="robot-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Forward' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save button' }));
+    expect(await screen.findByText('This command is already used.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Text')).toHaveValue('Forward');
+  });
+
+  it('puts the order back when moving fails', async () => {
+    controls.reorderControls.mockRejectedValue(new Error('Offline'));
+    render(<ControlsTab robotId="robot-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Move Back up' }));
+    expect(labels()).toEqual(['Back', 'Forward']);
+    expect(controls.reorderControls).toHaveBeenCalledWith('robot-1', [
+      { id: 'b', position: 0 },
+      { id: 'a', position: 1 },
+    ]);
+    await waitFor(() => expect(labels()).toEqual(['Forward', 'Back']));
+  });
+
+  it('deletes a button after asking', async () => {
+    controls.deleteControl.mockResolvedValue(undefined);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<ControlsTab robotId="robot-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Back' }));
+    await waitFor(() => expect(controls.deleteControl).toHaveBeenCalledWith('b'));
+    expect(labels()).toEqual(['Forward']);
+  });
+});
+
+describe('newCameraId', () => {
+  it('makes a free id from the name', () => {
+    expect(newCameraId('Rear view!', [])).toBe('rear-view');
+    expect(newCameraId('Rear view', ['rear-view', 'rear-view-2', null])).toBe('rear-view-3');
+    expect(newCameraId('Kamera ü', [])).toBe('kamera');
+    expect(newCameraId('***', ['camera'])).toBe('camera-2');
+  });
+});

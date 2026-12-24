@@ -47,7 +47,7 @@ test('temporary dashboard failure ends loading and exposes the server message', 
 
   await page.goto('/dashboard');
   await expect(page.getByText('Robot service is temporarily unavailable.')).toBeVisible();
-  await expect(page.getByText('Loading robots...')).toHaveCount(0);
+  await expect(page.getByText('Loading...')).toHaveCount(0);
 });
 
 test('a failed profile save keeps the entered value and allows a retry', async ({
@@ -127,7 +127,7 @@ test('server and gateway failures end dashboard loading with a useful visible me
       await expect(page).toHaveURL(/\/dashboard$/);
     }
     await expect(page.getByText(failure.message)).toBeVisible();
-    await expect(page.getByText('Loading robots...')).toHaveCount(0);
+    await expect(page.getByText('Loading...')).toHaveCount(0);
     await page.waitForLoadState('networkidle');
   }
 });

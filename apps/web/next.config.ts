@@ -100,6 +100,16 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async redirects() {
+    return [
+      { source: '/docs/obs-whip', destination: '/docs#obs', permanent: true },
+      ...['getting-started', 'robot-setup', 'multi-camera'].map((page) => ({
+        source: `/docs/${page}`,
+        destination: '/docs',
+        permanent: true,
+      })),
+    ];
+  },
   async headers() {
     return [
       {

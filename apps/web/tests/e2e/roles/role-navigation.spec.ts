@@ -34,7 +34,13 @@ for (const roleCase of roles) {
 
     await page.getByRole('link', { name: 'Robots', exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
-    await expect(page.getByRole('heading', { name: 'Robots', exact: true })).toBeVisible();
+    // An owner with a single robot goes straight to it.
+    await expect(
+      page.getByRole('heading', {
+        name: roleCase.role === 'owner' ? 'Owner Test Robot' : 'Robots',
+        level: 1,
+      }),
+    ).toBeVisible();
 
     await openUserMenu(page);
     await page.getByRole('link', { name: 'Wallet', exact: true }).click();

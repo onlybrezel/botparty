@@ -1,20 +1,22 @@
 'use client';
 
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { releaseFeatures } from '@/lib/release-features';
 import { useAuth } from '@/lib/store';
 import type { PayoutRequestRecord } from '@/lib/api/wallet';
 
 const STATUS_TONE: Record<PayoutRequestRecord['status'], string> = {
-  PENDING: 'border-amber-500/40 text-amber-300',
-  APPROVED: 'border-blue-500/40 text-blue-300',
-  REJECTED: 'border-red-500/40 text-red-300',
-  PAID: 'border-green-500/40 text-green-300',
+  PENDING: 'border-amber-500/40 text-amber-800 dark:text-amber-300',
+  APPROVED: 'border-blue-500/40 text-blue-800 dark:text-blue-300',
+  REJECTED: 'border-red-500/40 text-red-800 dark:text-red-300',
+  PAID: 'border-green-500/40 text-green-800 dark:text-green-300',
 };
 
-export default function ModPayoutsPage() {
+function PayoutRequests() {
   const { accessToken, role } = useAuth();
   const [items, setItems] = useState<PayoutRequestRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,7 +61,7 @@ export default function ModPayoutsPage() {
     return (
       <div className="mx-auto max-w-3xl px-4 py-12">
         <h1 className="mb-4 text-2xl font-semibold">Payouts</h1>
-        <p className="text-[var(--muted-foreground)]">Staff only.</p>
+        <p className="text-[var(--muted-foreground)]">Admins only.</p>
       </div>
     );
   }
@@ -70,10 +72,10 @@ export default function ModPayoutsPage() {
         <h1 className="text-2xl font-semibold">Payouts</h1>
         <div className="flex gap-2">
           <Link
-            href="/mod/billing"
+            href="/mod"
             className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm hover:bg-[var(--muted)]"
           >
-            Billing events
+            Back to moderation
           </Link>
           <button
             type="button"
@@ -86,7 +88,7 @@ export default function ModPayoutsPage() {
       </header>
 
       {error && (
-        <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+        <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-800 dark:text-red-300">
           {error}
         </div>
       )}
@@ -135,7 +137,7 @@ export default function ModPayoutsPage() {
                         type="button"
                         disabled={busyId === p.id}
                         onClick={() => act(p.id, () => api.wallet.approvePayout(p.id))}
-                        className="rounded-md border border-blue-500/40 bg-blue-500/10 px-3 py-1.5 text-sm text-blue-300 hover:bg-blue-500/20 disabled:opacity-50"
+                        className="rounded-md border border-blue-500/40 bg-blue-500/10 px-3 py-1.5 text-sm text-blue-800 dark:text-blue-300 hover:bg-blue-500/20 disabled:opacity-50"
                       >
                         Approve
                       </button>
@@ -146,7 +148,7 @@ export default function ModPayoutsPage() {
                           const reason = window.prompt('Rejection reason (optional)') ?? undefined;
                           void act(p.id, () => api.wallet.rejectPayout(p.id, reason || undefined));
                         }}
-                        className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-sm text-red-300 hover:bg-red-500/20 disabled:opacity-50"
+                        className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-sm text-red-800 dark:text-red-300 hover:bg-red-500/20 disabled:opacity-50"
                       >
                         Reject
                       </button>
@@ -162,7 +164,7 @@ export default function ModPayoutsPage() {
                           void act(p.id, () => api.wallet.markPayoutPaid(p.id, reference.trim()));
                         }
                       }}
-                      className="rounded-md border border-green-500/40 bg-green-500/10 px-3 py-1.5 text-sm text-green-300 hover:bg-green-500/20 disabled:opacity-50"
+                      className="rounded-md border border-green-500/40 bg-green-500/10 px-3 py-1.5 text-sm text-green-800 dark:text-green-300 hover:bg-green-500/20 disabled:opacity-50"
                     >
                       Mark as paid
                     </button>
@@ -175,4 +177,9 @@ export default function ModPayoutsPage() {
       )}
     </div>
   );
+}
+
+export default function ModPayoutsPage() {
+  if (!releaseFeatures.payouts) notFound();
+  return <PayoutRequests />;
 }
