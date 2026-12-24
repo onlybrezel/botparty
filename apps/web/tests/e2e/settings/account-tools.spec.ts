@@ -25,9 +25,8 @@ test('appearance, usage data and notification preferences can be changed and res
   page,
 }) => {
   await signIn(page, 'viewer');
-  await page.goto('/settings');
-
-  await page.evaluate(() => {
+  // Before the page loads: it reads the permission only once.
+  await page.addInitScript(() => {
     Object.defineProperty(Notification, 'permission', {
       configurable: true,
       get: () => 'default',
@@ -37,6 +36,7 @@ test('appearance, usage data and notification preferences can be changed and res
       value: async () => 'granted' as NotificationPermission,
     });
   });
+  await page.goto('/settings');
 
   await page.getByRole('button', { name: 'Light' }).click();
   await expect(page.locator('html')).toHaveClass(/light/);
