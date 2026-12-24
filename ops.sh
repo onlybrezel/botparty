@@ -218,10 +218,12 @@ wait_healthy() {
 
 # Compose leaves containers of a switched-off profile running.
 remove_switched_off() {
-  local wanted service off=()
+  local wanted known service off=()
   wanted="$(docker compose config --services)"
+  known="$(docker compose --profile '*' config --services)"
   while IFS= read -r service; do
-    [[ -z "$service" ]] || grep -qx "$service" <<<"$wanted" || off+=("$service")
+    # Containers of services that no longer exist go with --remove-orphans.
+    if grep -qx "$service" <<<"$known" && ! grep -qx "$service" <<<"$wanted"; then off+=("$service"); fi
   done < <(docker compose --profile '*' ps --all --services 2>/dev/null || true)
   ((${#off[@]} == 0)) || docker compose --profile '*' rm -sf "${off[@]}" >/dev/null
 }
@@ -304,6 +306,8 @@ run_apply_update() {
   step 'Building the new version'
   is_local || keep_running_images
   docker compose build
+  # Downloaded now, so the website is not away for that long.
+  docker compose pull --quiet --ignore-buildable --policy missing
 
   if [[ "$running" == true ]]; then
     step 'Backing up'

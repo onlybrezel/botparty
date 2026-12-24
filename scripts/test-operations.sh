@@ -118,7 +118,17 @@ sql "UPDATE users SET \"displayName\" = 'Before the backup' WHERE email = 'admin
 storage 'echo picture | aws --endpoint-url http://seaweedfs:8333 s3 cp - s3://botparty-thumbnails/test/picture.txt'
 (cd "$WORK/source" && echo '# next version' >> docker/nginx/common/http.conf \
   && git -c user.name=test -c user.email=test@example.com commit -qam 'Next version')
+# One service that is switched off by now, and one that no longer exists.
+image="$(docker compose config --images redis | head -n 1)"
+cat > docker-compose.override.yml <<TEXT
+services:
+  certbot: { image: '$image', entrypoint: [sleep, '900'], stop_grace_period: 0s }
+  gone: { image: '$image', entrypoint: [sleep, '900'], stop_grace_period: 0s }
+TEXT
+docker compose --profile letsencrypt up -d --no-deps certbot gone
+rm docker-compose.override.yml
 ./ops.sh update
+[[ -z "$(docker ps -aq --filter "name=$NAME-first-certbot" --filter "name=$NAME-first-gone")" ]] || fail 'switched-off services are still there'
 [[ "$(git rev-parse HEAD)" == "$(git -C "$WORK/source" rev-parse HEAD)" ]] || fail 'the update did not get the new version'
 docker compose exec -T nginx grep -q 'next version' /etc/nginx/common/http.conf || fail 'nginx uses the old files'
 [[ "$(status /)" == 200 ]] || fail 'the website does not answer after the update'
