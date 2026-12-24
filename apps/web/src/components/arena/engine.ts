@@ -352,13 +352,14 @@ export class ArenaEngine {
 
   private readonly render = (now: number) => {
     this.frameRequest = requestAnimationFrame(this.render);
-    const delta = Math.min(0.1, Math.max(0.001, (now - this.last) / 1000));
+    const elapsed = Math.max(0.001, (now - this.last) / 1000);
+    const delta = Math.min(0.1, elapsed);
     this.last = now;
     this.time += delta;
     this.adaptQuality(delta);
 
     if (this.hud.seat !== null) this.connection.sendInput(this.controls.read());
-    const event = this.replay.update(delta, this.connection);
+    const event = this.replay.update(elapsed, this.connection);
     if (event === 'start' || event === 'end') {
       this.snapCamera = true;
       this.setHud({ replay: event === 'start' });
