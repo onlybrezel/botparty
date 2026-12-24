@@ -13,14 +13,14 @@ function createController() {
   };
 
   const authService = {
+    changePassword: jest.fn(),
+    signOutDevice: jest.fn(),
     login: jest.fn(),
     refreshToken: jest.fn(),
     register: jest.fn(),
     requestPasswordReset: jest.fn(),
     resendEmailVerification: jest.fn(),
     resetPassword: jest.fn(),
-    resolveAccessTokenSubject: jest.fn(),
-    resolveRefreshTokenSubject: jest.fn(),
     revokeRefreshTokens: jest.fn(),
     verifyEmail: jest.fn(),
   };

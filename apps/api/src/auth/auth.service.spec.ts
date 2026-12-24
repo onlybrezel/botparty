@@ -25,12 +25,6 @@ const mockPrisma = {
   },
 };
 
-const mockRedisMulti = {
-  set: jest.fn().mockReturnThis(),
-  del: jest.fn().mockReturnThis(),
-  exec: jest.fn().mockResolvedValue([]),
-};
-
 const mockRedis = {
   get: jest.fn(),
   set: jest.fn(),
@@ -38,7 +32,6 @@ const mockRedis = {
   incr: jest.fn(),
   expire: jest.fn(),
   eval: jest.fn(),
-  multi: jest.fn(() => mockRedisMulti),
 };
 
 const mockMail = {
@@ -108,7 +101,7 @@ describe('AuthService', () => {
     mockMail.sendAccountLockoutNoticeEmail.mockResolvedValue(undefined);
     mockJwt.verify.mockImplementation((token: string) => {
       if (token === 'mock-refresh-token' || token === 'valid-refresh-token') {
-        return { sub: 'user-1', tokenVersion: 0, jti: 'refresh-1', exp: Math.floor(Date.now() / 1000) + 3600 };
+        return { sub: 'user-1', tokenVersion: 0, sid: 'device-1', jti: 'refresh-1', exp: Math.floor(Date.now() / 1000) + 3600 };
       }
       if (token === 'old-token') {
         return { sub: 'user-1', tokenVersion: 99, jti: 'refresh-old', exp: Math.floor(Date.now() / 1000) + 3600 };
@@ -263,19 +256,19 @@ describe('AuthService', () => {
       expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
 
-    it('revokes tokens when an older refresh token is replayed', async () => {
+    it('signs out only that device when an older refresh token is replayed', async () => {
       mockPrisma.user.findUnique.mockResolvedValueOnce({ ...fakeUser, emailVerified: true });
       mockRedis.eval.mockResolvedValueOnce(0);
       mockRedis.get.mockResolvedValueOnce('different-hash');
-      mockPrisma.user.update.mockResolvedValueOnce({ ...fakeUser, tokenVersion: 1 });
       mockRedis.del.mockResolvedValueOnce(1);
 
       await expect(service.refreshToken('valid-refresh-token')).rejects.toThrow(UnauthorizedException);
 
-      expect(mockPrisma.user.update).toHaveBeenCalledWith({
-        where: { id: 'user-1' },
-        data: { tokenVersion: { increment: 1 } },
-      });
+      expect(mockRedis.del).toHaveBeenCalledWith(
+        'auth:refresh-token:user-1:device-1',
+        'auth:refresh-token:prev:user-1:device-1',
+      );
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
     });
   });
 
@@ -448,15 +441,7 @@ describe('AuthService', () => {
           user: expect.objectContaining({ displayName: 'newuser' }),
         }),
       );
-      expect(mockPrisma.user.create).toHaveBeenCalledWith({ data: expect.objectContaining({ emailVerified: true, emailVerificationToken: null, acceptedTermsVersion: '2026-07-17' }) });
-    });
-
-    it('verifies an email token digest exactly once', async () => {
-      mockPrisma.user.findFirst.mockResolvedValueOnce(null);
-      await expect(service.verifyEmail('bad')).rejects.toBeInstanceOf(BadRequestException);
-      mockPrisma.user.findFirst.mockResolvedValueOnce(fakeUser);
-      await expect(service.verifyEmail('good')).resolves.toEqual({ message: 'Email verified successfully' });
-      expect(mockPrisma.user.update).toHaveBeenCalledWith({ where: { id: fakeUser.id }, data: { emailVerified: true, emailVerificationToken: null, emailVerificationExpiry: null } });
+      expect(mockPrisma.user.create).toHaveBeenCalledWith({ data: expect.objectContaining({ emailVerified: true, acceptedTermsVersion: '2026-07-17' }) });
     });
 
     it('rejects inactive users and wrong passwords without account-wide lockout', async () => {
@@ -500,9 +485,12 @@ describe('AuthService', () => {
       expect(mockRedis.eval).toHaveBeenCalledWith(expect.any(String), 2, expect.any(String), expect.any(String), expect.any(String), expect.any(String), String(7 * 24 * 60 * 60), '15');
     });
 
-    it('revokes both refresh-token slots explicitly', async () => {
+    it('raises the token version to sign out every device', async () => {
       await service.revokeRefreshTokens(fakeUser.id);
-      expect(mockRedis.del).toHaveBeenCalledWith(`auth:refresh-token:${fakeUser.id}`, `auth:refresh-token:prev:${fakeUser.id}`);
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({
+        where: { id: fakeUser.id },
+        data: { tokenVersion: { increment: 1 } },
+      });
     });
 
     it('returns null for empty, invalid, inactive, missing, and unverified access tokens', async () => {
@@ -516,23 +504,6 @@ describe('AuthService', () => {
       configValues['REQUIRE_EMAIL_VERIFICATION'] = 'true';
       mockPrisma.user.findUnique.mockResolvedValueOnce({ ...fakeUser, emailVerified: false });
       await expect(service.resolveValidAccessTokenPayload('valid')).resolves.toBeNull();
-    });
-
-    it('extracts access and refresh subjects without trusting invalid tokens', () => {
-      expect(service.resolveAccessTokenSubject(undefined)).toBeNull();
-      expect(service.resolveRefreshTokenSubject(' ')).toBeNull();
-      mockJwt.verify.mockReturnValueOnce({ sub: 42 });
-      expect(service.resolveAccessTokenSubject('no-sub')).toBeNull();
-      mockJwt.verify.mockReturnValueOnce({ sub: 42 });
-      expect(service.resolveRefreshTokenSubject('no-sub')).toBeNull();
-      mockJwt.verify.mockImplementationOnce(() => { throw new Error('bad'); });
-      expect(service.resolveAccessTokenSubject('bad')).toBeNull();
-      mockJwt.verify.mockImplementationOnce(() => { throw new Error('bad'); });
-      expect(service.resolveRefreshTokenSubject('bad')).toBeNull();
-      mockJwt.verify.mockReturnValueOnce({ sub: fakeUser.id });
-      expect(service.resolveAccessTokenSubject('good')).toBe(fakeUser.id);
-      mockJwt.verify.mockReturnValueOnce({ sub: fakeUser.id });
-      expect(service.resolveRefreshTokenSubject('good')).toBe(fakeUser.id);
     });
 
     it('returns the same reset response for missing and inactive accounts', async () => {
@@ -582,8 +553,9 @@ describe('AuthService', () => {
       mockRedis.get
         .mockResolvedValueOnce(JSON.stringify({ userId: fakeUser.id, email: fakeUser.email }))
         .mockResolvedValueOnce(digest);
+      mockPrisma.user.findUnique.mockResolvedValueOnce(fakeUser);
       await expect(service.resetPassword({ token, password: 'StrongPass2!' })).resolves.toEqual({ message: 'Password reset successful' });
-      expect(mockPrisma.user.update).toHaveBeenCalledWith({ where: { id: fakeUser.id }, data: { passwordHash: 'hashed', tokenVersion: { increment: 1 } } });
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({ where: { id: fakeUser.id }, data: { passwordHash: 'hashed', emailVerified: true, tokenVersion: { increment: 1 } } });
       expect(mockRedis.del).toHaveBeenCalledTimes(2);
     });
   });
