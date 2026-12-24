@@ -123,6 +123,13 @@ describe('moderation page', () => {
     );
   });
 
+  it('does not offer to take a robot offline twice', async () => {
+    mocks.request.mockResolvedValue([{ ...report, robot: { ...report.robot, takenOffline: true } }]);
+    await open('MOD');
+    expect(await screen.findByText(/robot taken offline/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Take robot offline' })).not.toBeInTheDocument();
+  });
+
   it('still shows the other lists when one cannot be loaded', async () => {
     mocks.request.mockRejectedValue(new Error('Reports are not available.'));
     await open('MOD');

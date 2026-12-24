@@ -20,6 +20,7 @@ import {
   formFieldFromApi,
   formFromRobot,
   isLive,
+  missingStepsText,
   roomHref,
   updateFromForm,
   validateForm,
@@ -101,7 +102,7 @@ export function RobotPage({
     } catch (error) {
       const failed = readError(error, 'Could not save.');
       const field = formFieldFromApi(failed.field);
-      if (failed.missingSteps) setMissing(failed.missingSteps);
+      if (failed.missingSteps) showErrors({ entry: missingStepsText(failed.missingSteps) });
       else if (field) showErrors({ [field]: failed.message });
       else setFailure(failed.message);
       return false;
@@ -176,14 +177,23 @@ export function RobotPage({
           <Button
             type="button"
             variant="destructive"
-            onClick={() => void sendAction(robot.id, 'reset_safety', 'Resetting the emergency stop.')}
+            onClick={() => void sendAction(robot.id, 'reset_safety', 'Driving is allowed again.')}
           >
-            Reset emergency stop
+            Allow driving again
           </Button>
         </div>
       ) : null}
 
-      {robot.goLive?.connected === false && !live ? (
+      {robot.takenOffline ? (
+        <Section title="Taken offline by staff">
+          <p className="text-sm">
+            Nobody can see or drive this robot until staff allow it again.{' '}
+            <Link href="/imprint" className="underline">
+              Contact us
+            </Link>
+          </p>
+        </Section>
+      ) : robot.goLive?.connected === false && !live ? (
         <Section title="Connect it">
           <ConnectRobot robot={robot} code={code} onCode={onCode} />
         </Section>

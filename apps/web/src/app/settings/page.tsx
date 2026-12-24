@@ -58,6 +58,7 @@ export default function SettingsPage() {
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [exportingData, setExportingData] = useState(false);
   const [exportPassword, setExportPassword] = useState('');
   const [revokingSessions, setRevokingSessions] = useState(false);
@@ -246,7 +247,7 @@ export default function SettingsPage() {
       pushToast('Your account has been deleted.', 'success');
       router.push('/');
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Failed to delete account.', 'error');
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete the account.');
       setDeletingAccount(false);
     }
   };
@@ -394,7 +395,7 @@ export default function SettingsPage() {
             checked={queuePositionNotifications}
             onChange={(event) => {
               updatePreference('queuePositionNotifications', event.target.checked);
-              void updateNotifications({ inAppEnabled: event.target.checked });
+              if (event.target.checked) void updateNotifications({ inAppEnabled: true });
             }}
             label="My place in the queue changes"
           />
@@ -511,6 +512,7 @@ export default function SettingsPage() {
           if (deletingAccount) return;
           setDeleteDialogOpen(false);
           setDeletePassword('');
+          setDeleteError(null);
         }}
         title="Delete account?"
         description="Your account and your robots are deleted. This cannot be undone."
@@ -528,9 +530,17 @@ export default function SettingsPage() {
             required
             autoComplete="current-password"
             value={deletePassword}
-            onChange={(event) => setDeletePassword(event.target.value)}
+            onChange={(event) => {
+              setDeletePassword(event.target.value);
+              setDeleteError(null);
+            }}
             className="mt-2"
           />
+          {deleteError ? (
+            <p role="alert" className="mt-2 text-sm text-[var(--destructive)]">
+              {deleteError}
+            </p>
+          ) : null}
           <div className="mt-4 flex flex-wrap gap-3">
             <Button type="submit" variant="destructive" disabled={deletingAccount || !deletePassword}>
               {deletingAccount ? 'Deleting…' : 'Delete account'}
@@ -541,6 +551,7 @@ export default function SettingsPage() {
               onClick={() => {
                 setDeleteDialogOpen(false);
                 setDeletePassword('');
+          setDeleteError(null);
               }}
               disabled={deletingAccount}
             >

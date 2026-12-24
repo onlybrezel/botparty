@@ -145,6 +145,22 @@ describe('robot page', () => {
     window.location.hash = '';
   });
 
+  it('explains a robot taken offline by staff instead of asking to connect it', async () => {
+    await show(robot({ name: 'Rover', takenOffline: true, goLive: open }));
+    expect(screen.getByText(/until staff allow it again/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Connect it' })).not.toBeInTheDocument();
+  });
+
+  it('names the missing steps when saving would make the robot public', async () => {
+    await show(robot({ name: 'Rover', visibility: RobotVisibility.PRIVATE }));
+    mocks.request.mockRejectedValue(
+      apiError('Not ready', { code: 'GO_LIVE_INCOMPLETE', missingSteps: ['command'] }),
+    );
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'New' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Still missing/)).toBeInTheDocument();
+  });
+
   it('shows a rejected value next to its field, also on another tab', async () => {
     mocks.request.mockImplementation((path: string) =>
       path.endsWith('/telemetry')
@@ -194,7 +210,7 @@ describe('robot page', () => {
     );
     await show(robot({ goLive: ready }));
     expect(await screen.findByText('Emergency stop is active.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset emergency stop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Allow driving again' }));
     await waitFor(() =>
       expect(mocks.request).toHaveBeenCalledWith('/robots/robot-1/actions', {
         method: 'POST',
