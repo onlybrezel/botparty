@@ -60,7 +60,7 @@ export class AuthApi {
   }
 
   async changePassword(currentPassword: string, newPassword: string) {
-    return this.req<{ message?: string }>('/auth/change-password', {
+    return this.req<AuthSessionResponse>('/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
     });

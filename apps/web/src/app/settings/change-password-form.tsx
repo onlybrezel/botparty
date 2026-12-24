@@ -2,13 +2,15 @@
 
 import type { FormEvent } from 'react';
 import { useState } from 'react';
-import { api, ApiError } from '@/lib/api';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/store';
 import { pushToast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
 export function ChangePasswordForm() {
+  const setAccessToken = useAuth((state) => state.setAccessToken);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [saving, setSaving] = useState(false);
@@ -19,15 +21,18 @@ export function ChangePasswordForm() {
     setSaving(true);
     setError(null);
     try {
-      await api.auth.changePassword(current, next);
+      // The old token stops working with the old password.
+      const { accessToken } = await api.auth.changePassword(current, next);
+      if (accessToken) {
+        api.setToken(accessToken);
+        setAccessToken(accessToken);
+      }
       setCurrent('');
       setNext('');
       pushToast('Password changed.', 'success');
     } catch (err) {
       setError(
-        err instanceof ApiError && (err.status === 401 || err.status === 403)
-          ? 'The current password is wrong.'
-          : err instanceof Error ? err.message : 'The password could not be changed. Try again.',
+        err instanceof Error ? err.message : 'The password could not be changed. Try again.',
       );
     } finally {
       setSaving(false);
