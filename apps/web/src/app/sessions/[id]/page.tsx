@@ -1,203 +1,92 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { api, type UserSessionDetail } from '@/lib/api';
+import { loginPath } from '@/lib/next-path';
+import { canonicalRobotPath } from '@/lib/robot-route';
 import { useAuth } from '@/lib/store';
 
-function formatDuration(durationMs: number | null) {
-  if (!durationMs || durationMs <= 0) {
-    return 'In progress';
-  }
-
-  const totalSeconds = Math.floor(durationMs / 1000);
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes}m ${seconds}s`;
-}
-
-export default function SessionReplayPage() {
-  const params = useParams<{ id: string }>();
+export default function RecordingPage() {
+  const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const { accessToken, hasHydrated } = useAuth();
   const [session, setSession] = useState<UserSessionDetail | null>(null);
-  const [selectedReplay, setSelectedReplay] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!hasHydrated) {
-      return;
-    }
+    if (!hasHydrated) return;
     if (!accessToken) {
-      router.replace('/login');
+      router.replace(loginPath(`/sessions/${id}`));
       return;
     }
-
     let active = true;
-    setLoading(true);
-    setError(null);
     api.setToken(accessToken);
-    api.sessions.getMySession(params.id)
+    api.sessions
+      .getMySession(id)
       .then((result) => {
-        if (!active) {
-          return;
-        }
-        setSession(result);
-        setSelectedReplay(result.replayCandidates[0]?.playbackPath ?? null);
+        if (active) setSession(result);
       })
-      .catch((err) => {
-        if (!active) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : 'Failed to load session replay.');
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
+      .catch(() => {
+        if (active) setFailed(true);
       });
-
     return () => {
       active = false;
     };
-  }, [accessToken, hasHydrated, params.id, router]);
+  }, [accessToken, hasHydrated, id, router]);
 
-  const selectedReplayFile = useMemo(
-    () => session?.replayCandidates.find((candidate) => candidate.playbackPath === selectedReplay) ?? null,
-    [selectedReplay, session],
-  );
-
-  if (!hasHydrated || !accessToken) {
-    return null;
-  }
+  if (!hasHydrated || !accessToken) return null;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-sky-300">Replay</p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight">Session details</h1>
-          <p className="mt-2 text-sm text-[var(--muted-foreground)]">
-            Review playback candidates, stats, and jump back to the robot room.
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Link href="/sessions" className="inline-flex rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium">
-            Back to sessions
-          </Link>
-          {session ? (
+    <div className="mx-auto max-w-4xl px-4 py-8">
+      <Link href="/sessions" className="text-sm font-medium text-[var(--link)] underline">
+        My recordings
+      </Link>
+      {failed ? (
+        <p role="alert" className="mt-6 text-[var(--destructive)]">This recording could not be loaded.</p>
+      ) : !session ? (
+        <p className="mt-6 text-[var(--muted-foreground)]">Loading…</p>
+      ) : (
+        <>
+          <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">{session.robot.name}</h1>
+              <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                {new Date(session.startedAt).toLocaleString()}
+              </p>
+            </div>
             <Link
-              href={`/robot/${session.robot.owner.username}/${session.robot.slug}`}
-              className="inline-flex rounded-lg bg-[var(--primary)] px-3 py-2 text-sm font-semibold text-white"
+              href={canonicalRobotPath({ ...session.robot, description: null })}
+              className="rounded-lg border border-[var(--border)] px-4 py-2.5 text-sm font-semibold"
             >
               Open robot
             </Link>
-          ) : null}
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-6 text-sm text-[var(--muted-foreground)]">
-          Loading session replay...
-        </div>
-      ) : error ? (
-        <div className="rounded-xl border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 p-6 text-sm text-[var(--destructive)]">
-          {error}
-        </div>
-      ) : !session ? null : (
-        <div className="grid gap-6 xl:grid-cols-[1.2fr,0.8fr]">
-          <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-bold">{session.robot.name}</h2>
-                <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-                  Controlled by {session.user.displayName ?? session.user.username} on {new Date(session.startedAt).toLocaleString()}
-                </p>
-              </div>
-              <div className="rounded-full border border-[var(--border)] bg-[var(--background)] px-3 py-1 text-xs font-semibold">
-                {session.status}
-              </div>
-            </div>
-
-            {selectedReplay ? (
-              <video
-                key={selectedReplay}
-                controls
-                preload="metadata"
-                src={api.moderation.getAdminRecordingStreamUrl(selectedReplay)}
-                className="aspect-video w-full rounded-xl border border-[var(--border)] bg-black"
-              />
-            ) : (
-              <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--background)] p-8 text-center text-sm text-[var(--muted-foreground)]">
-                No replay file matched this session yet.
-              </div>
-            )}
-
-            {session.replayCandidates.length > 1 ? (
-              <div className="mt-4 grid gap-3">
-                {session.replayCandidates.map((candidate) => (
-                  <button
-                    key={candidate.fileName}
-                    type="button"
-                    onClick={() => setSelectedReplay(candidate.playbackPath)}
-                    className={`rounded-xl border px-4 py-3 text-left ${
-                      candidate.playbackPath === selectedReplay
-                        ? 'border-sky-400/50 bg-sky-500/10'
-                        : 'border-[var(--border)] bg-[var(--background)]'
-                    }`}
-                  >
-                    <p className="text-sm font-semibold">{candidate.fileName}</p>
-                    <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-                      {candidate.recordedAt ? new Date(candidate.recordedAt).toLocaleString() : 'Unknown capture time'}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </section>
-
-          <aside className="space-y-4">
-            <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-              <h2 className="text-lg font-bold">Session stats</h2>
-              <div className="mt-4 grid gap-3 text-sm">
-                <div>
-                  <p className="text-[11px] uppercase tracking-wide text-[var(--muted-foreground)]">Duration</p>
-                  <p className="mt-1 font-semibold">{formatDuration(session.durationMs)}</p>
-                </div>
-                <div>
-                  <p className="text-[11px] uppercase tracking-wide text-[var(--muted-foreground)]">Commands</p>
-                  <p className="mt-1 font-semibold">{session.totalCommands}</p>
-                </div>
-                <div>
-                  <p className="text-[11px] uppercase tracking-wide text-[var(--muted-foreground)]">Peak viewers</p>
-                  <p className="mt-1 font-semibold">{session.peakViewers}</p>
-                </div>
-                <div>
-                  <p className="text-[11px] uppercase tracking-wide text-[var(--muted-foreground)]">Average latency</p>
-                  <p className="mt-1 font-semibold">{session.avgLatencyMs !== null ? `${Math.round(session.avgLatencyMs)} ms` : '-'}</p>
-                </div>
-                <div>
-                  <p className="text-[11px] uppercase tracking-wide text-[var(--muted-foreground)]">Owner</p>
-                  <p className="mt-1 font-semibold">{session.robot.owner.displayName ?? session.robot.owner.username}</p>
-                </div>
-              </div>
-            </section>
-
-            <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5">
-              <h2 className="text-lg font-bold">Replay source</h2>
-              <p className="mt-2 text-sm text-[var(--muted-foreground)]">
-                Replay files are matched by robot identity and session timing. Signed playback links expire automatically.
-              </p>
-              {selectedReplayFile ? (
-                <p className="mt-3 text-xs text-[var(--muted-foreground)]">
-                  Current file expires at {new Date(selectedReplayFile.playbackExpiresAt).toLocaleTimeString()}.
-                </p>
-              ) : null}
-            </section>
-          </aside>
-        </div>
+          </div>
+          {session.replayCandidates.length === 0 ? (
+            <p className="mt-6 rounded-lg border border-dashed border-[var(--border)] p-8 text-center text-[var(--muted-foreground)]">
+              No recording for this turn.
+            </p>
+          ) : (
+            session.replayCandidates.map((recording, index) => {
+              const label = session.replayCandidates.length > 1 ? `Camera ${index + 1}` : 'Recording';
+              return (
+                <figure key={recording.playbackPath} className="mt-6">
+                  <video
+                    controls
+                    preload="metadata"
+                    aria-label={label}
+                    src={api.moderation.getAdminRecordingStreamUrl(recording)}
+                    className="aspect-video w-full rounded-lg border border-[var(--border)] bg-black"
+                  />
+                  <figcaption className="mt-2 text-sm text-[var(--muted-foreground)]">
+                    {recording.cameraId ?? label}
+                  </figcaption>
+                </figure>
+              );
+            })
+          )}
+        </>
       )}
     </div>
   );

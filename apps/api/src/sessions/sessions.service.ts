@@ -96,6 +96,7 @@ export class SessionsService {
         robot: {
           select: { id: true, name: true, slug: true, thumbnailUrl: true },
         },
+        _count: { select: { recordings: true } },
       },
     });
   }
