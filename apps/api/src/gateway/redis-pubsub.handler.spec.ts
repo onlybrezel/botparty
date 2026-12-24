@@ -10,16 +10,7 @@ describe('RedisPubSubHandler', () => {
   };
   let redis: { duplicate: jest.Mock };
   let queueService: { getQueue: jest.Mock };
-  let ctx: RedisPubSubContext & {
-    hasOpenRobotClient: jest.Mock;
-    hasLocalActiveTurn: jest.Mock;
-    syncTurnLifecycle: jest.Mock;
-    clearTurnState: jest.Mock;
-    broadcastToRoomLocally: jest.Mock;
-    enforceModerationEvent: jest.Mock;
-    buildModerationSystemMessage: jest.Mock;
-    broadcastSystemLocally: jest.Mock;
-  };
+  let ctx: { [Name in keyof RedisPubSubContext]: jest.Mock };
   let handler: RedisPubSubHandler;
 
   beforeEach(() => {
@@ -36,15 +27,10 @@ describe('RedisPubSubHandler', () => {
       getQueue: jest.fn().mockResolvedValue([{ userId: 'user-1', user: { username: 'pilot' } }]),
     };
     ctx = {
-      instanceId: 'instance-a',
-      hasOpenRobotClient: jest.fn().mockReturnValue(true),
-      hasLocalActiveTurn: jest.fn().mockReturnValue(false),
-      syncTurnLifecycle: jest.fn().mockResolvedValue(undefined),
-      clearTurnState: jest.fn().mockResolvedValue(undefined),
-      broadcastToRoomLocally: jest.fn(),
+      syncTurn: jest.fn().mockResolvedValue(undefined),
+      broadcastToRoom: jest.fn(),
       enforceModerationEvent: jest.fn().mockResolvedValue(undefined),
       buildModerationSystemMessage: jest.fn().mockReturnValue(null),
-      broadcastSystemLocally: jest.fn(),
     };
     handler = new RedisPubSubHandler(redis, queueService, ctx);
   });
@@ -59,8 +45,6 @@ describe('RedisPubSubHandler', () => {
     expect(duplicateClient.psubscribe).toHaveBeenCalledWith(
       'queue:*',
       'ws:moderation:*',
-      'ws:room:*',
-      'ws:system:*',
     );
 
     await handler.stop();
@@ -73,10 +57,8 @@ describe('RedisPubSubHandler', () => {
     await internal.handlePublishedMessage('queue:robot-1', JSON.stringify({ type: 'join' }));
 
     expect(queueService.getQueue).toHaveBeenCalledWith('robot-1');
-    expect(ctx.syncTurnLifecycle).toHaveBeenCalledWith('robot-1', [
-      { userId: 'user-1', user: { username: 'pilot' } },
-    ]);
-    expect(ctx.broadcastToRoomLocally).toHaveBeenCalledWith('robot-1', WS_EVENTS.QUEUE_UPDATE, {
+    expect(ctx.syncTurn).toHaveBeenCalledWith('robot-1');
+    expect(ctx.broadcastToRoom).toHaveBeenCalledWith('robot-1', WS_EVENTS.QUEUE_UPDATE, {
       queue: [{ userId: 'user-1', user: { username: 'pilot' } }],
     });
   });
@@ -93,31 +75,17 @@ describe('RedisPubSubHandler', () => {
       event: WS_EVENTS.MOD_TIMEOUT,
       data: { userId: 'user-1' },
     });
-    expect(ctx.broadcastToRoomLocally).toHaveBeenCalledWith('robot-1', WS_EVENTS.MOD_TIMEOUT, { userId: 'user-1' });
-    expect(ctx.broadcastToRoomLocally).toHaveBeenCalledWith(
+    expect(ctx.broadcastToRoom).toHaveBeenCalledWith('robot-1', WS_EVENTS.MOD_TIMEOUT, { userId: 'user-1' });
+    expect(ctx.broadcastToRoom).toHaveBeenCalledWith(
       'robot-1',
       WS_EVENTS.CHAT_SYSTEM,
       expect.objectContaining({ message: 'pilot was timed out.' }),
     );
   });
 
-  it('relays only foreign room events and system broadcasts', async () => {
-    const internal = handler;
-    await internal.handlePublishedMessage(
-      'ws:room:robot-1',
-      JSON.stringify({ originId: 'instance-a', event: WS_EVENTS.ROBOT_STATUS, data: { status: 'ONLINE' } }),
-    );
-    await internal.handlePublishedMessage(
-      'ws:room:robot-1',
-      JSON.stringify({ originId: 'instance-b', event: WS_EVENTS.ROBOT_STATUS, data: { status: 'ONLINE' } }),
-    );
-    await internal.handlePublishedMessage(
-      'ws:system:broadcast',
-      JSON.stringify({ event: WS_EVENTS.SERVER_SHUTDOWN, data: { reason: 'restart' } }),
-    );
-
-    expect(ctx.broadcastToRoomLocally).toHaveBeenCalledTimes(1);
-    expect(ctx.broadcastToRoomLocally).toHaveBeenCalledWith('robot-1', WS_EVENTS.ROBOT_STATUS, { status: 'ONLINE' });
-    expect(ctx.broadcastSystemLocally).toHaveBeenCalledWith(WS_EVENTS.SERVER_SHUTDOWN, { reason: 'restart' });
+  it('ignores malformed moderation events', async () => {
+    await handler.handlePublishedMessage('ws:moderation:robot-1', 'not json');
+    await handler.handlePublishedMessage('ws:moderation:robot-1', '{"data":{}}');
+    expect(ctx.enforceModerationEvent).not.toHaveBeenCalled();
   });
 });

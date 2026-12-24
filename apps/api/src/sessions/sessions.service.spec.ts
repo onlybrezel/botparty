@@ -129,9 +129,12 @@ describe('SessionsService', () => {
       durationMs: data.durationMs,
     }));
 
-    const ended = await service.end('session-1');
+    const ended = await service.end('session-1', { totalCommands: 12, peakViewers: 4 });
 
     expect(ended?.status).toBe('ENDED');
+    expect(prisma.session.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ totalCommands: 12, peakViewers: 4 }) }),
+    );
     expect(ended?.durationMs).toBeGreaterThanOrEqual(45_000);
     expect(robotWebhookService.emitSessionEnded).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'session-1' }),
@@ -248,31 +251,5 @@ describe('SessionsService', () => {
         replayCandidates: [{ fileName: 'session-1.mp4' }],
       }),
     );
-  });
-
-  it('reconciles orphaned active sessions on startup', async () => {
-    prisma.$executeRaw.mockResolvedValue(3);
-
-    await service.endAllActiveSessions();
-
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
-    const query: unknown = prisma.$executeRaw.mock.calls[0]?.[0];
-    if (
-      typeof query !== 'object' ||
-      query === null ||
-      !('sql' in query) ||
-      typeof query.sql !== 'string' ||
-      !('values' in query) ||
-      !Array.isArray(query.values)
-    ) {
-      throw new Error('Expected a parameterized Prisma SQL query');
-    }
-    expect(query.sql).toContain('UPDATE sessions');
-    expect(query.sql).toContain("WHERE status = 'ACTIVE'");
-    expect(query.sql).not.toContain('2026-');
-    expect(query.values).toHaveLength(2);
-    expect(query.values.every((value) => value instanceof Date)).toBe(true);
-    expect(prisma.session.findMany).not.toHaveBeenCalled();
-    expect(prisma.session.update).not.toHaveBeenCalled();
   });
 });

@@ -18,56 +18,32 @@ function parsePythonWsEvents(source: string): Record<string, string> {
   );
 }
 
-function parsePythonProtocolVersion(source: string, sourcePath: string): number {
-  const versionMatch = source.match(/WS_PROTOCOL_VERSION\s*=\s*(\d+)/);
-  if (versionMatch) {
-    return Number(versionMatch[1]);
-  }
-
-  const importedAlias = source.match(
-    /from\s+\.([a-zA-Z0-9_]+)\s+import\s+([A-Z0-9_]+)[\s\S]*?WS_PROTOCOL_VERSION\s*=\s*\2/,
-  );
-  if (importedAlias) {
-    const importedModule = importedAlias[1];
-    const importedName = importedAlias[2];
-    const importedPath = path.resolve(path.dirname(sourcePath), `${importedModule}.py`);
-    if (importedName && existsSync(importedPath)) {
-      const importedSource = readFileSync(importedPath, 'utf-8');
-      const importedVersion = importedSource.match(
-        new RegExp(`^${importedName}\\s*=\\s*(\\d+)`, 'm'),
-      );
-      if (importedVersion) return Number(importedVersion[1]);
-    }
-  }
-
-  throw new Error('Unable to locate WS_PROTOCOL_VERSION in Python protocol file');
-}
-
-const pythonProtocolPath = process.env['BOTPARTY_CLIENT_PROTOCOL_FILE']
+const clientProtocolFile = process.env['BOTPARTY_CLIENT_PROTOCOL_FILE']
   ? path.resolve(process.env['BOTPARTY_CLIENT_PROTOCOL_FILE'])
   : path.resolve(__dirname, '../../../../../botparty-client/botparty_robot/ws_protocol.py');
 
-const canonicalPythonSource = `WS_PROTOCOL_VERSION = ${WS_PROTOCOL_VERSION}\nWS_EVENTS = ${JSON.stringify(WS_EVENTS, null, 2)}\n`;
+// Installed robots use these names. They must not change without a new protocol version.
+const ROBOT_EVENTS = {
+  ERROR: 'error',
+  ROBOT_CLAIM: 'robot:claim',
+  ROBOT_HEARTBEAT: 'robot:heartbeat',
+  ROBOT_TELEMETRY: 'robot:telemetry',
+  ROBOT_ACTIONS_PULL: 'robot:actions:pull',
+  ROBOT_ACTIONS: 'robot:actions',
+  CONTROL_COMMAND: 'control:command',
+  CONTROL_ACK: 'control:ack',
+  CONTROL_EMERGENCY_STOP: 'control:emergency-stop',
+  SERVER_SHUTDOWN: 'server:shutdown',
+};
 
-describe('Python websocket contract', () => {
-  const source = existsSync(pythonProtocolPath)
-    ? readFileSync(pythonProtocolPath, 'utf-8')
-    : canonicalPythonSource;
-
-  it('matches shared websocket event names used by the robot client', () => {
-    expect(parsePythonWsEvents(source)).toMatchObject({
-      ROBOT_CLAIM: WS_EVENTS.ROBOT_CLAIM,
-      ROBOT_HEARTBEAT: WS_EVENTS.ROBOT_HEARTBEAT,
-      ROBOT_TELEMETRY: WS_EVENTS.ROBOT_TELEMETRY,
-      ROBOT_ACTIONS_PULL: WS_EVENTS.ROBOT_ACTIONS_PULL,
-      ROBOT_ACTIONS: WS_EVENTS.ROBOT_ACTIONS,
-      CONTROL_COMMAND: WS_EVENTS.CONTROL_COMMAND,
-      CONTROL_EMERGENCY_STOP: WS_EVENTS.CONTROL_EMERGENCY_STOP,
-      SERVER_SHUTDOWN: WS_EVENTS.SERVER_SHUTDOWN,
-    });
+describe('Robot websocket contract', () => {
+  it('keeps the protocol version and event names of installed robots', () => {
+    expect(WS_PROTOCOL_VERSION).toBe(1);
+    expect(WS_EVENTS).toMatchObject(ROBOT_EVENTS);
   });
 
-  it('shares the websocket protocol version', () => {
-    expect(parsePythonProtocolVersion(source, pythonProtocolPath)).toBe(WS_PROTOCOL_VERSION);
+  // Only where the client repository is checked out next to this one.
+  (existsSync(clientProtocolFile) ? it : it.skip)('matches the event names in the client repository', () => {
+    expect(parsePythonWsEvents(readFileSync(clientProtocolFile, 'utf-8'))).toMatchObject(ROBOT_EVENTS);
   });
 });

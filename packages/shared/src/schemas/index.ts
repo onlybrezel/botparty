@@ -88,10 +88,9 @@ export const updateReportSchema = z.object({ status: z.literal('RESOLVED') });
 // ─── Control Schemas ─────────────────────────────────
 export const controlCommandSchema = z.object({
   commandId: z.string().uuid(),
-  buttonId: z.string().uuid().optional(),
+  buttonId: z.string().uuid().nullish(),
   command: z.string().min(1).max(64),
-  value: z.union([z.number(), z.string(), z.boolean()]).optional(),
-  timestamp: z.number(),
+  value: z.union([z.number(), z.string(), z.boolean()]).nullish(),
 });
 
 // ─── Chat Schemas ────────────────────────────────────

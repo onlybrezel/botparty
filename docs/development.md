@@ -61,8 +61,9 @@ transactions, locks and idempotency stay beside the business mutation that requi
 
 Realtime events enter `BotGateway`, are parsed against shared schemas, and are delegated to the
 handlers in `apps/api/src/gateway`. PostgreSQL is authoritative for durable queue/session data;
-Redis owns cross-instance fan-out, rate limits, short-lived coordination and fenced active-turn
-leases. Do not replace Redis-backed correctness state with process-local state.
+The API runs as one process. Connections, rooms and the current turn are kept in its memory; Redis
+holds what must survive a restart, such as an active emergency stop, and carries events from
+services to the gateway. Services that need to know who is driving use `LiveRobots`.
 
 The wallet is a PostgreSQL ledger. Billing and payout services may call it, but must not update
 balances directly. Object-store writes use compensating deletion/outbox handling so a database

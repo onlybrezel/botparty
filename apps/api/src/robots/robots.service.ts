@@ -20,7 +20,7 @@ import { ChatPersistenceService } from './chat-persistence.service';
 import { RobotCameraService } from './robot-camera.service';
 import { RobotActionQueueService } from './robot-action-queue.service';
 import { readNonNegativeIntegerEnv } from '../common/config-number';
-import { RobotConnections } from './robot-connections';
+import { LiveRobots } from '../gateway/live-robots';
 import { RobotRoomStateHelper, type RobotRoomStateDatabase } from './robot-room-state.helper';
 import {
   RobotWriteHelper,
@@ -143,8 +143,8 @@ export class RobotsService {
       RobotActionQueueService,
       'consumeActionsByRobotId' | 'enqueueAction' | 'enqueueActionForRobot' | 'getPendingActions'
     >,
-    @Inject(RobotConnections)
-    private readonly connections: Pick<RobotConnections, 'disconnectRobot'>,
+    @Inject(LiveRobots)
+    private readonly connections: Pick<LiveRobots, 'disconnectRobot'>,
     @Inject(PlatformUserService)
     private readonly platformUser: Pick<PlatformUserService, 'getPlatformUserId'>,
     @Inject(NotificationsService)

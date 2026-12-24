@@ -83,13 +83,15 @@ describe('LivekitService', () => {
     },
   };
 
+  const live = { setRecording: jest.fn() };
+
   let values: Record<string, string | undefined>;
   let config: { get: jest.Mock; getOrThrow: jest.Mock };
   let service: LivekitService;
 
   function instantiate(overrides: Record<string, string | undefined> = {}) {
     Object.assign(values, overrides);
-    service = new LivekitService(config, prisma);
+    service = new LivekitService(config, prisma, live);
     return service;
   }
 
@@ -229,15 +231,14 @@ describe('LivekitService', () => {
       );
     });
 
-    it('limits controller tokens to two minutes and prevents viewer data publishing', async () => {
-      await service.generateViewerToken(robotId, 'user-1', 'Alice', true);
-      await service.generateViewerToken(robotId, 'user-2', 'Bob', false);
+    it('gives viewers a short token that cannot publish anything', async () => {
+      await service.generateViewerToken(robotId, 'user-1', 'Alice');
       expect(mockTokens[0]?.options).toEqual(
-        expect.objectContaining({ identity: 'user-user-1', ttl: '2m' }),
+        expect.objectContaining({ identity: 'user-user-1', ttl: '15m' }),
       );
-      expect(mockTokens[0]?.grants[0]).toHaveProperty('canPublishData', true);
-      expect(mockTokens[1]?.options).toEqual(expect.objectContaining({ ttl: '15m' }));
-      expect(mockTokens[1]?.grants[0]).toHaveProperty('canPublishData', false);
+      expect(mockTokens[0]?.grants[0]).toEqual(
+        expect.objectContaining({ canPublish: false, canPublishData: false, canSubscribe: true }),
+      );
     });
 
     it('returns public URL overrides and delegates room/participant queries', async () => {
@@ -250,11 +251,20 @@ describe('LivekitService', () => {
       expect(mockRoomService.listParticipants).toHaveBeenCalledWith('one');
     });
 
-    it('revokes a controller and treats an already absent participant as idempotent', async () => {
-      await service.revokeController(robotId, 'user-1');
+    it('removes a banned viewer and treats an absent one as done', async () => {
+      await service.removeViewer(robotId, 'user-1');
       expect(mockRoomService.removeParticipant).toHaveBeenCalledWith(roomName, 'user-user-1');
       mockRoomService.removeParticipant.mockRejectedValueOnce(new Error('not found'));
-      await expect(service.revokeController(robotId, 'user-1')).resolves.toBeUndefined();
+      await expect(service.removeViewer(robotId, 'user-1')).resolves.toBeUndefined();
+    });
+
+    it('removes only the robot when it loses its access', async () => {
+      mockRoomService.listParticipants.mockResolvedValueOnce([
+        defaultParticipant,
+        { identity: 'user-user-1', tracks: [] },
+      ]);
+      await service.removeRobot(robotId);
+      expect(mockRoomService.removeParticipant.mock.calls).toEqual([[roomName, `robot-media:${robotId}:front`]]);
     });
   });
 
@@ -361,8 +371,8 @@ describe('LivekitService', () => {
         return output;
       });
       expect(outputs.map((output) => output.filepath)).toEqual([
-        'sessions/session_unsafe/back-{time}.mp4',
-        'sessions/session_unsafe/front-{time}.mp4',
+        expect.stringMatching(/^sessions\/session_unsafe\/back-\d{4}-\d\d-\d\dT\d{6}\.mp4$/),
+        expect.stringMatching(/^sessions\/session_unsafe\/front-\d{4}-\d\d-\d\dT\d{6}\.mp4$/),
       ]);
       expect(outputs[0]?.output.case).toBe('s3');
       if (outputs[0]?.output.case !== 's3') throw new Error('Expected S3 output');
@@ -375,6 +385,11 @@ describe('LivekitService', () => {
         }),
       );
       expect(prisma.recording.create).toHaveBeenCalledTimes(1);
+      // The stored file name must be the real one, or the replay is never found.
+      expect(prisma.recording.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ objectKey: outputs[1]?.filepath }),
+      });
+      expect(live.setRecording).toHaveBeenCalledWith(robotId, true);
       expect(status.activeCount).toBe(1);
     });
 
@@ -411,6 +426,7 @@ describe('LivekitService', () => {
         data: { endedAt: expect.any(Date) },
       });
       expect(status).toEqual(expect.objectContaining({ active: false, activeCount: 0 }));
+      expect(live.setRecording).toHaveBeenLastCalledWith(robotId, false);
     });
 
     it('stops cleanly when no egress is active and surfaces stop-wait timeouts', async () => {
@@ -620,8 +636,8 @@ describe('LivekitService', () => {
         `${roomName}/default/unsafe_id.mp4`,
       );
       delete values['LIVEKIT_RECORDING_OBJECT_KEY_TEMPLATE'];
-      expect(internal.resolveRecordingObjectKey(roomName, 'front', 'session')).toBe(
-        'sessions/session/front-{time}.mp4',
+      expect(internal.resolveRecordingObjectKey(roomName, 'front', 'session')).toMatch(
+        /^sessions\/session\/front-\d{4}-\d\d-\d\dT\d{6}\.mp4$/,
       );
       const output = internal.buildRecordingFileOutput('recording.mp4', {
         bucket: 'bucket',

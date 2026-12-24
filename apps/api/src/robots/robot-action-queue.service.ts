@@ -1,19 +1,21 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { LiveRobots } from '../gateway/live-robots';
 import { RobotAccessService } from './robot-access.service';
-import { RobotConnections } from './robot-connections';
 import type { RobotActionPayload } from './robots.types';
 import { parseJsonRecord } from '../common/json-value';
 
 @Injectable()
 export class RobotActionQueueService {
+  private readonly logger = new Logger(RobotActionQueueService.name);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: { robot: Pick<PrismaService['robot'], 'findUnique'> },
     @Inject(RedisService) private readonly redis: Pick<RedisService, 'del' | 'expire' | 'lrange' | 'ltrim' | 'rpush'>,
     @Inject(RobotAccessService) private readonly access: Pick<RobotAccessService, 'getStreamPolicy'>,
-    @Inject(RobotConnections) private readonly connections: Pick<RobotConnections, 'actionQueued'>,
+    @Inject(LiveRobots) private readonly live: Pick<LiveRobots, 'actionQueued'>,
   ) {}
 
   async enqueueAction(robotId: string, ownerId: string, payload: RobotActionPayload) {
@@ -70,6 +72,7 @@ export class RobotActionQueueService {
     const existing = this.parseActions(queued).find((entry) => entry['type'] === payload['type']);
 
     if (existing) {
+      await this.sendNow(robotId, payload.type);
       return {
         id: typeof existing['id'] === 'string' ? existing['id'] : randomBytes(8).toString('hex'),
         type: String(existing['type']),
@@ -93,8 +96,14 @@ export class RobotActionQueueService {
     await this.redis.rpush(key, JSON.stringify(action));
     await this.redis.ltrim(key, -50, -1);
     await this.redis.expire(key, 900);
-    await this.connections.actionQueued(robotId, payload.type);
+    await this.sendNow(robotId, payload.type);
     return action;
+  }
+
+  private async sendNow(robotId: string, type: string) {
+    await this.live.actionQueued(robotId, type).catch((error: unknown) => {
+      this.logger.warn(`Action ${type} for robot ${robotId} stays queued: ${(error as Error).message}`);
+    });
   }
 
   private async findRobot(robotId: string) {

@@ -13,7 +13,7 @@ import { WalletService } from '../wallet/wallet.service';
 import { UpdateMeInput, UpdateAdminUserInput } from './users.schema';
 import type { JwtPayload } from '@botparty/shared';
 import { PlatformUserService } from '../wallet/platform-user.service';
-import { RobotConnections } from '../robots/robot-connections';
+import { LiveRobots } from '../gateway/live-robots';
 import { inputError } from '../common/input-error';
 import { StorageDeletionService } from '../storage/storage-deletion.service';
 
@@ -58,8 +58,8 @@ export class UsersService {
     private readonly platformUser: Pick<PlatformUserService, 'getPlatformUserId' | 'isPlatformUser'>,
     @Inject(StorageDeletionService)
     private readonly storageDeletion: Pick<StorageDeletionService, 'enqueue' | 'recordingBucket' | 'thumbnailBucket'>,
-    @Inject(RobotConnections)
-    private readonly connections: Pick<RobotConnections, 'disconnectRobot'>,
+    @Inject(LiveRobots)
+    private readonly connections: Pick<LiveRobots, 'disconnectRobot'>,
   ) {}
 
   async findById(id: string) {

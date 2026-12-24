@@ -1,238 +1,220 @@
 import { TurnHandler } from './turn.handler';
-import type { TurnHandlerContext } from './turn.handler';
-import type { ActiveTurnState } from './gateway-types';
+import type { ActiveTurn } from './gateway-types';
 
-type TurnHandlerParameters = ConstructorParameters<typeof TurnHandler>;
+const ROBOT = {
+  id: 'robot-1',
+  name: 'Rover',
+  slug: 'rover',
+  owner: { username: 'julien' },
+  queueMode: 'FIRST_COME',
+  status: 'ONLINE',
+  maxTurnTime: 60_000,
+};
 
-const makeTurn = (input: Pick<ActiveTurnState, 'sessionId' | 'userId' | 'startedAt' | 'expiresAt'> & Partial<ActiveTurnState>): ActiveTurnState => ({
-  ownerId: 'instance-a',
-  fencingToken: 1,
-  leaseExpiresAt: Date.now() + 15_000,
-  ...input,
-});
-
-const makeContext = (
-  overrides: Partial<Omit<TurnHandlerContext, 'robotClients'>> = {},
-): Omit<TurnHandlerContext, 'robotClients'> & {
-  activeTurns: Map<string, ActiveTurnState>;
-  turnTimeouts: Map<string, ReturnType<typeof setTimeout>>;
-  robotClients: Set<string>;
-} => {
-  const activeTurns = new Map<string, ActiveTurnState>();
-  const turnTimeouts = new Map<string, ReturnType<typeof setTimeout>>();
-  const robotClients = new Set<string>();
-
-  return {
-    activeTurns,
-    turnTimeouts,
-    robotClients,
-    getActiveTurn: jest.fn(async (robotId: string) => activeTurns.get(robotId) ?? null),
-    hasLocalActiveTurn: jest.fn((robotId: string) => activeTurns.has(robotId)),
-    isTurnOwner: jest.fn((state: ActiveTurnState) => state.ownerId === 'instance-a'),
-    acquireActiveTurn: jest.fn(async (robotId: string, state: ActiveTurnState) => {
-      const acquired = makeTurn({ ...state, ownerId: 'instance-a', fencingToken: 2 });
-      activeTurns.set(robotId, acquired);
-      return acquired;
-    }),
-    clearActiveTurn: jest.fn(async (robotId: string) => {
-      const current = activeTurns.get(robotId) ?? null;
-      activeTurns.delete(robotId);
-      return current;
-    }),
-    getTurnTimeout: jest.fn((robotId: string) => turnTimeouts.get(robotId)),
-    setTurnTimeout: jest.fn((robotId: string, timer: ReturnType<typeof setTimeout>) => {
-      turnTimeouts.set(robotId, timer);
-    }),
-    clearTurnTimeout: jest.fn((robotId: string) => {
-      const timer = turnTimeouts.get(robotId);
-      if (timer) {
-        clearTimeout(timer);
-      }
-      turnTimeouts.delete(robotId);
-    }),
+function build() {
+  const queue: string[] = [];
+  const present = new Set<string>();
+  const state = { connected: true, stopped: false };
+  const turns = new Map<string, ActiveTurn>();
+  const ctx = {
+    turns,
+    isRobotConnected: jest.fn(() => state.connected),
+    isStopped: jest.fn(() => state.stopped),
+    isInRoom: jest.fn((_robotId: string, userId: string) => present.has(userId)),
+    viewerCount: jest.fn(() => 3),
     broadcastToRoom: jest.fn(),
     sendRobotStop: jest.fn(),
-    revokeController: jest.fn().mockResolvedValue(undefined),
-    ...overrides,
   };
-};
-
-const mockRobotsService = {
-  findById: jest.fn(),
-  updateStatus: jest.fn().mockResolvedValue(undefined),
-};
-
-const mockSessionsService = {
-  create: jest.fn(),
-  end: jest.fn().mockResolvedValue(undefined),
-  findActiveForTurnRecovery: jest.fn().mockResolvedValue(null),
-};
-
-const mockQueueService = {
-  leave: jest.fn().mockResolvedValue(undefined),
-};
-
-const mockNotifications = {
-  publishSafely: jest.fn().mockResolvedValue(null),
-};
-
-function createHandler(
-  context: TurnHandlerParameters[0],
-  robots: TurnHandlerParameters[1] = mockRobotsService,
-  sessions: TurnHandlerParameters[2] = mockSessionsService,
-  queue: TurnHandlerParameters[3] = mockQueueService,
-  notifications: TurnHandlerParameters[4] = mockNotifications,
-): TurnHandler {
-  return new TurnHandler(context, robots, sessions, queue, notifications);
+  const robots = {
+    findById: jest.fn().mockImplementation(async () => ({ ...ROBOT })),
+    updateStatus: jest.fn().mockResolvedValue(undefined),
+  };
+  let sessionNumber = 0;
+  const sessions = {
+    create: jest.fn().mockImplementation(async () => ({ id: `session-${(sessionNumber += 1)}` })),
+    end: jest.fn().mockResolvedValue(undefined),
+    findActiveForTurnRecovery: jest.fn().mockResolvedValue(null),
+  };
+  const queueService = {
+    getQueue: jest.fn().mockImplementation(async () =>
+      queue.map((userId) => ({ userId, user: { username: `name-${userId}`, displayName: null } })),
+    ),
+    leave: jest.fn().mockImplementation(async (_robotId: string, userId: string) => {
+      const index = queue.indexOf(userId);
+      if (index >= 0) queue.splice(index, 1);
+      return { removed: index >= 0 };
+    }),
+    listQueuedRobotIds: jest.fn().mockImplementation(async () => (queue.length ? ['robot-1'] : [])),
+  };
+  const notifications = { publishSafely: jest.fn().mockResolvedValue(null) };
+  const handler = new TurnHandler(ctx, robots, sessions, queueService, notifications);
+  return { handler, ctx, state, queue, present, turns, robots, sessions, queueService, notifications };
 }
 
 describe('TurnHandler', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
 
-  describe('clearTurnState', () => {
-    it('is a no-op if no active turn exists', async () => {
-      const ctx = makeContext();
-      const handler = createHandler(ctx);
+  it('gives the first person in the queue a turn and tells the room and the next person', async () => {
+    const { handler, ctx, queue, turns, robots, notifications } = build();
+    queue.push('user-1', 'user-2');
 
-      await handler.clearTurnState('robot-1');
+    await handler.sync('robot-1');
 
-      expect(ctx.broadcastToRoom).not.toHaveBeenCalled();
-      expect(ctx.sendRobotStop).not.toHaveBeenCalled();
-    });
-
-    it('broadcasts session end and turn end when active turn exists', async () => {
-      const ctx = makeContext();
-      ctx.activeTurns.set('robot-1', makeTurn({
-        sessionId: 'session-1',
-        userId: 'user-1',
-        startedAt: Date.now() - 5000,
-        expiresAt: Date.now() + 5000,
-      }));
-
-      const handler = createHandler(ctx);
-      await handler.clearTurnState('robot-1', 'timeout');
-
-      expect(ctx.sendRobotStop).toHaveBeenCalledWith('robot-1', 'Turn ended: timeout');
-      expect(ctx.broadcastToRoom).toHaveBeenCalledWith('robot-1', 'session:end', expect.objectContaining({ sessionId: 'session-1' }));
-      expect(ctx.broadcastToRoom).toHaveBeenCalledWith('robot-1', 'queue:turn-end', expect.objectContaining({ reason: 'timeout' }));
-      expect(ctx.activeTurns.has('robot-1')).toBe(false);
-    });
-
-    it('clears turn timeout timer', async () => {
-      const ctx = makeContext();
-      const fakeTimer: ReturnType<typeof setTimeout> = setTimeout(() => {}, 99999);
-      ctx.turnTimeouts.set('robot-1', fakeTimer);
-
-      const handler = createHandler(ctx);
-      await handler.clearTurnState('robot-1');
-
-      expect(ctx.turnTimeouts.has('robot-1')).toBe(false);
-      clearTimeout(fakeTimer);
-    });
+    const start = {
+      sessionId: 'session-1',
+      userId: 'user-1',
+      username: 'name-user-1',
+      expiresAt: Date.now() + 60_000,
+      durationMs: 60_000,
+    };
+    expect(turns.get('robot-1')?.userId).toBe('user-1');
+    expect(ctx.broadcastToRoom).toHaveBeenCalledWith('robot-1', 'session:start', start);
+    expect(ctx.broadcastToRoom).toHaveBeenCalledWith('robot-1', 'queue:turn-start', start);
+    expect(robots.updateStatus).toHaveBeenCalledWith('robot-1', 'BUSY');
+    expect(notifications.publishSafely).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user-1', kind: 'TURN_NOW', actionUrl: '/robot/julien/rover' }),
+    );
+    expect(notifications.publishSafely).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user-2', kind: 'TURN_SOON', actionUrl: '/robot/julien/rover' }),
+    );
+    handler.shutdown();
   });
 
-  describe('syncTurnLifecycle', () => {
-    it('clears turn when queue mode is DISABLED', async () => {
-      const ctx = makeContext();
-      ctx.activeTurns.set('robot-1', makeTurn({
-        sessionId: 's1',
-        userId: 'u1',
-        startedAt: Date.now(),
-        expiresAt: Date.now() + 1000,
-      }));
-      mockRobotsService.findById.mockResolvedValueOnce({ queueMode: 'DISABLED', status: 'ONLINE', maxTurnTime: 60000 });
+  it('starts only one session when many updates arrive at once', async () => {
+    const { handler, queue, sessions } = build();
+    queue.push('user-1');
 
-      const handler = createHandler(ctx);
-      await handler.syncTurnLifecycle('robot-1', []);
+    await Promise.all([handler.sync('robot-1'), handler.sync('robot-1'), handler.sync('robot-1')]);
 
-      expect(ctx.activeTurns.has('robot-1')).toBe(false);
-    });
-
-    it('clears turn when robot is in maintenance', async () => {
-      const ctx = makeContext();
-      ctx.robotClients.add('robot-1');
-      ctx.activeTurns.set('robot-1', makeTurn({
-        sessionId: 's1',
-        userId: 'u1',
-        startedAt: Date.now(),
-        expiresAt: Date.now() + 1000,
-      }));
-      mockRobotsService.findById.mockResolvedValueOnce({ queueMode: 'STANDARD', status: 'MAINTENANCE', maxTurnTime: 60000 });
-
-      const handler = createHandler(ctx);
-      await handler.syncTurnLifecycle('robot-1', []);
-
-      expect(ctx.activeTurns.has('robot-1')).toBe(false);
-    });
-
-    it('starts a new turn for the first queue entry', async () => {
-      const ctx = makeContext();
-      ctx.robotClients.add('robot-1');
-      mockRobotsService.findById.mockResolvedValueOnce({ queueMode: 'STANDARD', status: 'ONLINE', maxTurnTime: 60000 });
-      mockSessionsService.create.mockResolvedValueOnce({ id: 'new-session' });
-
-      const handler = createHandler(ctx);
-      await handler.syncTurnLifecycle('robot-1', [{ userId: 'user-1', user: { username: 'alice' } }]);
-
-      expect(ctx.activeTurns.get('robot-1')?.userId).toBe('user-1');
-      expect(ctx.broadcastToRoom).toHaveBeenCalledWith('robot-1', 'queue:turn-start', expect.objectContaining({ userId: 'user-1' }));
-    });
-
-    it('does nothing if turn already belongs to queue head', async () => {
-      const ctx = makeContext();
-      ctx.robotClients.add('robot-1');
-      ctx.activeTurns.set('robot-1', makeTurn({
-        sessionId: 's1',
-        userId: 'user-1',
-        startedAt: Date.now(),
-        expiresAt: Date.now() + 1000,
-      }));
-      mockRobotsService.findById.mockResolvedValueOnce({ queueMode: 'STANDARD', status: 'ONLINE', maxTurnTime: 60000 });
-
-      const handler = createHandler(ctx);
-      await handler.syncTurnLifecycle('robot-1', [{ userId: 'user-1' }]);
-
-      expect(mockSessionsService.create).not.toHaveBeenCalled();
-      expect(ctx.acquireActiveTurn).not.toHaveBeenCalled();
-    });
-
-    it('does not take over a matching turn owned by another instance', async () => {
-      const sharedTurn: ActiveTurnState = makeTurn({
-        sessionId: 's1',
-        userId: 'user-1',
-        startedAt: Date.now() - 2000,
-        expiresAt: Date.now() + 5000,
-        ownerId: 'instance-b',
-      });
-      const ctx = makeContext({
-        getActiveTurn: jest.fn().mockResolvedValue(sharedTurn),
-        hasLocalActiveTurn: jest.fn().mockReturnValue(false),
-      });
-      ctx.robotClients.add('robot-1');
-      mockRobotsService.findById.mockResolvedValueOnce({ queueMode: 'STANDARD', status: 'ONLINE', maxTurnTime: 60000 });
-
-      const handler = createHandler(ctx);
-      await handler.syncTurnLifecycle('robot-1', [{ userId: 'user-1' }]);
-
-      expect(mockSessionsService.create).not.toHaveBeenCalled();
-    });
+    expect(sessions.create).toHaveBeenCalledTimes(1);
+    handler.shutdown();
   });
 
-  describe('handleTurnTimeout', () => {
-    it('clears turn state and removes user from queue', async () => {
-      const ctx = makeContext();
-      ctx.activeTurns.set('robot-1', makeTurn({
-        sessionId: 's1',
-        userId: 'user-1',
-        startedAt: Date.now(),
-        expiresAt: Date.now() - 1,
-      }));
+  it('stops the robot, saves the statistics and hands over when the time is up', async () => {
+    const { handler, ctx, queue, turns, sessions, queueService } = build();
+    queue.push('user-1', 'user-2');
+    await handler.sync('robot-1');
+    const turn = turns.get('robot-1');
+    if (turn) turn.commands = 7;
 
-      const handler = createHandler(ctx);
-      await handler.handleTurnTimeout('robot-1', 'user-1');
+    await jest.advanceTimersByTimeAsync(60_000);
 
-      expect(mockQueueService.leave).toHaveBeenCalledWith('robot-1', 'user-1');
-      expect(ctx.activeTurns.has('robot-1')).toBe(false);
+    expect(ctx.sendRobotStop).toHaveBeenCalledWith('robot-1', 'Turn ended: timeout');
+    expect(ctx.broadcastToRoom).toHaveBeenCalledWith('robot-1', 'session:end', {
+      sessionId: 'session-1',
+      userId: 'user-1',
     });
+    expect(ctx.broadcastToRoom).toHaveBeenCalledWith('robot-1', 'queue:turn-end', {
+      userId: 'user-1',
+      reason: 'timeout',
+    });
+    expect(sessions.end).toHaveBeenCalledWith('session-1', { totalCommands: 7, peakViewers: 3 });
+    expect(queueService.leave).toHaveBeenCalledWith('robot-1', 'user-1');
+
+    await handler.sync('robot-1');
+    expect(turns.get('robot-1')?.userId).toBe('user-2');
+    handler.shutdown();
+  });
+
+  it('takes the right to drive away before anything else happens', async () => {
+    const { handler, ctx, queue, turns } = build();
+    queue.push('user-1');
+    await handler.sync('robot-1');
+    ctx.sendRobotStop.mockImplementation(() => expect(turns.has('robot-1')).toBe(false));
+
+    await handler.finish('robot-1', 'emergency-stop');
+
+    expect(ctx.sendRobotStop).toHaveBeenCalledTimes(1);
+    expect(queue).toEqual([]);
+    await handler.finish('robot-1', 'clear');
+    expect(ctx.sendRobotStop).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['the queue is switched off', { queueMode: 'DISABLED' }, {}],
+    ['the robot is in maintenance', { status: 'MAINTENANCE' }, {}],
+    ['the robot is gone', {}, { connected: false }],
+    ['the emergency stop is active', {}, { stopped: true }],
+  ])('ends the turn and starts no other while %s', async (_reason, robot, live) => {
+    const { handler, ctx, queue, robots, state, turns } = build();
+    queue.push('user-1');
+    await handler.sync('robot-1');
+    robots.findById.mockResolvedValue({ ...ROBOT, ...robot });
+    Object.assign(state, live);
+
+    await handler.sync('robot-1');
+
+    expect(turns.has('robot-1')).toBe(false);
+    expect(ctx.sendRobotStop).toHaveBeenCalledWith('robot-1', 'Turn ended: clear');
+  });
+
+  it('continues an open session after a server restart and closes a foreign one', async () => {
+    const { handler, queue, sessions, turns } = build();
+    queue.push('user-1');
+    const startedAt = new Date(Date.now() - 20_000);
+    sessions.findActiveForTurnRecovery.mockResolvedValue({ id: 'old', userId: 'user-1', startedAt });
+
+    await handler.sync('robot-1');
+
+    expect(sessions.create).not.toHaveBeenCalled();
+    expect(turns.get('robot-1')).toEqual(
+      expect.objectContaining({ sessionId: 'old', expiresAt: startedAt.getTime() + 60_000 }),
+    );
+    handler.shutdown();
+
+    const other = build();
+    other.queue.push('user-2');
+    other.sessions.findActiveForTurnRecovery.mockResolvedValue({ id: 'old', userId: 'user-1', startedAt });
+    await other.handler.sync('robot-1');
+    expect(other.sessions.end).toHaveBeenCalledWith('old', undefined);
+    expect(other.turns.get('robot-1')?.sessionId).toBe('session-1');
+    other.handler.shutdown();
+  });
+
+  it('removes people from the queue about 10 seconds after they left the page', async () => {
+    const { handler, queue, present, state } = build();
+    state.connected = false;
+    queue.push('user-1', 'user-2');
+    present.add('user-1');
+
+    // Right after a server start nobody is removed.
+    await handler.reconcile();
+    await jest.advanceTimersByTimeAsync(29_000);
+    await handler.reconcile();
+    expect(queue).toEqual(['user-1', 'user-2']);
+
+    await jest.advanceTimersByTimeAsync(1_000);
+    await handler.reconcile();
+    await jest.advanceTimersByTimeAsync(5_000);
+    await handler.reconcile();
+    expect(queue).toEqual(['user-1', 'user-2']);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await handler.reconcile();
+    expect(queue).toEqual(['user-1']);
+  });
+
+  it('forgets a short absence', async () => {
+    const { handler, queue, present, state } = build();
+    state.connected = false;
+    queue.push('user-1');
+    await jest.advanceTimersByTimeAsync(30_000);
+    await handler.reconcile();
+    present.add('user-1');
+    await jest.advanceTimersByTimeAsync(5_000);
+    await handler.reconcile();
+    present.delete('user-1');
+    await jest.advanceTimersByTimeAsync(5_000);
+    await handler.reconcile();
+    expect(queue).toEqual(['user-1']);
+  });
+
+  it('repairs a missed queue update', async () => {
+    const { handler, queue, present, turns } = build();
+    queue.push('user-1');
+    present.add('user-1');
+    await handler.reconcile();
+    expect(turns.get('robot-1')?.userId).toBe('user-1');
+    handler.shutdown();
   });
 });

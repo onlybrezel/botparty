@@ -1,217 +1,161 @@
 import { WS_EVENTS, WS_MIN_SUPPORTED_PROTOCOL_VERSION, WS_PROTOCOL_VERSION } from '@botparty/shared';
 import type { JwtPayload } from '@botparty/shared';
-import type { ModerationService } from '../moderation/moderation.service';
 import type { RobotsService } from '../robots/robots.service';
 import type { WsClient } from './gateway-types';
-import {
-  roomJoinSchema,
-  roomPingSchema,
-} from './gateway-payloads';
+import type { Restriction } from './live-robots';
+import { roomJoinSchema } from './gateway-payloads';
 import type { GatewayRuntimeSupport } from './gateway-runtime.support';
 
 type RoomRuntimePort = Pick<
   GatewayRuntimeSupport,
   | 'broadcastToRoom'
+  | 'clients'
+  | 'isInRoom'
   | 'parseWsPayload'
   | 'resolveSocketUser'
   | 'rooms'
+  | 'saveViewerCount'
+  | 'viewerCount'
+  | 'viewers'
 > & {
   guestSockets: Pick<GatewayRuntimeSupport['guestSockets'], 'canJoin' | 'register' | 'unregister'>;
   logger: Pick<GatewayRuntimeSupport['logger'], 'warn'>;
-  presence: Pick<GatewayRuntimeSupport['presence'], 'refresh' | 'remove' | 'touch'>;
 };
 type RoomRobotsPort = Pick<
   RobotsService,
   'getRecentChatMessages' | 'resolveRoomAccessActorId' | 'validateRoomAccess'
 >;
 
+export interface RoomHandlerContext {
+  getRestriction(robotId: string, userId: string, ip?: string): Promise<Restriction | null>;
+  /** Emergency stop, recording and current turn for the join reply */
+  roomState(robotId: string): Promise<Record<string, unknown>>;
+  /** The last connection of a user left the room */
+  userLeft(robotId: string, userId: string): void;
+}
+
 export class RoomHandler {
   constructor(
     private readonly runtime: RoomRuntimePort,
     private readonly robotsService: RoomRobotsPort,
-    private readonly moderationService: Pick<ModerationService, 'getActiveRestriction'>,
+    private readonly ctx: RoomHandlerContext,
   ) {}
 
   async handleJoin(client: WsClient, data: unknown) {
     const parsed = this.runtime.parseWsPayload(client, data, roomJoinSchema, 'Invalid room join payload');
-    if (!parsed) {
-      return;
-    }
-    client.protocolVersion = parsed.protocolVersion;
+    if (!parsed) return;
 
-    if (client.watchingRobotId) {
-      await this.leaveRoom(client);
-    }
+    this.leaveRoom(client);
 
-    const providedAccessToken = parsed.accessToken?.trim();
-    let authPayload: JwtPayload | null;
+    const { robotId } = parsed;
+    const roomAccessToken = parsed.roomAccessToken ?? undefined;
+    const accessToken = parsed.accessToken?.trim();
+    let user: JwtPayload | null;
     try {
-      authPayload = await this.runtime.resolveSocketUser(providedAccessToken, client.cookieHeader);
+      user = await this.runtime.resolveSocketUser(accessToken, client.cookieHeader);
     } catch (err) {
       this.runtime.logger.warn(`Failed to validate websocket auth for ${client.id}: ${(err as Error).message}`);
-      client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Failed to validate session token' } }));
-      return;
-    }
-    client.authAccessToken = authPayload ? providedAccessToken : undefined;
-
-    this.runtime.guestSockets.unregister(client);
-    client.watchingRobotId = parsed.robotId;
-    const isGuest = authPayload === null;
-    client.isGuest = isGuest;
-
-    if (isGuest && !this.runtime.guestSockets.canJoin(client)) {
-      this.resetViewerIdentity(client);
-      client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Guest connection limit reached for this IP' } }));
+      this.sendError(client, 'Failed to validate session token');
       return;
     }
 
-    if (authPayload === null) {
-      const grantedActorId = await this.robotsService.resolveRoomAccessActorId(parsed.robotId, parsed.roomAccessToken);
-      const derivedGuestId =
-        grantedActorId && grantedActorId.startsWith('guest:')
-          ? grantedActorId.slice('guest:'.length)
-          : client.id.replace(/-/g, '').slice(0, 16);
-      client.userId = `guest:${derivedGuestId}`;
-      client.username = `Guest-${derivedGuestId.slice(0, 6)}`;
-      client.role = undefined;
+    if (!user && !this.runtime.guestSockets.canJoin(client)) {
+      this.sendError(client, 'Guest connection limit reached for this IP');
+      return;
+    }
+
+    let userId: string;
+    if (user) {
+      userId = user.sub;
     } else {
-      client.userId = authPayload.sub;
-      client.username = authPayload.username || `User-${authPayload.sub.slice(0, 6)}`;
-      client.role = authPayload.role;
+      const granted = await this.robotsService.resolveRoomAccessActorId(robotId, roomAccessToken);
+      userId = granted?.startsWith('guest:') ? granted : `guest:${client.id.replace(/-/g, '').slice(0, 16)}`;
     }
 
-    const allowed = await this.robotsService.validateRoomAccess({
-      robotId: parsed.robotId,
-      actorId: client.userId,
-      roomAccessToken: parsed.roomAccessToken,
-    });
-    if (!allowed) {
-      this.resetViewerIdentity(client);
-      client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Room access verification required' } }));
+    if (!(await this.robotsService.validateRoomAccess({ robotId, actorId: userId, roomAccessToken }))) {
+      this.sendError(client, 'Room access verification required');
       return;
     }
 
-    if (isGuest) {
-      this.runtime.guestSockets.register(client);
+    const restriction = await this.ctx.getRestriction(robotId, userId, client.remoteIp);
+    if (restriction?.action === 'BAN') {
+      client.send(JSON.stringify({ event: WS_EVENTS.MOD_BAN, data: { ...restriction, userId } }));
+      return;
     }
 
-    let pendingRestriction:
-      | { event: string; data: unknown }
-      | null = null;
+    const state = await this.ctx.roomState(robotId);
+    // The connection may have closed, or joined another room, while we were checking.
+    if (!this.runtime.clients.has(client.id) || client.watchingRobotId) return;
 
-    if (client.userId) {
-      const restriction = await this.moderationService.getActiveRestriction(parsed.robotId, client.userId);
-      if (restriction) {
-        const action = typeof restriction.action === 'string' ? restriction.action : 'TIMEOUT';
-        const event =
-          action === 'BAN'
-            ? WS_EVENTS.MOD_BAN
-            : action === 'KICK'
-              ? WS_EVENTS.MOD_KICK
-              : WS_EVENTS.MOD_TIMEOUT;
+    client.userId = userId;
+    client.username = user
+      ? user.username || `User-${userId.slice(0, 6)}`
+      : `Guest-${userId.slice('guest:'.length, 'guest:'.length + 6)}`;
+    client.role = user?.role;
+    client.isGuest = !user;
+    client.authAccessToken = user ? accessToken : undefined;
+    client.joinedAt = Date.now();
+    client.watchingRobotId = robotId;
+    if (!user) this.runtime.guestSockets.register(client);
 
-        if (action === 'BAN') {
-          this.resetViewerIdentity(client);
-          client.send(JSON.stringify({ event, data: restriction }));
-          return;
-        }
-
-        pendingRestriction = { event, data: restriction };
-      }
-    }
-
-    const roomClients = this.runtime.rooms.get(parsed.robotId) ?? new Set<string>();
-    roomClients.add(client.id);
-    this.runtime.rooms.set(parsed.robotId, roomClients);
-
-    client.presenceJoinedAt = Date.now();
-    const presenceSnapshot = await this.runtime.presence.refresh(client, parsed.robotId);
-
-    if (presenceSnapshot.focusUserConnections === 1) {
+    const isFirstConnection = !this.runtime.isInRoom(robotId, userId);
+    const room = this.runtime.rooms.get(robotId) ?? new Set<string>();
+    room.add(client.id);
+    this.runtime.rooms.set(robotId, room);
+    this.runtime.saveViewerCount(robotId);
+    if (isFirstConnection) {
       this.runtime.broadcastToRoom(
-        parsed.robotId,
+        robotId,
         WS_EVENTS.PRESENCE_JOIN,
-        { userId: client.userId, username: client.username },
+        { userId, username: client.username },
         client.id,
       );
     }
 
-    client.send(JSON.stringify({ event: WS_EVENTS.PRESENCE_UPDATE, data: { viewers: presenceSnapshot.presenceList } }));
-
-    const history = await this.robotsService.getRecentChatMessages(parsed.robotId);
-    for (const entry of history) {
+    client.send(JSON.stringify({
+      event: WS_EVENTS.PRESENCE_UPDATE,
+      data: { viewers: this.runtime.viewers(robotId) },
+    }));
+    for (const entry of await this.robotsService.getRecentChatMessages(robotId)) {
       client.send(JSON.stringify({ event: WS_EVENTS.CHAT_MESSAGE, data: { ...entry, historical: true } }));
     }
-
-    if (pendingRestriction) {
-      client.send(JSON.stringify({ event: pendingRestriction.event, data: pendingRestriction.data }));
+    if (restriction) {
+      client.send(JSON.stringify({ event: WS_EVENTS.MOD_TIMEOUT, data: { ...restriction, userId } }));
     }
 
     return {
       event: WS_EVENTS.ROOM_JOIN,
       data: {
         ok: true,
-        viewerCount: presenceSnapshot.viewerCount,
+        viewerCount: this.runtime.viewerCount(robotId),
         protocolVersion: WS_PROTOCOL_VERSION,
         minProtocolVersion: WS_MIN_SUPPORTED_PROTOCOL_VERSION,
         clientProtocolVersion: parsed.protocolVersion,
+        ...state,
       },
     };
   }
 
-  async handlePing(client: WsClient, data: unknown) {
-    const parsed = this.runtime.parseWsPayload(client, data, roomPingSchema, 'Invalid room ping payload');
-    if (!parsed) {
-      return;
-    }
-
-    if (!client.watchingRobotId || client.watchingRobotId !== parsed.robotId || !client.userId) {
-      return;
-    }
-
-    await this.runtime.presence.touch(client, parsed.robotId);
-  }
-
-  async leaveRoom(client: WsClient) {
+  leaveRoom(client: WsClient) {
     const robotId = client.watchingRobotId;
-    if (!robotId) {
-      return;
-    }
+    if (!robotId) return;
 
+    client.watchingRobotId = undefined;
+    this.runtime.guestSockets.unregister(client);
     const room = this.runtime.rooms.get(robotId);
     room?.delete(client.id);
-    if (room && room.size === 0) {
-      this.runtime.rooms.delete(robotId);
-    }
+    if (room?.size === 0) this.runtime.rooms.delete(robotId);
+    this.runtime.saveViewerCount(robotId);
 
-    client.watchingRobotId = undefined;
-    if (client.isGuest) {
-      this.runtime.guestSockets.unregister(client);
-    }
-    if (!client.userId) {
-      return;
-    }
-
-    const snapshot = await this.runtime.presence.remove(client, robotId);
-    if (snapshot.focusUserConnections === 0) {
-      this.runtime.broadcastToRoom(robotId, WS_EVENTS.PRESENCE_LEAVE, {
-        userId: client.userId,
-        username: client.username,
-      });
-    }
-    if (snapshot.cleanedStaleEntries) {
-      this.runtime.broadcastToRoom(robotId, WS_EVENTS.PRESENCE_UPDATE, {
-        viewers: snapshot.presenceList,
-      });
-    }
+    if (!client.userId || this.runtime.isInRoom(robotId, client.userId)) return;
+    this.runtime.broadcastToRoom(robotId, WS_EVENTS.PRESENCE_LEAVE, {
+      userId: client.userId,
+      username: client.username,
+    });
+    this.ctx.userLeft(robotId, client.userId);
   }
 
-  private resetViewerIdentity(client: WsClient) {
-    client.watchingRobotId = undefined;
-    client.userId = undefined;
-    client.username = undefined;
-    client.authAccessToken = undefined;
-    client.isGuest = undefined;
-    client.role = undefined;
+  private sendError(client: WsClient, message: string) {
+    client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message } }));
   }
 }

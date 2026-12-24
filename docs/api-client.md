@@ -824,7 +824,7 @@ Responses
 
 #### POST /livekit/token/viewer/{robotId}
 
-Get LiveKit viewer/controller token
+Get LiveKit viewer token
 
 Authentication: bearer
 Operation ID: LivekitController_getViewerToken
@@ -834,7 +834,6 @@ Parameters
 | In | Name | Required | Type | Description |
 | --- | --- | --- | --- | --- |
 | path | robotId | Yes | string |  |
-| query | control | Yes | string |  |
 | query | roomAccessToken | Yes | string |  |
 
 Request Body

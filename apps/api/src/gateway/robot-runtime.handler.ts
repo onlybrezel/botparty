@@ -1,29 +1,23 @@
 import { WS_EVENTS, WS_MIN_SUPPORTED_PROTOCOL_VERSION, WS_PROTOCOL_VERSION } from '@botparty/shared';
-import type { QueueService } from '../queue/queue.service';
 import type { RobotsService } from '../robots/robots.service';
 import {
   emergencyStopSchema,
-  emptyPayloadSchema,
   robotClaimSchema,
   robotTelemetrySchema,
 } from './gateway-payloads';
 import type { GatewayRuntimeSupport } from './gateway-runtime.support';
 import type { WsClient } from './gateway-types';
+import type { Restriction } from './live-robots';
 
-type QueueSnapshot = Awaited<ReturnType<QueueService['getQueue']>>;
 type RobotRuntimeSupportPort = Pick<
   GatewayRuntimeSupport,
-  | 'acquireRobotClaimLock'
   | 'broadcastToRoom'
-  | 'broadcastToRoomLocally'
-  | 'getOpenRobotClient'
+  | 'isRoomModerator'
   | 'parseWsPayload'
   | 'recordRobotHeartbeat'
-  | 'releaseRobotClaimLock'
   | 'resolveRobotSocketIdentity'
   | 'robotClients'
-  | 'transferRobotClaimLock'
-  | 'triggerEmergencyStop'
+  | 'sendToRobot'
 > & { logger: Pick<GatewayRuntimeSupport['logger'], 'debug' | 'error' | 'log' | 'warn'> };
 type RobotRuntimeRobotsPort = Pick<
   RobotsService,
@@ -36,22 +30,28 @@ type RobotRuntimeRobotsPort = Pick<
   | 'validateRobotAuth'
 >;
 
+export interface RobotRuntimeContext {
+  /** The robot is connected: restore its stop state and give it a driver */
+  robotConnected(robotId: string): Promise<void>;
+  currentDriver(robotId: string): string | null;
+  emergencyStop(robotId: string, by: string): void;
+  /** The robot reports that it is locked although we did not know about it */
+  robotReportsStopped(robotId: string): void;
+  getRestriction(robotId: string, userId: string, ip?: string): Promise<Restriction | null>;
+}
+
 export class RobotRuntimeHandler {
   private lastHeartbeatPersistenceWarningAt = 0;
 
   constructor(
     private readonly runtime: RobotRuntimeSupportPort,
     private readonly robotsService: RobotRuntimeRobotsPort,
-    private readonly queueService: Pick<QueueService, 'getQueue'>,
-    private readonly syncTurnLifecycle: (robotId: string, queue: QueueSnapshot) => Promise<void>,
+    private readonly ctx: RobotRuntimeContext,
   ) {}
 
   async handleRobotClaim(client: WsClient, data: unknown) {
     const parsed = this.runtime.parseWsPayload(client, data, robotClaimSchema, 'Invalid robot claim payload');
-    if (!parsed) {
-      return;
-    }
-    client.protocolVersion = parsed.protocolVersion;
+    if (!parsed) return;
 
     try {
       const identity = this.runtime.resolveRobotSocketIdentity(parsed.robotAuthToken);
@@ -63,74 +63,22 @@ export class RobotRuntimeHandler {
           identity.tokenVersion,
         ))
       ) {
-        client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Invalid robot authorization' } }));
-        try {
-          client.close(1008, 'Invalid robot authorization');
-        } catch (closeError) {
-          this.runtime.logger.debug(`Failed to close rejected robot socket: ${String(closeError)}`);
-        }
+        this.sendError(client, 'Invalid robot authorization');
+        client.close(1008, 'Invalid robot authorization');
         return;
       }
       const robot = await this.robotsService.findByIdCached(identity.robotId);
 
-      const existingRobotClient = this.runtime.getOpenRobotClient(robot.id);
-      if (existingRobotClient && existingRobotClient !== client) {
-        const claimLockTransferred = await this.runtime.transferRobotClaimLock(robot.id, existingRobotClient.id, client.id);
-        if (!claimLockTransferred) {
-          this.runtime.logger.warn(`Rejected duplicate robot claim for ${robot.id}`);
-          client.send(
-            JSON.stringify({
-              event: WS_EVENTS.ERROR,
-              data: { message: 'Robot control channel is already connected' },
-            }),
-          );
-          try {
-            client.close(1008, 'Robot already connected');
-          } catch (closeError) {
-            this.runtime.logger.debug(`Failed to close duplicate robot socket: ${String(closeError)}`);
-          }
-          return;
-        }
-
-        this.runtime.logger.warn(`Replacing existing robot realtime socket for ${robot.id}`);
-        this.runtime.robotClients.set(robot.id, client);
-        try {
-          existingRobotClient.close(1012, 'Replaced by newer robot claim');
-        } catch (closeError) {
-          this.runtime.logger.debug(`Failed to close replaced robot socket: ${String(closeError)}`);
-        }
-      } else {
-        const claimLockAcquired = await this.runtime.acquireRobotClaimLock(robot.id, client.id);
-        if (!claimLockAcquired) {
-          this.runtime.logger.warn(`Rejected cross-instance duplicate robot claim for ${robot.id}`);
-          client.send(
-            JSON.stringify({
-              event: WS_EVENTS.ERROR,
-              data: { message: 'Robot control channel is already connected' },
-            }),
-          );
-          try {
-            client.close(1008, 'Robot already connected');
-          } catch (closeError) {
-            this.runtime.logger.debug(`Failed to close cross-instance duplicate socket: ${String(closeError)}`);
-          }
-          return;
-        }
-      }
-
+      // The newest connection wins.
+      const previous = this.runtime.robotClients.get(robot.id);
       client.isRobot = true;
       client.robotId = robot.id;
-      client.watchingRobotId = robot.id;
       this.runtime.robotClients.set(robot.id, client);
+      if (previous && previous !== client) previous.close(1012, 'Replaced by newer robot claim');
 
       await this.robotsService.updateStatus(robot.id, 'ONLINE');
-      const queue = await this.queueService.getQueue(robot.id);
-      await this.syncTurnLifecycle(robot.id, queue);
-      this.runtime.broadcastToRoomLocally(robot.id, WS_EVENTS.QUEUE_UPDATE, { queue });
       this.runtime.broadcastToRoom(robot.id, WS_EVENTS.ROBOT_STATUS, { status: 'ONLINE' });
-      this.runtime.logger.log(`Robot claimed: ${robot.name} (${robot.id})`);
-
-      return {
+      this.runtime.sendToRobot(client, {
         event: WS_EVENTS.ROBOT_CLAIM,
         data: {
           success: true,
@@ -139,19 +87,19 @@ export class RobotRuntimeHandler {
           minProtocolVersion: WS_MIN_SUPPORTED_PROTOCOL_VERSION,
           clientProtocolVersion: parsed.protocolVersion,
         },
-      };
+      });
+      this.runtime.logger.log(`Robot claimed: ${robot.name} (${robot.id})`);
+      await this.ctx.robotConnected(robot.id);
     } catch (err) {
-      if (client.robotId) {
-        await this.runtime.releaseRobotClaimLock(client.robotId, client.id);
-      }
       this.runtime.logger.error('Robot claim error', err);
-      return { event: WS_EVENTS.ERROR, data: { message: 'Claim failed' } };
+      this.sendError(client, 'Claim failed');
+      client.close(1011, 'Claim failed');
     }
   }
 
   handleHeartbeat(client: WsClient) {
     if (client.robotId) {
-      this.runtime.recordRobotHeartbeat(client.robotId, client.id);
+      this.runtime.recordRobotHeartbeat(client.robotId);
       this.robotsService.touchHeartbeat(client.robotId).catch((error: unknown) => {
         const now = Date.now();
         if (now - this.lastHeartbeatPersistenceWarningAt >= 60_000) {
@@ -164,15 +112,14 @@ export class RobotRuntimeHandler {
   }
 
   async handleTelemetry(client: WsClient, data: unknown) {
-    const parsed = this.runtime.parseWsPayload(client, data, robotTelemetrySchema, 'Invalid telemetry payload');
-    if (!parsed) {
-      return;
-    }
-
     if (!client.isRobot || !client.robotId) {
-      client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Only robot clients can send telemetry' } }));
+      this.sendError(client, 'Only robot clients can send telemetry');
       return;
     }
+    const parsed = this.runtime.parseWsPayload(client, data, robotTelemetrySchema, 'Invalid telemetry payload');
+    if (!parsed) return;
+
+    if (parsed.emergencyStopped) this.ctx.robotReportsStopped(client.robotId);
     try {
       await this.robotsService.ingestRobotTelemetryByRobotId(client.robotId, parsed);
     } catch (err) {
@@ -180,45 +127,55 @@ export class RobotRuntimeHandler {
     }
   }
 
-  async handleRobotActionsPull(client: WsClient, data?: unknown) {
-    if (!this.runtime.parseWsPayload(client, data, emptyPayloadSchema, 'Invalid robot action poll payload')) {
-      return;
-    }
-
+  async handleRobotActionsPull(client: WsClient) {
     if (!client.isRobot || !client.robotId) {
-      client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Only robot clients can pull actions' } }));
+      this.sendError(client, 'Only robot clients can pull actions');
       return;
     }
+    await this.sendActions(client);
+  }
 
+  /** Sends everything that is queued and returns the action types. */
+  async sendActions(client: WsClient): Promise<unknown[]> {
+    if (!client.robotId) return [];
     try {
       const payload = await this.robotsService.consumeActionsByRobotId(client.robotId);
-      client.send(JSON.stringify({ event: WS_EVENTS.ROBOT_ACTIONS, data: payload }));
+      this.runtime.sendToRobot(client, { event: WS_EVENTS.ROBOT_ACTIONS, data: payload });
+      return payload.actions.map((action) => action['type']);
     } catch (err) {
-      this.runtime.logger.error('Failed to pull robot actions', err);
+      this.runtime.logger.error('Failed to send robot actions', err);
+      return [];
     }
   }
 
   async handleEmergencyStopMessage(client: WsClient, data: unknown) {
     const parsed = this.runtime.parseWsPayload(client, data, emergencyStopSchema, 'Invalid emergency stop payload');
-    if (!parsed) {
+    if (!parsed) return;
+    const { robotId } = parsed;
+
+    if (client.watchingRobotId !== robotId || !client.userId) {
+      this.sendError(client, 'Join the room before using the emergency stop');
       return;
     }
-
-    if (client.watchingRobotId !== parsed.robotId || !client.userId) {
-      client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Join the room before using E-STOP' } }));
+    if (!(await this.canStop(client, robotId, client.userId))) {
+      this.sendError(client, 'Only the driver, the owner and moderators can use the emergency stop');
       return;
     }
+    this.ctx.emergencyStop(robotId, client.username ?? 'Guest');
+  }
 
-    try {
-      if (client.isGuest) {
-        client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Please sign in to use E-STOP' } }));
-        return;
-      }
+  private async canStop(client: WsClient, robotId: string, userId: string): Promise<boolean> {
+    if (this.ctx.currentDriver(robotId) === userId) return true;
+    const robot = await this.robotsService.findByIdCached(robotId);
+    if (this.runtime.isRoomModerator(client, robot.ownerId)) return true;
+    // Without a queue everyone who may drive is a driver.
+    if (robot.queueMode !== 'DISABLED') return false;
+    const { control } = await this.robotsService.getAccessPolicy(robotId);
+    if (control === 'DISABLED' || (control === 'AUTHENTICATED' && client.isGuest)) return false;
+    return !(await this.ctx.getRestriction(robotId, userId, client.remoteIp));
+  }
 
-      this.runtime.triggerEmergencyStop(parsed.robotId, `Manual E-STOP by ${client.userId}`);
-    } catch (error) {
-      this.runtime.logger.warn(`Failed to validate E-STOP access: ${(error as Error).message}`);
-      client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Failed to validate E-STOP access' } }));
-    }
+  private sendError(client: WsClient, message: string) {
+    client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message } }));
   }
 }

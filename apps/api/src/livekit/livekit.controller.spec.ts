@@ -29,13 +29,10 @@ function buildController() {
     validateRoomAccess: jest.fn().mockResolvedValue(true),
     resolveRoomAccessActorId: jest.fn().mockResolvedValue(null),
     resolveGuestActorId: jest.fn().mockReturnValue(null),
-    getAccessPolicy: jest.fn().mockResolvedValue({ control: 'AUTHENTICATED' }),
   };
-  const queue = {
-    getCurrentControllerUserId: jest.fn().mockResolvedValue(null),
-  };
-  const controller = new LivekitController(livekit, robots, queue);
-  return { controller, livekit, robots, queue };
+  const live = { getRestriction: jest.fn().mockResolvedValue(null) };
+  const controller = new LivekitController(livekit, robots, live);
+  return { controller, livekit, robots, live };
 }
 
 function robot(
@@ -73,7 +70,7 @@ describe('LivekitController access policy', () => {
       const expectedAllowed = visibility !== 'PRIVATE' && video === 'ALL' && accessMode === 'OPEN';
       robots.validateRoomAccess.mockResolvedValue(accessMode === 'OPEN');
 
-      const request = controller.getPublicViewerToken('robot-1');
+      const request = controller.getPublicViewerToken('robot-1', '203.0.113.7');
       if (expectedAllowed) {
         await expect(request).resolves.toEqual({
           token: 'viewer-token',
@@ -83,7 +80,6 @@ describe('LivekitController access policy', () => {
           'robot-1',
           expect.stringMatching(/^guest-/),
           'Guest',
-          false,
         );
       } else {
         await expect(request).rejects.toBeInstanceOf(
@@ -112,7 +108,7 @@ describe('LivekitController access policy', () => {
       robots.resolveRoomAccessActorId.mockResolvedValue('guest:grant-holder');
 
       await expect(
-        controller.getPublicViewerToken('robot-1', 'browser-session', 'room-token'),
+        controller.getPublicViewerToken('robot-1', '203.0.113.7', 'browser-session', 'room-token'),
       ).resolves.toEqual({
         token: 'viewer-token',
         livekitUrl: 'wss://livekit.example.test',
@@ -126,7 +122,6 @@ describe('LivekitController access policy', () => {
         'robot-1',
         'guest-grant-holder',
         'Guest',
-        false,
       );
     },
   );
@@ -136,7 +131,7 @@ describe('LivekitController access policy', () => {
     robots.findById.mockResolvedValue(robot());
     robots.resolveGuestActorId.mockReturnValue('guest:browser-session');
 
-    await controller.getPublicViewerToken('robot-1', 'browser-session');
+    await controller.getPublicViewerToken('robot-1', '203.0.113.7', 'browser-session');
 
     expect(robots.validateRoomAccess).toHaveBeenCalledWith({
       robotId: 'robot-1',
@@ -151,7 +146,7 @@ describe('LivekitController access policy', () => {
       const { controller, robots } = buildController();
       robots.findById.mockResolvedValue({ ...robot(), metadata });
 
-      await expect(controller.getPublicViewerToken('robot-1')).rejects.toThrow(
+      await expect(controller.getPublicViewerToken('robot-1', '203.0.113.7')).rejects.toThrow(
         'Guest video access is disabled',
       );
     },
@@ -189,32 +184,36 @@ describe('LivekitController access policy', () => {
     expect(robots.validateRoomAccess).toHaveBeenCalled();
   });
 
-  it.each([
-    ['not requested', user, 'ENABLED', 'AUTHENTICATED', null, undefined, false],
-    ['control disabled', user, 'ENABLED', 'DISABLED', null, 'true', false],
-    ['owner', { ...user, sub: 'owner-1' }, 'ENABLED', 'AUTHENTICATED', null, 'true', true],
-    ['staff', { ...user, role: Role.MOD }, 'ENABLED', 'AUTHENTICATED', null, 'true', true],
-    ['queue disabled', user, 'DISABLED', 'AUTHENTICATED', null, 'true', true],
-    ['current controller', user, 'ENABLED', 'AUTHENTICATED', 'user-1', 'true', true],
-    ['queued viewer', user, 'ENABLED', 'AUTHENTICATED', 'user-2', 'true', false],
-  ] as const)(
-    'issues the expected data grant when control is %s',
-    async (_case, viewer, queueMode, controlPolicy, currentController, requested, expected) => {
-      const { controller, robots, queue, livekit } = buildController();
-      robots.findById.mockResolvedValue({ ...robot(), queueMode });
-      robots.getAccessPolicy.mockResolvedValue({ control: controlPolicy });
-      queue.getCurrentControllerUserId.mockResolvedValue(currentController);
+  it('lets the owner watch while video is off for everyone else', async () => {
+    const { controller, robots } = buildController();
+    robots.findById.mockResolvedValue(robot('PUBLIC', 'OPEN', 'DISABLED'));
 
-      await controller.getViewerToken('robot-1', viewer, requested);
+    await expect(controller.getViewerToken('robot-1', { ...user, sub: 'owner-1' })).resolves.toEqual(
+      expect.objectContaining({ token: 'viewer-token' }),
+    );
+  });
 
-      expect(livekit.generateViewerToken).toHaveBeenCalledWith(
-        'robot-1',
-        viewer.sub,
-        viewer.username,
-        expected,
-      );
-    },
-  );
+  it('gives banned people no video, guests by address, but does not hide it during a timeout', async () => {
+    const { controller, robots, live, livekit } = buildController();
+    robots.findById.mockResolvedValue(robot());
+    live.getRestriction.mockResolvedValue({ action: 'BAN' });
+
+    await expect(controller.getViewerToken('robot-1', user)).rejects.toThrow('You are banned from this robot');
+    await expect(controller.getPublicViewerToken('robot-1', '::ffff:203.0.113.7')).rejects.toThrow(
+      'You are banned from this robot',
+    );
+    expect(live.getRestriction).toHaveBeenLastCalledWith(
+      'robot-1',
+      expect.stringMatching(/^guest:/),
+      '203.0.113.7',
+    );
+    expect(livekit.generateViewerToken).not.toHaveBeenCalled();
+
+    live.getRestriction.mockResolvedValue({ action: 'TIMEOUT' });
+    await expect(controller.getViewerToken('robot-1', user)).resolves.toEqual(
+      expect.objectContaining({ token: 'viewer-token' }),
+    );
+  });
 
   it('issues publisher tokens only to the robot owner', async () => {
     const allowed = buildController();
