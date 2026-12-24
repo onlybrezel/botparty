@@ -46,6 +46,7 @@ export function useVisibilityPolling(
     const run = async () => {
       if (disposed || running || !navigator.onLine) return;
       running = true;
+      pageLeaving = false;
       try {
         await taskRef.current();
       } catch (error) {
@@ -65,6 +66,11 @@ export function useVisibilityPolling(
       } else {
         schedule();
       }
+    };
+
+    // Safari cancels running requests before it sends pagehide.
+    const handleBeforeUnload = () => {
+      pageLeaving = true;
     };
 
     const handlePageHide = () => {
@@ -95,6 +101,7 @@ export function useVisibilityPolling(
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('pagehide', handlePageHide);
     window.addEventListener('pageshow', handlePageShow);
     window.addEventListener('offline', handleOffline);
@@ -109,6 +116,7 @@ export function useVisibilityPolling(
       disposed = true;
       clearTimer();
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('pageshow', handlePageShow);
       window.removeEventListener('offline', handleOffline);
