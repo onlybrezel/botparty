@@ -190,18 +190,20 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
             )}
           </div>
 
-          {queue && <div className={`mt-3 lg:hidden ${tab === 'chat' ? 'hidden' : ''}`}>{queue}</div>}
+          {queue && <div className={`mt-3 empty:hidden lg:hidden ${tab === 'chat' ? 'hidden' : ''}`}>{queue}</div>}
 
           <div className={`my-6 space-y-3 ${tab === 'chat' ? 'max-lg:hidden' : ''}`}>
             <RoomAbout robot={robot} />
             <div className="flex flex-wrap items-center gap-x-4">
-              <button
-                type="button"
-                onClick={() => openReport({ name: robot.name, robotId: robot.id })}
-                className="text-sm text-[var(--muted-foreground)] underline hover:text-[var(--foreground)]"
-              >
-                Report this robot
-              </button>
+              {!state.isOwner && (
+                <button
+                  type="button"
+                  onClick={() => openReport({ name: robot.name, robotId: robot.id })}
+                  className="text-sm text-[var(--muted-foreground)] underline hover:text-[var(--foreground)]"
+                >
+                  Report this robot
+                </button>
+              )}
               {releaseFeatures.donations && state.signedIn && (
                 <button
                   type="button"
@@ -223,7 +225,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
             tab === 'chat' ? 'h-[max(15rem,calc(100svh-56.25vw-22rem))]' : 'max-lg:hidden'
           }`}
         >
-          {queue && <div className="max-lg:hidden">{queue}</div>}
+          {queue && <div className="empty:hidden max-lg:hidden">{queue}</div>}
           <RobotChatPanel
             messages={state.chat.messages}
             viewerId={state.viewerId}

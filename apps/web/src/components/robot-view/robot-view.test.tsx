@@ -187,7 +187,7 @@ describe('RobotView', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Stop the robot' }));
     expect(FakeSocket.last.sent.at(-1)?.event).toBe('control:emergency-stop');
     FakeSocket.last.receive('robot:emergency-stopped', { robotId: robot.id, by: 'me', at: Date.now() });
-    expect(status()).toHaveTextContent('Stopped by me.');
+    expect(status()).toHaveTextContent('You stopped the robot.');
     expect(screen.queryByRole('button', { name: 'Allow driving again' })).not.toBeInTheDocument();
     view.unmount();
 
@@ -210,22 +210,23 @@ describe('RobotView', () => {
     expect(screen.queryByRole('button', { name: 'Stop the robot' })).not.toBeInTheDocument();
   });
 
-  it('asks for the password while the video is already public and loads the controls afterwards', async () => {
+  it('asks for the password first and loads the video and the controls afterwards', async () => {
     const locked = { ...robot, accessMode: RobotAccessMode.PASSWORD };
     mocks.api.robots.verifyRobotAccess
       .mockRejectedValueOnce(new ApiError('Invalid room password', 403))
       .mockResolvedValueOnce({ token: 'grant' });
     render(<RobotView robot={locked} />);
-    expect(await screen.findByTestId('player')).toBeInTheDocument();
+    const field = await screen.findByLabelText('Room password');
     expect(mocks.api.controls.getControls).not.toHaveBeenCalled();
+    expect(mocks.api.robots.getViewerToken).not.toHaveBeenCalled();
 
-    const field = screen.getByLabelText('Room password');
     fireEvent.change(field, { target: { value: 'nope' } });
     fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Wrong password.');
     fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
     await waitFor(() => expect(mocks.api.controls.getControls).toHaveBeenCalledTimes(1));
     expect(screen.queryByLabelText('Room password')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('player')).toBeInTheDocument();
   });
 
   it('finishes the check for invited people', async () => {

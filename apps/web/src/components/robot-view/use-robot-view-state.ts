@@ -124,11 +124,10 @@ export function useRobotViewState(robot: RobotPublic) {
     isStaff: canModerate,
   });
   const inRoom = hasHydrated && room.access === 'open';
-  const videoIsPublic = policy?.video === 'ALL' && robot.accessMode !== 'LINK_ONLY';
   const videoAllowed = allows(policy?.video);
   const video = useViewerToken({
     robotId: robot.id,
-    enabled: isOnline && hasHydrated && !banned && videoAllowed && (inRoom || videoIsPublic),
+    enabled: isOnline && hasHydrated && !banned && videoAllowed && inRoom,
     userId: signedIn ? userId : null,
     roomAccessToken: room.token,
   });
@@ -518,6 +517,7 @@ export function useRobotViewState(robot: RobotPublic) {
     connection,
     reconnectSeconds: reconnectLeftMs ? Math.ceil(reconnectLeftMs / 1000) : null,
     stoppedBy: emergencyStop?.by ?? null,
+    stoppedByMe: signedIn && emergencyStop?.by === username,
     canReset: canModerate,
     signedIn,
     queueEnabled,
@@ -535,13 +535,14 @@ export function useRobotViewState(robot: RobotPublic) {
   else if (banned) videoText = 'You are banned from this room.';
   else if (policy?.video === 'DISABLED' && !isOwner) videoText = 'Video is turned off for this robot.';
   else if (hasHydrated && !videoAllowed) videoText = 'Sign in to watch.';
-  else if (!inRoom && !videoIsPublic) videoText = '';
+  else if (!inRoom) videoText = '';
   else if (video.openElsewhere) videoText = 'This robot is open in another tab.';
   else if (video.videoMissing) videoText = 'No video from the robot. Retrying…';
 
   return {
     robot,
     signedIn,
+    isOwner,
     isAdmin: isStaff && role === 'ADMIN',
     accessToken,
     robotStatus,

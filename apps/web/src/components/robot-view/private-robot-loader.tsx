@@ -7,6 +7,7 @@ import { api, ApiError } from '@/lib/api';
 import { loginPath } from '@/lib/next-path';
 import { canonicalRobotPath } from '@/lib/robot-route';
 import { useAuth } from '@/lib/store';
+import { useVisibilityPolling } from '@/lib/use-visibility-polling';
 import { OfflineRobotView } from './offline-robot-view';
 import { OnlineRobotViewLoader } from './online-robot-view-loader';
 import { RobotRoomSkeleton } from './robot-room-skeleton';
@@ -23,6 +24,7 @@ export function PrivateRobotLoader({ slug, username = null }: Props) {
   const { accessToken, hasHydrated } = useAuth();
   const [robot, setRobot] = useState<RobotPublic | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isLive = robot?.status === 'ONLINE' || robot?.status === 'BUSY';
 
   useEffect(() => {
     if (!hasHydrated || !accessToken) return;
@@ -52,12 +54,20 @@ export function PrivateRobotLoader({ slug, username = null }: Props) {
     };
   }, [accessToken, hasHydrated, router, slug, username]);
 
+  // The page itself cannot see a private robot come online.
+  useVisibilityPolling(
+    async () => {
+      if (robot) setRobot(await api.robots.getPrivateRobot(robot.owner.username, robot.slug));
+    },
+    { enabled: robot !== null && !isLive, intervalMs: 15_000, runImmediately: false },
+  );
+
   if (hasHydrated && !accessToken) {
     const path = [username, slug].filter(Boolean).map((part) => encodeURIComponent(part ?? '')).join('/');
     return <RoomMessage text="Robot not found or private." signInHref={loginPath(`/robot/${path}`)} />;
   }
   if (robot) {
-    return robot.status === 'ONLINE' || robot.status === 'BUSY' ? (
+    return isLive ? (
       <OnlineRobotViewLoader robot={robot} />
     ) : (
       <OfflineRobotView robot={robot} />
