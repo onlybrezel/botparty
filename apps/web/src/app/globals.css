@@ -3,6 +3,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: dark;
   --background: #09090b;
   --foreground: #f4f4f5;
   --card: #121320;
@@ -29,6 +30,7 @@
 }
 
 html.light {
+  color-scheme: light;
   --background: #f5f7fb;
   --foreground: #0f172a;
   --card: #ffffff;

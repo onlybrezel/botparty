@@ -116,6 +116,7 @@ check_migrations() {
     postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15 >/dev/null
   port="$(docker port "$name" 5432/tcp | sed 's/.*://')"
   until docker exec "$name" pg_isready -h 127.0.0.1 -U botparty -d migration_test >/dev/null 2>&1; do sleep 1; done
+  docker exec "$name" createdb -U botparty migration_test_upgrade
   MIGRATION_TEST_DATABASE_URL="postgresql://botparty:test@127.0.0.1:${port}/migration_test?schema=public" \
     node scripts/verify-prisma-migrations.mjs
 }

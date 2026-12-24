@@ -141,8 +141,8 @@ model User {
   displayName               String?   @db.VarChar(64)
   avatarUrl                 String?   @db.VarChar(512)
   role                      Role      @default(USER)
-  balance                   Int       @default(0) // Reserved for the durable credits ledger. See docs/adr/0005-schema-cleanup-decisions.md.
-  credits                   Int       @default(0) // Exposed in staff and leaderboard flows; intentionally kept. See ADR-0005.
+  balance                   Int       @default(0) // Reserved for the durable credits ledger.
+  credits                   Int       @default(0) // Exposed in staff and leaderboard flows; intentionally kept.
   creditDebt                Int       @default(0)
   financialHold             Boolean   @default(false)
   tokenVersion              Int       @default(0) // For refresh token invalidation
@@ -272,7 +272,7 @@ model RobotAllowedUser {
 
 // ═════════════════════════════════════════════════════
 // TRANSACTION (Virtual Currency)
-// Kept intentionally as the future-proof ledger model. See ADR-0005.
+// Kept intentionally as the future-proof ledger model.
 // ═════════════════════════════════════════════════════
 
 model Transaction {

@@ -117,7 +117,6 @@ logs/
 # Coverage
 coverage/
 .nyc_output/
-.lighthouseci/
 
 # Browser test output
 apps/web/test-results/

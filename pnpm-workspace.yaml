@@ -9,7 +9,6 @@ packages:
 overrides:
   '@babel/core@<=7.29.0': '7.29.7'
   '@grpc/grpc-js': '1.14.5'
-  '@lhci/cli>uuid': '11.1.1'
   '@opentelemetry/core@<2.8.0': '2.9.0'
   'body-parser@<1.20.9': '1.20.9'
   'brace-expansion@<1.1.21': '1.1.21'

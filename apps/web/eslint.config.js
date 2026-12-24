@@ -29,17 +29,4 @@ module.exports = [
       'react-hooks/exhaustive-deps': 'error',
     },
   },
-  {
-    files: ['tests/lighthouse/**/*.cjs'],
-    languageOptions: {
-      sourceType: 'commonjs',
-      globals: {
-        module: 'readonly',
-        process: 'readonly',
-        URL: 'readonly',
-        fetch: 'readonly',
-        window: 'readonly',
-      },
-    },
-  },
 ];
