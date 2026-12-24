@@ -329,6 +329,7 @@ describe('Gateway over real WebSocket connections', () => {
         protocolVersion: 1,
         minProtocolVersion: 1,
         clientProtocolVersion: 1,
+        status: 'OFFLINE',
         emergencyStop: null,
         recording: false,
         turn: null,

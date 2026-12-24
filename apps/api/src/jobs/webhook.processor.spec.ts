@@ -43,7 +43,7 @@ describe('WebhookProcessor', () => {
           payload: { robot: { id: 'robot-1' } },
         },
       }),
-    ).rejects.toThrow('Webhook URL must not target loopback, private, or link-local IP ranges.');
+    ).rejects.toThrow('The URL must be reachable from the internet.');
 
     expect(global.fetch).not.toHaveBeenCalled();
     expect(prisma.robotWebhook.update).toHaveBeenCalledWith({

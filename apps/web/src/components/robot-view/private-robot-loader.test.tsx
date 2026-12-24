@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import type { RobotPublic } from '@botparty/shared';
 import { ApiError } from '@/lib/api';
 import { PrivateRobotLoader } from './private-robot-loader';
@@ -96,6 +96,20 @@ describe('PrivateRobotLoader', () => {
     expect(mocks.setToken).toHaveBeenCalledWith('token');
     expect(mocks.getPrivateRobot).toHaveBeenCalledWith('owner', 'private-bot');
     expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it('opens the room when an offline private robot comes online', async () => {
+    vi.useFakeTimers();
+    try {
+      render(<PrivateRobotLoader slug="private-bot" username="owner" />);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(screen.getByTestId('offline-room')).toBeInTheDocument();
+      mocks.getPrivateRobot.mockResolvedValue({ ...privateRobot, status: 'ONLINE' });
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      expect(screen.getByTestId('online-room')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('loads the interactive view only for connected robots and repairs legacy paths', async () => {

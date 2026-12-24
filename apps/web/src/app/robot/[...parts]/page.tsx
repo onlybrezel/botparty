@@ -19,7 +19,7 @@ async function getRobot(route: {
   slug: string;
 }): Promise<RobotPublic | null> {
   const res = await fetch(buildRobotLookupUrl(getServerApiUrl(), route), {
-    next: { revalidate: 10 },
+    cache: 'no-store',
   });
   // Any other failure is shown as an error, not as a missing robot.
   if (res.status >= 500 || res.status === 429) throw new Error(`Robot lookup failed: ${res.status}`);

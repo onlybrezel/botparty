@@ -130,7 +130,7 @@ export function NeedsAttention() {
             key={report.id}
             actions={
               <>
-                {report.robot ? (
+                {report.robot && !report.robot.takenOffline ? (
                   <Button
                     type="button"
                     variant="destructive"
@@ -163,6 +163,7 @@ export function NeedsAttention() {
             <p className="mt-1 text-xs text-[var(--muted-foreground)]">
               {report.reporter ? `From ${report.reporter.username}, ` : ''}
               {time(report.createdAt)}
+              {report.robot?.takenOffline ? ', robot taken offline' : ''}
             </p>
           </Row>
         )}

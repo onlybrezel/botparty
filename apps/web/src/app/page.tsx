@@ -15,7 +15,7 @@ async function getRobots({ q, tag }: HomeParams): Promise<RobotPublic[] | null> 
   const query = new URLSearchParams({ ...(q ? { q } : {}), ...(tag ? { tag } : {}) });
   try {
     const response = await fetch(`${getServerApiUrl()}/api/v1/robots?${query.toString()}`, {
-      next: { revalidate: 10 },
+      cache: 'no-store',
     });
     return response.ok ? parseJsonArray(await response.json(), isRobotPublic) : null;
   } catch {

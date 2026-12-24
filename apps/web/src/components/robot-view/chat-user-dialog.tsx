@@ -62,7 +62,7 @@ export function ChatUserDialog({
           disabled={busy}
           onClick={() => void run('TIMEOUT')}
         >
-          Mute for 5 minutes
+          Time out for 5 minutes
         </Button>
         <Button
           type="button"
@@ -71,7 +71,7 @@ export function ChatUserDialog({
           disabled={busy}
           onClick={() => void run('UNBAN')}
         >
-          Unban
+          Lift ban or timeout
         </Button>
         <Button type="button" variant="destructive" className="h-11" onClick={() => setConfirmBan(true)}>
           Ban…

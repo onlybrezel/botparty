@@ -29,6 +29,7 @@ export type RoomStatusInput = {
   /** Set when the server told us how long its restart takes. */
   reconnectSeconds: number | null;
   stoppedBy: string | null;
+  stoppedByMe: boolean;
   canReset: boolean;
   signedIn: boolean;
   queueEnabled: boolean;
@@ -91,7 +92,9 @@ export function getRoomStatus(input: RoomStatusInput): RoomStatus {
   }
   if (input.stoppedBy !== null) {
     return {
-      text: `Stopped by ${input.stoppedBy}.`,
+      text:
+        (input.stoppedByMe ? 'You stopped the robot.' : `Stopped by ${input.stoppedBy}.`)
+        + (input.canReset ? '' : ' Only the owner or a moderator can allow driving again.'),
       ...(input.canReset ? { action: { type: 'reset', label: 'Allow driving again' } } : {}),
     };
   }

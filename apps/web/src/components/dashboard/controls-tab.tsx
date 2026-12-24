@@ -215,7 +215,15 @@ export function ControlsTab({ robotId }: { robotId: string }) {
     );
   }
 
+  const keyTaken = (draft: ControlDraft, ownId?: string) => {
+    const key = draft.key.trim().toLowerCase();
+    const other = buttons.find((entry) => entry.id !== ownId && key && entry.hotKey?.toLowerCase() === key);
+    return other ? `The key ${key.toUpperCase()} is already used by ${other.label}.` : null;
+  };
+
   const create = async (draft: ControlDraft) => {
+    const taken = keyTaken(draft);
+    if (taken) return taken;
     try {
       const colour = draft.colour ? { color: draft.colour } : {};
       const created = await api.controls.createControl(robotId, { ...controlFromDraft(draft), ...colour });
@@ -228,6 +236,8 @@ export function ControlsTab({ robotId }: { robotId: string }) {
   };
 
   const update = async (id: string, draft: ControlDraft) => {
+    const taken = keyTaken(draft, id);
+    if (taken) return taken;
     try {
       const updated = await api.controls.updateControl(id, {
         ...controlFromDraft(draft),

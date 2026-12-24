@@ -218,7 +218,7 @@ export class RobotThumbnailService {
   private _requireObjectStorageConfig(): ThumbnailObjectStorageConfig {
     const config = this._objectStorageConfig();
     if (!config) {
-      throw new InternalServerErrorException('Thumbnail object storage is not configured');
+      throw new InternalServerErrorException('Pictures cannot be saved on this server.');
     }
     return config;
   }

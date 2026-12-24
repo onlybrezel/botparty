@@ -44,6 +44,15 @@ describe('ControlsTab', () => {
     });
   });
 
+  it('does not give one key to two buttons', async () => {
+    render(<ControlsTab robotId="robot-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Back' }));
+    fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'W' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save button' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The key W is already used by Forward.');
+    expect(controls.updateControl).not.toHaveBeenCalled();
+  });
+
   it('shows From and To only for a slider', async () => {
     render(<ControlsTab robotId="robot-1" />);
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Forward' }));

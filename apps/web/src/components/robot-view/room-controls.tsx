@@ -123,9 +123,11 @@ export function RoomControls({ state, overlay }: Props) {
         <div className="absolute bottom-16 left-4 z-20 opacity-90">
           <Arrows state={state} />
         </div>
-        <div className="absolute bottom-16 right-4 z-20 flex max-w-[45%] flex-col items-end gap-3">
-          <ExtraButtons state={state} />
-          <StopButton state={state} className="h-20 w-28" />
+        <div className="absolute bottom-16 right-4 top-16 z-20 flex max-w-[45%] flex-col items-end justify-end gap-3">
+          <div className="min-h-0 overflow-y-auto">
+            <ExtraButtons state={state} />
+          </div>
+          <StopButton state={state} className="h-20 w-28 shrink-0" />
         </div>
       </>
     );
@@ -133,8 +135,10 @@ export function RoomControls({ state, overlay }: Props) {
   return (
     <div className="flex flex-col items-center gap-4 sm:flex-row sm:flex-wrap sm:items-end">
       <Arrows state={state} />
-      <StopButton state={state} className="h-16 w-full max-w-xs sm:order-last sm:ml-auto sm:w-36" />
-      <ExtraButtons state={state} />
+      <StopButton state={state} className="h-16 w-full max-w-xs sm:ml-auto sm:w-36" />
+      <div className="empty:hidden sm:basis-full">
+        <ExtraButtons state={state} />
+      </div>
     </div>
   );
 }

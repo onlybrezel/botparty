@@ -226,13 +226,13 @@ function Embed({ robot }: { robot: OwnerRobot }) {
   ).toString();
   const title = robot.name.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
   const code = `<iframe src="${src}" title="${title} on BotParty" loading="lazy" allow="autoplay; fullscreen" style="border:0;width:100%;aspect-ratio:16/9"></iframe>`;
-  const visible = robot.visibility !== 'PRIVATE' && robot.metadata?.access?.video === 'ALL';
+  const visible = robot.visibility !== 'PRIVATE' && robot.accessMode === 'OPEN' && robot.metadata?.access?.video === 'ALL';
   return (
     <Section title="Embed" hint="Put the video on another website.">
       <CopyLine label="embed code" value={code} />
       {visible ? null : (
         <p className="text-sm text-[var(--muted-foreground)]">
-          Visitors see the video only if the robot is public and everyone can watch.
+          Visitors see the video only if everyone can enter and watch.
         </p>
       )}
     </Section>
@@ -364,7 +364,6 @@ const RESTARTS: ReadonlyArray<{ type: OwnerActionType; label: string; done: stri
   { type: 'restart_video', label: 'Restart video', done: 'Restarting the video.' },
   { type: 'restart_control', label: 'Restart controls', done: 'Restarting the controls.' },
   { type: 'restart_chat', label: 'Restart chat', done: 'Restarting the chat.' },
-  { type: 'reset_safety', label: 'Reset emergency stop', done: 'Resetting the emergency stop.' },
 ];
 
 export async function sendAction(robotId: string, type: OwnerActionType, done: string, seconds?: number) {
