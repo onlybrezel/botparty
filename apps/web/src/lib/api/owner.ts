@@ -43,7 +43,7 @@ export type RobotReport = {
   reason: string;
   details?: string | null;
   createdAt: string;
-  robot?: { id: string; name: string; slug: string; owner?: { username: string } | null } | null;
+  robot?: { id: string; name: string; slug: string; takenOffline?: boolean } | null;
   user?: { id: string; username: string } | null;
   reporter?: { id: string; username: string } | null;
 };

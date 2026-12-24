@@ -107,8 +107,4 @@ export class UsersApi {
       expectNoContent: true,
     });
   }
-
-  async getUser(username: string) {
-    return this.req<UserPublic>(`/users/${encodeURIComponent(username)}`);
-  }
 }

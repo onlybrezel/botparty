@@ -16,7 +16,7 @@ export class ModerationApi {
     robotId: string,
     data: {
       targetUserId: string;
-      action: 'TIMEOUT' | 'KICK' | 'BAN' | 'UNBAN' | 'WARN';
+      action: 'TIMEOUT' | 'BAN' | 'UNBAN';
       reason?: string;
       durationSec?: number;
     },
@@ -30,20 +30,9 @@ export class ModerationApi {
   async getModerationOverview(robotId?: string) {
     const qs = robotId ? `?robotId=${encodeURIComponent(robotId)}` : '';
     return this.req<{
-      recentActions: Array<{
-        id: string;
-        action: 'TIMEOUT' | 'KICK' | 'BAN' | 'UNBAN' | 'WARN';
-        reason: string | null;
-        isActive: boolean;
-        expiresAt: string | null;
-        createdAt: string;
-        robot: { id: string; name: string; slug: string };
-        user: { id: string; username: string; displayName: string | null };
-        moderator: { id: string; username: string } | null;
-      }>;
       activeRestrictions: Array<{
         id: string;
-        action: 'TIMEOUT' | 'KICK' | 'BAN' | 'UNBAN' | 'WARN';
+        action: 'TIMEOUT' | 'BAN' | 'UNBAN';
         reason: string | null;
         expiresAt: string | null;
         robot: { id: string; name: string; slug: string };
@@ -60,18 +49,12 @@ export class ModerationApi {
         visibility: 'PUBLIC' | 'UNLISTED' | 'PRIVATE';
         accessMode: 'OPEN' | 'PASSWORD' | 'LINK_ONLY' | 'ALLOWED_USERS';
         queueMode: 'FIRST_COME' | 'VOTING' | 'DISABLED';
-        scheduleStart: string | null;
-        scheduleEnd: string | null;
-        timezone: string;
         maxTurnTime: number;
-        maxViewers: number;
-        maxControllers: number;
         metadata: {
           access?: {
             video?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
             control?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
             chat?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
-            estop?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
           };
           stream?: {
             targetBitrateKbps?: number;
@@ -82,11 +65,8 @@ export class ModerationApi {
         tags: string[];
         owner: { id: string; username: string; displayName: string | null };
       }>;
-      counts: { bans: number; timeouts: number; kicks: number };
     }>(`/moderation/admin/overview${qs}`);
   }
-
-
 
   async getGlobalProfanityOverview() {
     return this.req<{

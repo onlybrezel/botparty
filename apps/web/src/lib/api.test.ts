@@ -190,7 +190,7 @@ describe('API request errors', () => {
     );
     const client = createApiClient('http://app.test');
     client.setToken('access');
-    await expect(client.robots.updateRobot('robot-1', { visibility: 'PUBLIC' })).rejects.toMatchObject({
+    await expect(client.request('/robots/robot-1', { method: 'PUT', body: JSON.stringify({ visibility: 'PUBLIC' }) })).rejects.toMatchObject({
       code: 'GO_LIVE_INCOMPLETE',
       missingSteps: ['camera'],
       field: 'visibility',
