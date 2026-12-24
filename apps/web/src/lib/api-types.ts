@@ -14,6 +14,14 @@ export type {
   RoomAccessGrant,
 } from '@botparty/shared';
 
+export type RobotActionType =
+  | 'restart_video'
+  | 'restart_control'
+  | 'restart_chat'
+  | 'reset_safety'
+  | 'update_client'
+  | 'set_log_stream';
+
 export interface RobotManaged extends RobotPublic {
   claimToken: string | null;
   inviteCode: string | null;
@@ -62,6 +70,7 @@ export interface UserSessionRecord {
   endedAt: string | null;
   durationMs: number | null;
   recordingUrl: string | null;
+  _count?: { recordings: number };
   peakViewers: number;
   totalCommands: number;
   avgLatencyMs: number | null;

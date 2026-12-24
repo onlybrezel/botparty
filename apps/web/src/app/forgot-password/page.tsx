@@ -36,11 +36,11 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-12">
+    <div className="mx-auto max-w-xl px-4 py-12">
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 sm:p-8">
-        <h1 className="text-3xl font-black tracking-tight">Reset password</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Forgot your password?</h1>
         <p className="mt-3 text-sm leading-6 text-[var(--muted-foreground)]">
-          Enter your account email and BotParty will send a reset link if that account exists.
+          Enter your email and we will send you a link to choose a new password.
         </p>
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
@@ -57,7 +57,7 @@ export default function ForgotPasswordPage() {
               onChange={(event) => setEmail(event.target.value)}
               onBlur={() => setTouched(true)}
               aria-invalid={Boolean(emailError)}
-              className={`mt-1 w-full rounded-lg border bg-[var(--background)] px-3 py-2 text-sm outline-none transition ${
+              className={`mt-1 w-full rounded-lg border bg-[var(--background)] px-3 py-2.5 text-base outline-none sm:text-sm transition ${
                 emailError
                   ? 'border-[var(--destructive)] focus:border-[var(--destructive)]'
                   : 'border-[var(--border)] focus:border-[var(--primary)]'
@@ -74,7 +74,7 @@ export default function ForgotPasswordPage() {
           )}
 
           {message && (
-            <div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+            <div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">
               {message}
             </div>
           )}
@@ -84,7 +84,7 @@ export default function ForgotPasswordPage() {
             disabled={loading || !email.trim() || !emailResult.success}
             className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-70"
           >
-            {loading ? 'Sending reset link...' : 'Send reset link'}
+            {loading ? 'Sending…' : 'Send link'}
           </button>
         </form>
 
@@ -93,13 +93,7 @@ export default function ForgotPasswordPage() {
             href="/login"
             className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium"
           >
-            Back to login
-          </Link>
-          <Link
-            href="/docs/getting-started"
-            className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium"
-          >
-            Open docs
+            Back to sign in
           </Link>
         </div>
       </div>

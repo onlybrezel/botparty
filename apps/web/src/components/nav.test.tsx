@@ -47,11 +47,6 @@ vi.mock('@/lib/store', () => ({
   }),
 }));
 
-vi.mock('@/lib/i18n', () => ({
-  defaultLocale: 'en',
-  localizePath: (pathname: string) => pathname,
-}));
-
 describe('Nav', () => {
   it('does not apply delayed analytics consent after its document leaves', async () => {
     let finishConsent!: (value: { productAnalyticsEnabled: boolean }) => void;
@@ -98,11 +93,21 @@ describe('Nav', () => {
   it('renders public navigation and sign-in entry', async () => {
     render(<Nav />);
 
-    await waitFor(() => {
-      expect(screen.getByText('Explore')).toBeInTheDocument();
-    });
-
-    expect(screen.getByText('Leaderboard')).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: 'Robots' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Host a robot' })).toHaveAttribute(
+      'href',
+      '/login?mode=register&next=%2Fdashboard%23new-robot',
+    );
+    expect(screen.queryByText(/leaderboard|pricing|wallet/i)).not.toBeInTheDocument();
+  });
+
+  it('restores the session but shows no menu inside an embed', async () => {
+    restoreSessionMock.mockClear();
+    usePathnameMock.mockReturnValue('/embed/olivia/rover-one');
+    const { container } = render(<Nav />);
+    await waitFor(() => expect(restoreSessionMock).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+    usePathnameMock.mockReturnValue('/');
   });
 });

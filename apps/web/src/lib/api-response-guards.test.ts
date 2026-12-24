@@ -3,7 +3,7 @@ import { isRobotPublic, parseJsonArray } from './api-response-guards';
 const publicRobot = {
   id: 'robot-id', name: 'Test Robot', slug: 'test-robot', description: null,
   thumbnailUrl: null, status: 'OFFLINE', visibility: 'PUBLIC', accessMode: 'OPEN',
-  queueMode: 'FIRST_COME', maxTurnTime: 60000, maxViewers: 1000, maxControllers: 10,
+  queueMode: 'FIRST_COME', maxTurnTime: 60000,
   tags: ['test'], viewerCount: 0, createdAt: '2026-10-19T00:00:00.000Z',
   owner: { id: 'owner-id', username: 'admin', displayName: 'Administrator', avatarUrl: null },
 };

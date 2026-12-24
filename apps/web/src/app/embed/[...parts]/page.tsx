@@ -21,16 +21,11 @@ async function getRobot(username: string | null, slug: string): Promise<RobotPub
     ? `${apiUrl}/api/v1/robots/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`
     : `${apiUrl}/api/v1/robots/${encodeURIComponent(slug)}`;
 
-  try {
-    const res = await fetch(endpoint, { next: { revalidate: 10 } });
-    if (!res.ok) {
-      return null;
-    }
-    const payload: unknown = await res.json();
-    return isRobotPublic(payload) ? payload : null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(endpoint, { next: { revalidate: 10 } });
+  if (res.status >= 500 || res.status === 429) throw new Error(`Robot lookup failed: ${res.status}`);
+  if (!res.ok) return null;
+  const payload: unknown = await res.json();
+  return isRobotPublic(payload) ? payload : null;
 }
 
 export async function generateMetadata({
@@ -44,7 +39,7 @@ export async function generateMetadata({
     return { title: 'Embedded robot' };
   }
 
-  const robot = await getRobot(parsed.username, parsed.slug);
+  const robot = await getRobot(parsed.username, parsed.slug).catch(() => null);
   return {
     title: robot ? `${robot.name} embed` : 'Embedded robot',
     robots: {

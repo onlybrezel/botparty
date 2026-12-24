@@ -1,0 +1,67 @@
+import { getRoomStatus, type RoomStatusInput } from './room-status';
+
+const free: RoomStatusInput = {
+  robotName: 'Rover One',
+  offline: false,
+  restriction: null,
+  access: 'open',
+  connection: 'open',
+  reconnectSeconds: null,
+  stoppedBy: null,
+  canReset: false,
+  signedIn: true,
+  queueEnabled: true,
+  drivingAllowed: true,
+  isDriver: false,
+  driverName: null,
+  turnLeftMs: null,
+  waitingPosition: 0,
+  maxTurnTimeMs: 60_000,
+  turnJustEnded: false,
+};
+
+describe('getRoomStatus', () => {
+  it.each<[string, Partial<RoomStatusInput>, string, string | undefined]>([
+    ['guest', { signedIn: false, drivingAllowed: false }, 'Sign in to drive this robot.', 'Sign in to drive'],
+    ['free', {}, 'Nobody is driving.', 'Drive this robot'],
+    ['in use', { driverName: 'alice', turnLeftMs: 42_000 }, 'alice is driving · 0:42 left', 'Join queue'],
+    [
+      'waiting',
+      { driverName: 'alice', turnLeftMs: 20_000, waitingPosition: 2 },
+      'You are number 2 · about 1 min',
+      'Leave queue',
+    ],
+    ['next', { driverName: 'alice', turnLeftMs: 5000, waitingPosition: 1 }, 'You are next · about 1 min', 'Leave queue'],
+    ['own turn', { isDriver: true, turnLeftMs: 58_000 }, ' · 0:58 left', 'End turn'],
+    ['turn over', { turnJustEnded: true, driverName: 'bob' }, 'Your turn is over.', 'Drive again'],
+    ['stopped', { stoppedBy: 'alice' }, 'Stopped by alice.', undefined],
+    ['stopped for the owner', { stoppedBy: 'alice', canReset: true }, 'Stopped by alice.', 'Allow driving again'],
+    ['connection lost', { connection: 'lost' }, 'Connection lost. Reconnecting…', undefined],
+    [
+      'server restart',
+      { connection: 'lost', reconnectSeconds: 9 },
+      'Connection lost. Reconnecting in 9 s.',
+      undefined,
+    ],
+    ['offline', { offline: true }, 'Rover One is offline.', 'See live robots'],
+    ['password', { access: 'password' }, 'This room needs a password.', undefined],
+    ['not invited', { access: 'denied' }, 'Only invited people can enter this room.', 'See live robots'],
+    ['banned', { restriction: { action: 'BAN', expiresAt: null } }, 'You are banned from this room.', 'See live robots'],
+    [
+      'muted',
+      { restriction: { action: 'TIMEOUT', expiresAt: null } },
+      "You can't chat or drive right now.",
+      undefined,
+    ],
+    ['no queue', { queueEnabled: false, isDriver: true }, 'Everyone can drive.', undefined],
+    ['driving off', { drivingAllowed: false }, 'Driving is turned off for this robot.', undefined],
+  ])('%s', (_name, change, text, label) => {
+    const status = getRoomStatus({ ...free, ...change });
+    expect(status.text).toBe(text);
+    expect(status.action?.label).toBe(label);
+  });
+
+  it('puts "Your turn" in front of the time', () => {
+    expect(getRoomStatus({ ...free, isDriver: true, turnLeftMs: 58_000 }).strong).toBe('Your turn');
+  });
+});

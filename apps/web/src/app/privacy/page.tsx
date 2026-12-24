@@ -37,7 +37,7 @@ const dataFlowRows = [
     retention: 'Access cookie: 15 minutes; refresh cookie: 7 days; room grants: browser session',
   },
   {
-    data: 'Robot metadata, access settings, schedule, webhooks, thumbnails',
+    data: 'Robot metadata, access settings, webhooks, thumbnails',
     purpose: 'Host setup, room access control, media presentation, operator tooling',
     storage: 'PostgreSQL robots tables, object storage for thumbnails',
     retention: 'Until robot deletion or account deletion, then cleanup jobs remove dependent objects',

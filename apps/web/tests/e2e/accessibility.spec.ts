@@ -6,15 +6,12 @@ import { signIn, type E2ERole } from './support/auth';
 const ROUTES = [
   '/',
   '/login',
-  '/leaderboard',
   '/status',
   '/imprint',
   '/cookies',
   '/privacy',
   '/terms',
-  '/pricing',
-  '/explore',
-  '/explore/search?q=Test',
+  '/?q=Test',
   '/forgot-password',
   '/reset-password',
   '/verify-email',
@@ -74,7 +71,7 @@ for (const route of ROUTES) {
 }
 
 const authenticatedRoutes: Array<{ role: E2ERole; routes: string[] }> = [
-  { role: 'owner', routes: ['/dashboard', '/wallet', '/settings', '/sessions'] },
+  { role: 'owner', routes: ['/dashboard', '/settings', '/sessions'] },
   { role: 'moderator', routes: ['/mod'] },
   { role: 'admin', routes: ['/mod', '/mod/analytics'] },
 ];

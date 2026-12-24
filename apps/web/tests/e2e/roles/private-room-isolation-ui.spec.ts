@@ -6,7 +6,7 @@ async function registerThroughTheForm(
   username: string,
   email: string,
 ) {
-  await page.goto('/login');
+  await page.goto(`/login?next=${encodeURIComponent('/dashboard#new-robot')}`);
   await waitForLoginForm(page);
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.getByLabel('Username').fill(username);
@@ -52,7 +52,6 @@ test('a private room created in the UI stays hidden from another signed-in owner
   if (!privateRoomHref) throw new Error('Private room link was not found');
   await page.goto(privateRoomHref);
 
-  await expect(page.getByRole('heading', { name: 'Private robot' })).toBeVisible();
-  await expect(page.getByText('Robot not found', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Robot not found or private.' })).toBeVisible();
   await expect(page.getByText(robotName)).toHaveCount(0);
 });

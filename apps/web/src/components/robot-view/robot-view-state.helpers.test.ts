@@ -1,8 +1,8 @@
 import {
   buildWidgetControlGroups,
+  clearStoredRoomAccessToken,
   getErrorMessage,
   getQueuePosition,
-  getRoomAccessGateState,
   isRobotOnline,
   loadStoredChatMessages,
   loadStoredRoomAccessToken,
@@ -71,6 +71,9 @@ describe('robot-view state helpers', () => {
   it('maps errors, online states, and queue positions', () => {
     expect(getErrorMessage(new Error('specific'), 'fallback')).toBe('specific');
     expect(getErrorMessage('bad', 'fallback')).toBe('fallback');
+    expect(getErrorMessage(new Error('CSRF token mismatch'), 'fallback')).toBe(
+      "That didn't work. Reload the page.",
+    );
     expect(isRobotOnline('ONLINE')).toBe(true);
     expect(isRobotOnline('BUSY')).toBe(true);
     expect(isRobotOnline('OFFLINE')).toBe(false);
@@ -105,6 +108,8 @@ describe('robot-view state helpers', () => {
     const recent = { userId: 'new', username: 'New', content: 'new', timestamp: now - 1000 };
     localStorage.setItem('botparty.chat.robot', JSON.stringify([recent]));
     expect(loadStoredChatMessages('robot')).toEqual([recent]);
+    localStorage.setItem('botparty.chat.robot', JSON.stringify([{ ...recent, delivery: 'sending' }]));
+    expect(loadStoredChatMessages('robot')).toEqual([{ ...recent, delivery: 'failed' }]);
     localStorage.setItem('botparty.chat.robot', '{');
     expect(loadStoredChatMessages('robot')).toEqual([]);
   });
@@ -120,6 +125,8 @@ describe('robot-view state helpers', () => {
     expect(loadStoredRoomAccessToken('robot')).toBeNull();
     saveStoredRoomAccessToken('robot', 'grant');
     expect(loadStoredRoomAccessToken('robot')).toBe('grant');
+    clearStoredRoomAccessToken('robot');
+    expect(loadStoredRoomAccessToken('robot')).toBeNull();
 
     const localSet = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
       throw new Error('quota');
@@ -201,48 +208,6 @@ describe('robot-view state helpers', () => {
     expect(groups.extraButtonControls.map((entry) => entry.id)).toEqual(['plain']);
     expect(groups.sliderControls.map((entry) => entry.button.id)).toEqual(['slider']);
     expect(groups.xyControls.map((entry) => entry.button.id)).toEqual(['xy']);
-  });
-
-  it('blocks guest viewer token refresh when the room gate still needs auth', () => {
-    expect(
-      getRoomAccessGateState({
-        accessMode: 'ALLOWED_USERS',
-        accessToken: null,
-        roomAccessToken: null,
-        guestVideoAllowed: false,
-      }).shouldBlockViewerToken,
-    ).toBe(true);
-
-    expect(
-      getRoomAccessGateState({
-        accessMode: 'PASSWORD',
-        accessToken: null,
-        roomAccessToken: null,
-        guestVideoAllowed: true,
-      }).shouldBlockViewerToken,
-    ).toBe(false);
-
-    expect(
-      getRoomAccessGateState({
-        accessMode: 'LINK_ONLY',
-        accessToken: 'access',
-        roomAccessToken: null,
-        guestVideoAllowed: true,
-      }),
-    ).toEqual({
-      passwordGateMissing: false,
-      allowlistGateMissing: false,
-      linkGateMissing: true,
-      shouldBlockViewerToken: true,
-    });
-    expect(
-      getRoomAccessGateState({
-        accessMode: 'OPEN',
-        accessToken: null,
-        roomAccessToken: null,
-        guestVideoAllowed: false,
-      }).shouldBlockViewerToken,
-    ).toBe(false);
   });
 
   it('throttles repeated toast keys within the configured interval', () => {

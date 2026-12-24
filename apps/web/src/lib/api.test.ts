@@ -152,6 +152,7 @@ describe('API request errors', () => {
   it('keeps public viewer-token requests anonymous and does not start a session refresh', async () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: 'csrf-1' }))
       .mockResolvedValueOnce(jsonResponse({ message: 'Guest video unavailable' }, 401));
     const client = createApiClient('http://app.test');
     client.setToken('signed-in-access-token');
@@ -160,8 +161,52 @@ describe('API request errors', () => {
       status: 401,
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [, request] = fetchMock.mock.calls[0] ?? [];
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [, request] = fetchMock.mock.calls[1] ?? [];
     expect(request?.headers).not.toHaveProperty('Authorization');
+    expect(request?.headers).toMatchObject({ 'X-CSRF-Token': 'csrf-1' });
+  });
+
+  it('gets a fresh security token when the old one is rejected', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: 'old' }))
+      .mockResolvedValueOnce(jsonResponse({ message: 'CSRF token mismatch' }, 403))
+      .mockResolvedValueOnce(jsonResponse({ csrfToken: 'new' }))
+      .mockResolvedValueOnce(jsonResponse({ token: 'video', livekitUrl: 'wss://video.test' }, 201));
+
+    await expect(
+      createApiClient('http://app.test').robots.getPublicViewerToken('robot-1'),
+    ).resolves.toMatchObject({ token: 'video' });
+    expect(fetchMock.mock.calls[3]?.[1]?.headers).toMatchObject({ 'X-CSRF-Token': 'new' });
+  });
+
+  it('exposes the missing steps and the field of a rejected request', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      jsonResponse(
+        { code: 'GO_LIVE_INCOMPLETE', message: 'Not ready yet', missingSteps: ['camera'], field: 'visibility' },
+        400,
+      ),
+    );
+    const client = createApiClient('http://app.test');
+    client.setToken('access');
+    await expect(client.robots.updateRobot('robot-1', { visibility: 'PUBLIC' })).rejects.toMatchObject({
+      code: 'GO_LIVE_INCOMPLETE',
+      missingSteps: ['camera'],
+      field: 'visibility',
+    });
+  });
+
+  it('does not repeat the API prefix in replay links', () => {
+    const client = createApiClient('http://app.test');
+    expect(
+      client.moderation.getAdminRecordingStreamUrl({
+        fileName: 'a.mp4',
+        playbackPath: '/api/v1/moderation/admin/recordings/a.mp4/signed?expires=1&signature=x',
+      }),
+    ).toBe('http://app.test/api/v1/moderation/admin/recordings/a.mp4/signed?expires=1&signature=x');
+    expect(client.moderation.getAdminRecordingStreamUrl('a b.mp4')).toBe(
+      'http://app.test/api/v1/moderation/admin/recordings/a%20b.mp4',
+    );
   });
 });

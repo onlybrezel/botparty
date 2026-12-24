@@ -13,8 +13,8 @@ test('public desktop pages remain visually stable in light and dark themes', asy
   await expect(page).toHaveScreenshot('reset-password-missing-token-light.png', { fullPage: true });
 
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
-  await page.goto('/explore');
-  await expect(page).toHaveScreenshot('explore-desktop-dark.png', { fullPage: true });
+  await page.goto('/');
+  await expect(page).toHaveScreenshot('home-desktop-dark.png', { fullPage: true });
 });
 
 test('mobile navigation and login remain visually stable', async ({ page }) => {
@@ -45,10 +45,6 @@ test('owner dashboard and admin console remain visually stable', async ({ page }
   await page.getByRole('button', { name: 'Notifications', exact: true }).click();
   await expect(page).toHaveScreenshot('notifications-dialog-desktop-dark.png');
   await page.keyboard.press('Escape');
-
-  await page.goto('/sessions');
-  await expect(page.locator('article').first()).toBeVisible();
-  await expect(page).toHaveScreenshot('owner-sessions-large-desktop-dark.png', { fullPage: true });
 
   await signOut(page);
   await signIn(page, 'admin');

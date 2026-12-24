@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import Script from 'next/script';
 import './globals.css';
-import { defaultLocale, localizePath } from '@/lib/i18n';
+import { defaultLocale } from '@/lib/i18n';
 import Nav from '@/components/nav';
+import { SiteFooter } from '@/components/site-footer';
 import { ThemeController } from '@/components/theme-controller';
 import { ToastStack } from '@/components/ui/toast-stack';
 
@@ -14,7 +14,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   metadataBase: new URL('https://botparty.live'),
   title: { default: 'BotParty', template: '%s | BotParty' },
-  description: 'Watch, queue, and drive real internet-connected robots from your browser.',
+  description: 'Pick a robot, wait for your turn and drive it from your browser.',
   keywords: ['robot', 'teleoperation', 'webrtc', 'livekit', 'remote control', 'robotics'],
   icons: {
     icon: [
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
   },
   openGraph: {
     title: 'BotParty',
-    description: 'Watch, queue, and drive real internet-connected robots from your browser.',
+    description: 'Pick a robot, wait for your turn and drive it from your browser.',
     type: 'website',
     url: 'https://botparty.live',
     siteName: 'BotParty',
@@ -45,17 +45,15 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'BotParty',
-    description: 'Watch, queue, and drive real internet-connected robots from your browser.',
+    description: 'Pick a robot, wait for your turn and drive it from your browser.',
     images: ['/brand/og-default.png'],
   },
   manifest: '/manifest.webmanifest',
 };
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const locale = defaultLocale;
-
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html lang={defaultLocale} suppressHydrationWarning>
       <head>
         <Script id="theme-bootstrap" strategy="beforeInteractive" suppressHydrationWarning>
           {`(() => {
@@ -96,7 +94,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to main content
         </a>
         <noscript>
-          <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
             BotParty needs JavaScript for live video, chat, and robot controls.
           </div>
         </noscript>
@@ -104,33 +102,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Nav />
         <ToastStack />
         <main id="main-content" tabIndex={-1} className="flex-1">{children}</main>
-        <footer className="border-t border-[var(--border)] bg-[var(--background)]/96">
-          <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-6 text-sm text-[var(--muted-foreground)] sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-            <div>
-              <p className="font-semibold text-[var(--foreground)]">BotParty</p>
-            </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs">
-              <Link href={localizePath('/terms', locale)} prefetch={false} className="transition hover:text-[var(--foreground)]">
-                Terms of Service
-              </Link>
-              <Link href={localizePath('/privacy', locale)} prefetch={false} className="transition hover:text-[var(--foreground)]">
-                Privacy Policy
-              </Link>
-              <Link href={localizePath('/imprint', locale)} prefetch={false} className="transition hover:text-[var(--foreground)]">
-                Imprint
-              </Link>
-              <Link href={localizePath('/cookies', locale)} prefetch={false} className="transition hover:text-[var(--foreground)]">
-                Cookie Notice
-              </Link>
-              <Link href={localizePath('/status', locale)} prefetch={false} className="transition hover:text-[var(--foreground)]">
-                Status
-              </Link>
-              <Link href={localizePath('/docs/robot-setup', locale)} prefetch={false} className="transition hover:text-[var(--foreground)]">
-                Robot Setup
-              </Link>
-            </div>
-          </div>
-        </footer>
+        <SiteFooter />
       </body>
     </html>
   );

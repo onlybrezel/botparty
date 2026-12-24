@@ -5,11 +5,11 @@ import Image from 'next/image';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { ChevronDown, Menu, X } from 'lucide-react';
 import { AUTH_SYNC_STORAGE_KEY, useAuth } from '@/lib/store';
 import { api } from '@/lib/api';
-import { Badge } from '@/components/ui/badge';
-import { defaultLocale, localizePath } from '@/lib/i18n';
+import { loginPath } from '@/lib/next-path';
+import { paymentsEnabled } from '@/lib/release-features';
 import { usePreferences } from '@/lib/preferences';
 
 const NotificationCenter = dynamic(
@@ -28,10 +28,10 @@ export default function Nav() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [balance, setBalance] = useState<number | null>(null);
+  const [hasRecordings, setHasRecordings] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const userMenuButtonRef = useRef<HTMLButtonElement>(null);
-  const theme = usePreferences((state) => state.theme);
   const productAnalyticsEnabled = usePreferences((state) => state.productAnalyticsEnabled);
   const updatePreference = usePreferences((state) => state.updatePreference);
 
@@ -128,6 +128,7 @@ export default function Nav() {
 
     const closeOpenMenu = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      event.preventDefault();
 
       if (dropdownOpen) {
         setDropdownOpen(false);
@@ -144,7 +145,7 @@ export default function Nav() {
   }, [dropdownOpen, menuOpen]);
 
   useEffect(() => {
-    if (!mounted || !accessToken) {
+    if (!paymentsEnabled || !mounted || !accessToken) {
       setBalance(null);
       return;
     }
@@ -183,91 +184,103 @@ export default function Nav() {
     };
   }, [accessToken, mounted, pathname]);
 
-  const localized = (href: string) => localizePath(href, defaultLocale);
-  const isActive = (href: string) => {
-    const target = localized(href);
-    return pathname === target || pathname.startsWith(`${target}/`);
-  };
+  const accountMenuOpen = menuOpen || dropdownOpen;
+  useEffect(() => {
+    if (!accountMenuOpen || !accessToken) return;
+    let cancelled = false;
+    void api.sessions
+      .getMySessions()
+      .then((sessions) => {
+        if (!cancelled) setHasRecordings(sessions.some((session) => (session._count?.recordings ?? 0) > 0));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [accessToken, accountMenuOpen]);
+
+  if (pathname.startsWith('/embed/')) return null;
+
+  const signedIn = mounted && Boolean(accessToken) && Boolean(username);
+  const isStaff = role === 'ADMIN' || role === 'MOD';
   const navLinks = [
-    { href: '/', label: 'Home', active: pathname === '/' || pathname === `/${defaultLocale}` },
-    { href: '/explore', label: 'Explore', active: isActive('/explore') },
-    { href: '/leaderboard', label: 'Leaderboard', active: isActive('/leaderboard') },
-    { href: '/pricing', label: 'Pricing', active: isActive('/pricing') },
+    { href: '/', label: 'Robots', active: pathname === '/' || pathname.startsWith('/robot/') },
+    {
+      href: signedIn ? '/dashboard#new-robot' : loginPath('/dashboard#new-robot', 'register'),
+      label: 'Host a robot',
+      active: false,
+    },
   ];
+  const accountLinks = [
+    { href: '/dashboard', label: 'My robots' },
+    ...(hasRecordings ? [{ href: '/sessions', label: 'My recordings' }] : []),
+    ...(paymentsEnabled
+      ? [{ href: '/wallet', label: balance === null ? 'Wallet' : `Wallet · ${balance.toLocaleString()} credits` }]
+      : []),
+    ...(isStaff ? [{ href: '/mod', label: 'Moderation' }, { href: '/status', label: 'Status' }] : []),
+    { href: '/settings', label: 'Settings' },
+  ];
+  const signOut = () => {
+    void api.auth.logout().catch((error: unknown) => {
+      console.error('Server logout failed; clearing the local session', error);
+    }).finally(() => {
+      api.setToken(null);
+      logout();
+      setDropdownOpen(false);
+      setMenuOpen(false);
+    });
+  };
+  const signInClass =
+    'rounded-lg bg-[var(--primary)] px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-[var(--primary-hover)]';
 
   return (
-    <header className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)]/92 backdrop-blur-md">
+    <header
+      data-site-header
+      className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)]/92 backdrop-blur-md"
+    >
       {mounted && accessToken && productAnalyticsEnabled ? <WebVitalsReporter /> : null}
-      <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <Link href={localized('/')} prefetch={false} className="flex items-center gap-2 text-base font-bold tracking-tight">
-          <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-md border border-[var(--border)]">
-            <Image
-              src="/brand/icon-64.png"
-              alt="BotParty"
-              width={28}
-              height={28}
-              style={{ width: 28, height: 28 }}
-              className="h-7 w-7"
-              priority
-            />
-          </span>
-          <span>BotParty</span>
-        </Link>
+      <div className="mx-auto flex h-14 w-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:h-16 lg:px-8">
+        <div className="flex h-full items-center gap-6">
+          <Link href="/" prefetch={false} className="flex items-center gap-2 text-base font-bold tracking-tight">
+            <span className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-md border border-[var(--border)]">
+              <Image
+                src="/brand/icon-64.png"
+                alt=""
+                width={28}
+                height={28}
+                style={{ width: 28, height: 28 }}
+                className="h-7 w-7"
+                priority
+              />
+            </span>
+            <span>BotParty</span>
+          </Link>
 
-        <nav className="hidden h-full items-center gap-1 lg:flex">
-          {navLinks.map((item) => (
-            <Link
-              key={item.href}
-              href={localized(item.href)}
-              prefetch={false}
-              className={`flex h-full items-center border-b-2 px-3 text-sm font-medium transition-colors ${
-                item.active
-                  ? 'border-[var(--primary)] text-[var(--foreground)]'
-                  : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-              }`}
-            >
-              {item.label}
-            </Link>
-          ))}
-          <a
-            href="https://github.com/onlybrezel/botparty-client/blob/main/docs/index.md"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex h-full items-center border-b-2 border-transparent px-3 text-sm font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
-          >
-            Robot Setup
-          </a>
-        </nav>
+          <nav aria-label="Main" className="hidden h-full items-center gap-1 lg:flex">
+            {navLinks.map((item) => (
+              <Link
+                key={item.label}
+                href={item.href}
+                prefetch={false}
+                aria-current={item.active ? 'page' : undefined}
+                className={`flex h-full items-center border-b-2 px-3 text-sm font-medium transition-colors ${
+                  item.active
+                    ? 'border-[var(--primary)] text-[var(--foreground)]'
+                    : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+                }`}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
 
         <div className="flex items-center gap-2">
-          <button
-            ref={mobileMenuButtonRef}
-            type="button"
-            aria-expanded={menuOpen}
-            aria-controls="mobile-navigation"
-            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            onClick={() => setMenuOpen((open) => !open)}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--foreground)] transition hover:bg-[var(--muted)] lg:hidden"
-          >
-            {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-          </button>
           {!mounted ? (
-            <div className="hidden h-8 w-20 rounded-lg bg-[var(--muted)] animate-pulse lg:block" />
-          ) : accessToken && username ? (
+            <div className="h-9 w-20 animate-pulse rounded-lg bg-[var(--muted)]" />
+          ) : signedIn && username ? (
             <div className="relative flex items-center gap-2" ref={dropdownRef}>
-              <NotificationCenter enabled={Boolean(accessToken)} />
-              <Link
-                href={localized('/wallet')}
-                prefetch={false}
-                className="hidden items-center gap-1 border-r border-[var(--border)] pr-3 text-xs font-semibold text-amber-800 transition hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-200 lg:inline-flex"
-                title="Wallet"
-              >
-                <span aria-hidden>◈</span>
-                <span className="tabular-nums">
-                  {balance === null ? '—' : balance.toLocaleString()}
-                </span>
-                <span className="text-[10px] uppercase tracking-wide">cr</span>
-              </Link>
+              <NotificationCenter enabled />
               <button
                 ref={userMenuButtonRef}
                 type="button"
@@ -277,13 +290,11 @@ export default function Nav() {
                 onClick={() => setDropdownOpen((open) => !open)}
                 className="hidden items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium transition hover:bg-[var(--muted)] lg:flex"
               >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary)] text-xs text-white font-bold uppercase">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--primary)] text-xs font-bold uppercase text-white">
                   {username[0]}
                 </span>
                 <span>{username}</span>
-                <svg className="h-3 w-3 text-[var(--muted-foreground)]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
+                <ChevronDown aria-hidden className="h-4 w-4 text-[var(--muted-foreground)]" />
               </button>
 
               {dropdownOpen && (
@@ -291,90 +302,22 @@ export default function Nav() {
                   id="user-navigation"
                   className="absolute right-0 top-full mt-2 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] py-1 shadow-xl shadow-black/25 animate-fade-in"
                 >
-                  <Link
-                    href={localized('/dashboard')}
-                    prefetch={false}
-                    onClick={() => setDropdownOpen(false)}
-                    className="block px-4 py-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition"
-                  >
-                    Robots
-                  </Link>
-                  <Link
-                    href={localized('/wallet')}
-                    prefetch={false}
-                    onClick={() => setDropdownOpen(false)}
-                    className="block px-4 py-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition"
-                  >
-                    Wallet
-                  </Link>
-                  {(role === 'ADMIN' || role === 'MOD') && (
+                  {accountLinks.map((item) => (
                     <Link
-                      href={localized('/mod')}
+                      key={item.href}
+                      href={item.href}
                       prefetch={false}
                       onClick={() => setDropdownOpen(false)}
-                      className="block px-4 py-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition"
+                      className="block px-4 py-2.5 text-sm transition hover:bg-[var(--muted)]"
                     >
-                      Moderation
+                      {item.label}
                     </Link>
-                  )}
-                  {role === 'ADMIN' && (
-                    <Link
-                      href={localized('/mod/analytics')}
-                      prefetch={false}
-                      onClick={() => setDropdownOpen(false)}
-                      className="block px-4 py-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition"
-                    >
-                      Product Analytics
-                    </Link>
-                  )}
-                  <Link
-                    href={localized('/settings')}
-                    prefetch={false}
-                    onClick={() => setDropdownOpen(false)}
-                    className="block px-4 py-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition"
-                  >
-                    Settings
-                  </Link>
-                  <Link
-                    href={localized('/sessions')}
-                    prefetch={false}
-                    onClick={() => setDropdownOpen(false)}
-                    className="block px-4 py-2 text-sm text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:bg-[var(--muted)] transition"
-                  >
-                    Sessions
-                  </Link>
-                  <div className="px-4 py-2">
-                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--muted-foreground)]">
-                      Theme
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {(['system', 'dark', 'light'] as const).map((option) => (
-                        <button
-                          key={option}
-                          type="button"
-                          onClick={() => updatePreference('theme', option)}
-                          className="rounded-full"
-                          aria-pressed={theme === option}
-                        >
-                          <Badge tone={theme === option ? 'success' : 'default'}>
-                            {option}
-                          </Badge>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  ))}
                   <div className="my-1 border-t border-[var(--border)]" />
                   <button
-                    onClick={() => {
-                      void api.auth.logout().catch((error: unknown) => {
-                        console.error('Server logout failed; clearing the local session', error);
-                      }).finally(() => {
-                        api.setToken(null);
-                        logout();
-                        setDropdownOpen(false);
-                      });
-                    }}
-                    className="block w-full px-4 py-2 text-left text-sm text-red-400 hover:bg-[var(--muted)] transition"
+                    type="button"
+                    onClick={signOut}
+                    className="block w-full px-4 py-2 text-left text-sm transition hover:bg-[var(--muted)]"
                   >
                     Sign out
                   </button>
@@ -382,107 +325,47 @@ export default function Nav() {
               )}
             </div>
           ) : (
-            <div className="hidden items-center lg:flex">
-              <Link
-                href={localized('/login')}
-                prefetch={false}
-                className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[var(--primary-hover)]"
-              >
-                Sign in
-              </Link>
-            </div>
+            <Link href="/login" prefetch={false} className={signInClass}>
+              Sign in
+            </Link>
           )}
+          <button
+            ref={mobileMenuButtonRef}
+            type="button"
+            aria-expanded={menuOpen}
+            aria-controls="mobile-navigation"
+            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            onClick={() => setMenuOpen((open) => !open)}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--foreground)] transition hover:bg-[var(--muted)] lg:hidden"
+          >
+            {menuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+          </button>
         </div>
       </div>
 
       {menuOpen && (
-        <div id="mobile-navigation" className="safe-pb border-t border-[var(--border)] bg-[var(--background)] px-4 py-3 shadow-xl shadow-black/20 lg:hidden">
-          <nav className="divide-y divide-[var(--border)]">
-            {navLinks.map((item) => (
+        <div
+          id="mobile-navigation"
+          className="safe-pb max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-[var(--border)] bg-[var(--background)] px-4 py-3 shadow-xl shadow-black/20 lg:hidden"
+        >
+          <nav aria-label="Main" className="divide-y divide-[var(--border)]">
+            {[...navLinks, ...(signedIn ? accountLinks : [])].map((item) => (
               <Link
-                key={item.href}
-                href={localized(item.href)}
+                key={item.label}
+                href={item.href}
                 prefetch={false}
-                className={`block px-1 py-3 text-sm font-medium transition-colors ${
-                  item.active
-                    ? 'text-[var(--primary)]'
-                    : 'text-[var(--muted-foreground)]'
-                }`}
+                onClick={() => setMenuOpen(false)}
+                className="block px-1 py-3 text-sm font-medium"
               >
                 {item.label}
               </Link>
             ))}
-            <a
-              href="https://github.com/onlybrezel/botparty-client/blob/main/docs/index.md"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block px-1 py-3 text-sm font-medium text-[var(--muted-foreground)]"
-            >
-              Robot Setup
-            </a>
+            {signedIn ? (
+              <button type="button" onClick={signOut} className="block w-full px-1 py-3 text-left text-sm font-medium">
+                Sign out
+              </button>
+            ) : null}
           </nav>
-
-          <div className="mt-3 border-t border-[var(--border)] pt-4">
-            {!mounted ? (
-              <div className="h-10 w-full rounded-xl bg-[var(--muted)] animate-pulse" />
-            ) : accessToken && username ? (
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--primary)] text-sm font-bold uppercase text-white">
-                    {username[0]}
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-[var(--foreground)]">{username}</p>
-                    <p className="text-xs text-[var(--muted-foreground)]">Signed in</p>
-                  </div>
-                </div>
-                <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
-                  <Link href={localized('/dashboard')} prefetch={false} className="block px-1 py-3 text-sm text-[var(--foreground)]">
-                    Robots
-                  </Link>
-                  <Link href={localized('/wallet')} prefetch={false} className="block px-1 py-3 text-sm font-medium text-amber-800 dark:text-amber-300">
-                    Wallet{balance !== null ? ` · ${balance.toLocaleString()} cr` : ''}
-                  </Link>
-                  {(role === 'ADMIN' || role === 'MOD') && (
-                    <Link href={localized('/mod')} prefetch={false} className="block px-1 py-3 text-sm text-[var(--foreground)]">
-                      Moderation
-                    </Link>
-                  )}
-                  <Link href={localized('/settings')} prefetch={false} className="block px-1 py-3 text-sm text-[var(--foreground)]">
-                    Settings
-                  </Link>
-                  <Link href={localized('/sessions')} prefetch={false} className="block px-1 py-3 text-sm text-[var(--foreground)]">
-                    Sessions
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void api.auth.logout().catch((error: unknown) => {
-                        console.error('Server logout failed; clearing the local session', error);
-                      }).finally(() => {
-                        api.setToken(null);
-                        logout();
-                        setMenuOpen(false);
-                      });
-                    }}
-                    className="block w-full px-1 py-3 text-left text-sm font-medium text-red-300"
-                  >
-                    Sign out
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <Link
-                  href={localized('/login')}
-                  prefetch={false}
-                  className="block rounded-lg bg-[var(--primary)] px-4 py-3 text-center text-sm font-semibold text-white"
-                >
-                  Sign in
-                </Link>
-              </div>
-            )}
-          </div>
         </div>
       )}
     </header>

@@ -47,19 +47,17 @@ for (const viewport of viewports) {
 
     if (viewport.width < 1024) {
       await page.getByRole('button', { name: 'Open navigation menu' }).click();
-      await expect(page.getByRole('link', { name: 'Explore', exact: true })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Robots', exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Close navigation menu' }).click();
     } else {
       await expect(
-        page.getByRole('navigation').getByRole('link', { name: 'Explore', exact: true }),
+        page.getByRole('navigation').getByRole('link', { name: 'Robots', exact: true }),
       ).toBeVisible();
     }
 
-    for (const route of ['/explore', '/login']) {
-      await page.goto(route);
-      await expect(page.locator('main')).toBeVisible();
-      await expectNoPageOverflow(page);
-    }
+    await page.goto('/login');
+    await expect(page.locator('main')).toBeVisible();
+    await expectNoPageOverflow(page);
 
     await signIn(page, 'owner');
     for (const route of ['/dashboard', '/settings', '/sessions']) {
@@ -93,15 +91,15 @@ for (const zoom of [1, 1.25, 1.5, 2]) {
       height: Math.floor(900 / zoom),
     });
     await page.goto('/login');
-    await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
     await expectNoPageOverflow(page);
-    await page.goto('/explore');
-    await expect(page.getByRole('button', { name: 'Apply filters' })).toBeVisible();
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Search' })).toBeVisible();
     await expectNoPageOverflow(page);
 
     await signIn(page, 'owner');
     await page.goto('/settings');
-    await expect(page.getByRole('button', { name: 'Save Profile' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save name' })).toBeVisible();
     await expectNoPageOverflow(page);
   });
 }

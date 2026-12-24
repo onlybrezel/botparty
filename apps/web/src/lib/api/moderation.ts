@@ -1,9 +1,9 @@
 import type { RobotStreamCameraConfig } from '@botparty/shared';
 import type {
-  ActiveSessionRecord,
   AdminRecordingFile,
   AdminRobotRecordingStatus,
   ModRuntimeOverview,
+  RobotActionType,
 } from '../api-types';
 import type { RequestFn } from './types';
 
@@ -118,7 +118,7 @@ export class ModerationApi {
 
   async enqueueStaffRobotAction(
     robotId: string,
-    data: { type: 'restart_video' | 'restart_control' | 'restart_chat' | 'update_client' | 'set_log_stream'; durationSec?: number },
+    data: { type: RobotActionType; durationSec?: number },
   ) {
     return this.req<{ id: string; type: string; createdAt: number; alreadyQueued?: boolean }>(
       `/moderation/admin/robot/${robotId}/actions`,
@@ -149,21 +149,11 @@ export class ModerationApi {
   }
 
   getAdminRecordingStreamUrl(recording: { fileName: string; playbackPath?: string } | string) {
-    const resolvedPath: string = typeof recording === 'string'
-      ? `/moderation/admin/recordings/${encodeURIComponent(recording)}`
-      : recording.playbackPath || `/moderation/admin/recordings/${encodeURIComponent(recording.fileName)}`;
-    return new URL(resolvedPath, `${this.baseUrl}/`).toString();
-  }
-
-  async getActiveSession(robotId: string) {
-    const roomAccessToken =
-      typeof window !== 'undefined' ? window.sessionStorage.getItem(`botparty.room-access.${robotId}`) : null;
-    const guestSessionId =
-      typeof window !== 'undefined' ? window.localStorage.getItem('botparty.guestSessionId.v1') : null;
-    const qs = new URLSearchParams();
-    if (roomAccessToken) qs.set('roomAccessToken', roomAccessToken);
-    if (guestSessionId) qs.set('guestSessionId', guestSessionId);
-    const qstr = qs.toString() ? `?${qs.toString()}` : '';
-    return this.req<ActiveSessionRecord | null>(`/sessions/robot/${robotId}/active${qstr}`);
+    if (typeof recording !== 'string' && recording.playbackPath) {
+      // The API returns the signed path including the /api/v1 prefix.
+      return new URL(recording.playbackPath, this.baseUrl).toString();
+    }
+    const fileName = typeof recording === 'string' ? recording : recording.fileName;
+    return `${this.baseUrl}/moderation/admin/recordings/${encodeURIComponent(fileName)}`;
   }
 }
