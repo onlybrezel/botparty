@@ -10,5 +10,5 @@ const RobotView = dynamic(() => import('./robot-view'), {
 });
 
 export function OnlineRobotViewLoader({ robot }: { robot: RobotPublic }) {
-  return <RobotView robot={robot} />;
+  return <RobotView key={robot.id} robot={robot} />;
 }

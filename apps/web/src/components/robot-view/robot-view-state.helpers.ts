@@ -2,6 +2,7 @@ import type { MutableRefObject } from 'react';
 import type { ToastKind } from '@/lib/toast';
 import { pushToast } from '@/lib/toast';
 import {
+  findDriveControl,
   parseWidgetConfig,
   type ChatMsg,
   type ControlButton,
@@ -55,7 +56,7 @@ export function mergeChatMessages(existing: ChatMsg[], incoming: ChatMsg[]): Cha
 }
 
 export function getErrorMessage(error: unknown, fallback: string) {
-  return error instanceof Error ? error.message : fallback;
+  return error instanceof Error ? plainErrorText(error.message) : fallback;
 }
 
 export function isRobotOnline(status: string) {
@@ -100,7 +101,12 @@ export function loadStoredChatMessages(robotId: string): ChatMsg[] {
       && typeof entry.content === 'string'
       && typeof entry.timestamp === 'number',
     );
-    return mergeChatMessages([], messages);
+    return mergeChatMessages(
+      [],
+      messages.map((message) =>
+        message.delivery === 'sending' ? { ...message, delivery: 'failed' } : message,
+      ),
+    );
   } catch {
     return [];
   }
@@ -130,6 +136,14 @@ export function loadStoredRoomAccessToken(robotId: string) {
   }
 }
 
+export function clearStoredRoomAccessToken(robotId: string) {
+  try {
+    window.sessionStorage.removeItem(getRoomAccessStorageKey(robotId));
+  } catch {
+    // Without storage there is nothing to remove.
+  }
+}
+
 export function saveStoredRoomAccessToken(robotId: string, token: string) {
   if (typeof window === 'undefined') {
     return;
@@ -142,36 +156,17 @@ export function saveStoredRoomAccessToken(robotId: string, token: string) {
   }
 }
 
-export function getRoomAccessGateState(params: {
-  accessMode: 'OPEN' | 'PASSWORD' | 'ALLOWED_USERS' | 'LINK_ONLY';
-  accessToken: string | null;
-  roomAccessToken: string | null;
-  guestVideoAllowed: boolean;
-}) {
-  const { accessMode, accessToken, roomAccessToken, guestVideoAllowed } = params;
-  const passwordGateMissing = accessMode === 'PASSWORD' && !roomAccessToken;
-  const allowlistGateMissing =
-    accessMode === 'ALLOWED_USERS' && !roomAccessToken && !accessToken;
-  const linkGateMissing = accessMode === 'LINK_ONLY' && !roomAccessToken;
-  const shouldBlockViewerToken =
-    linkGateMissing || ((passwordGateMissing || allowlistGateMissing) && !guestVideoAllowed);
-
-  return {
-    passwordGateMissing,
-    allowlistGateMissing,
-    linkGateMissing,
-    shouldBlockViewerToken,
-  };
-}
-
 export function buildWidgetControlGroups(controlButtons: ControlButton[]): WidgetControlGroups {
   const extraButtonControls: ControlButton[] = [];
   const sliderControls: Array<{ button: ControlButton; widget: SliderWidgetConfig }> = [];
   const xyControls: Array<{ button: ControlButton; widget: XYWidgetConfig }> = [];
 
+  const driveButtons = (['w', 'a', 's', 'd'] as const).map(
+    (direction) => findDriveControl(controlButtons, direction)?.button,
+  );
+
   for (const button of controlButtons) {
-    const hotKey = (button.hotKey ?? '').toLowerCase();
-    if (['w', 'a', 's', 'd'].includes(hotKey)) {
+    if (driveButtons.includes(button)) {
       continue;
     }
 
@@ -194,6 +189,24 @@ export function buildWidgetControlGroups(controlButtons: ControlButton[]): Widge
     sliderControls,
     xyControls,
   };
+}
+
+const PLAIN_ERRORS: Record<string, string> = {
+  'Robot realtime control channel is offline': 'The robot is not responding. Try again shortly.',
+  'The robot is offline': 'The robot is not responding. Try again shortly.',
+  'Unknown, disabled or mismatched control': 'This button is not available.',
+  'Unknown or disabled control': 'This button is not available.',
+  'This control is reserved for the robot owner': 'Only the owner can use this button.',
+  'This control is reserved for moderators': 'Only moderators can use this button.',
+  'Please sign in to control this robot': 'Sign in to drive this robot.',
+  'Please sign in to chat in this room': 'Sign in to chat.',
+  'Wait for your turn in the queue before sending controls': "It's not your turn yet.",
+  'CSRF token mismatch': "That didn't work. Reload the page.",
+};
+
+/** Messages from the server in words a visitor understands. */
+export function plainErrorText(message: string) {
+  return PLAIN_ERRORS[message] ?? message;
 }
 
 export function pushThrottledToast(

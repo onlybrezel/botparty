@@ -1,180 +1,152 @@
-import type { RefObject } from 'react';
-import type { ChatMsg, FocusMode } from './types';
+import Link from 'next/link';
+import { useState, type RefObject } from 'react';
+import { MoreHorizontal } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import type { ChatMsg } from './types';
 
-interface Props {
+type Props = {
   messages: ChatMsg[];
+  viewerId: string;
+  /** Shown instead of the text field. Null when the visitor can write, empty when the status line already says why not. */
+  closedText: string | null;
+  signInHref: string | null;
   hasOlderMessages: boolean;
   historyLoading: boolean;
-  chatInput: string;
-  setChatInput: (value: string) => void;
-  chatRestriction: string | null;
-  focusMode: FocusMode;
-  currentViewerId: string;
-  canModerate: boolean;
-  moderatingUserId: string | null;
-  chatScrollRef: RefObject<HTMLDivElement | null>;
-  chatPanelRef: RefObject<HTMLDivElement | null>;
-  chatInputRef: RefObject<HTMLInputElement | null>;
-  chatShouldStickRef: RefObject<boolean>;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  onScroll: () => void;
   onLoadOlder: () => void;
-  onSend: () => void;
-  onModerate: (userId: string, action: 'TIMEOUT' | 'BAN' | 'UNBAN', username: string) => void;
+  onSend: (text: string) => boolean;
+  onOpenUser: (message: ChatMsg) => void;
+  /** Name of the button next to a message, followed by the person. */
+  userAction: string;
+};
+
+function formatTime(timestamp: number) {
+  return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 export function RobotChatPanel({
   messages,
+  viewerId,
+  closedText,
+  signInHref,
   hasOlderMessages,
   historyLoading,
-  chatInput,
-  setChatInput,
-  chatRestriction,
-  focusMode,
-  currentViewerId,
-  canModerate,
-  moderatingUserId,
-  chatScrollRef,
-  chatPanelRef,
-  chatInputRef,
-  chatShouldStickRef,
+  scrollRef,
+  onScroll,
   onLoadOlder,
   onSend,
-  onModerate,
+  onOpenUser,
+  userAction,
 }: Props) {
+  const [text, setText] = useState('');
+
   return (
-    <div
-      ref={chatPanelRef}
-      className={`rounded-xl border p-4 transition-colors ${
-        focusMode === 'chat' ? 'border-[var(--primary)]/50 bg-[var(--card)]' : 'border-[var(--border)] bg-[var(--card)]'
-      }`}
+    <section
+      aria-label="Chat"
+      className="flex min-h-0 flex-1 flex-col rounded-xl border border-[var(--border)] bg-[var(--card)] p-3"
     >
-      <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-        Chat
-      </p>
-
-      {(hasOlderMessages || historyLoading) && (
-        <button
-          type="button"
-          onClick={onLoadOlder}
-          disabled={historyLoading || !hasOlderMessages}
-          className="mb-2 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs font-medium text-[var(--muted-foreground)] transition hover:border-[var(--primary)]/40 hover:text-[var(--foreground)] disabled:cursor-wait disabled:opacity-60"
-        >
-          {historyLoading ? 'Loading earlier messages...' : 'Load older messages'}
-        </button>
-      )}
-
       <div
-        ref={chatScrollRef}
-        aria-live="polite"
-        onScroll={(event) => {
-          const container = event.currentTarget;
-          const distanceFromBottom =
-            container.scrollHeight - container.scrollTop - container.clientHeight;
-          chatShouldStickRef.current = distanceFromBottom < 80;
-        }}
-        className="mb-2 h-64 overflow-y-auto rounded-lg bg-[var(--background)] px-2 py-1.5 text-sm sm:h-52 lg:h-44"
+        ref={scrollRef}
+        role="log"
+        aria-label="Messages"
+        tabIndex={0}
+        onScroll={onScroll}
+        className="min-h-0 flex-1 overflow-y-auto text-sm"
       >
-        <div className="flex min-h-full flex-col justify-end gap-1.5">
-          {messages.map((msg) => (
-            <div
-              key={`${msg.userId}-${msg.timestamp}-${msg.content.slice(0, 24)}`}
-              className={`animate-fade-in rounded-md border px-2.5 py-1.5 ${
-                msg.isSystem
-                  ? 'border-[var(--border)] bg-[var(--muted)]/30'
-                  : msg.userId === currentViewerId
-                    ? 'border-violet-500/25 bg-violet-500/7'
-                    : 'border-[var(--border)] bg-[var(--card)]/70'
-              }`}
+        <div className="flex min-h-full flex-col justify-end gap-1">
+          {(hasOlderMessages || historyLoading) && (
+            <button
+              type="button"
+              onClick={onLoadOlder}
+              disabled={historyLoading}
+              className="w-full rounded-lg text-xs font-medium text-[var(--muted-foreground)] transition hover:text-[var(--foreground)] disabled:opacity-60"
             >
-            {msg.isSystem ? (
-              <div className="space-y-0.5">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--muted-foreground)]">
-                    System
-                  </span>
-                  <span className="text-[10px] text-[var(--muted-foreground)]">
-                    {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                </div>
-                <p className="text-xs italic text-[var(--muted-foreground)]">{msg.content}</p>
-              </div>
+              {historyLoading ? 'Loading…' : 'Show older messages'}
+            </button>
+          )}
+          {messages.map((message) =>
+            message.isSystem ? (
+              <p
+                key={`system-${message.timestamp}-${message.content}`}
+                className="py-1 text-xs text-[var(--muted-foreground)]"
+              >
+                {message.content}
+              </p>
             ) : (
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-semibold text-violet-400">{msg.username}</span>
-                  <span className="text-[10px] text-[var(--muted-foreground)]">
-                    {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                </div>
-                <p className="whitespace-pre-wrap break-words text-xs text-[var(--foreground)]/90">{msg.content}</p>
-                {canModerate &&
-                  msg.userId !== 'system' &&
-                  msg.userId !== currentViewerId && (
-                    <div className="inline-flex flex-wrap items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onModerate(msg.userId, 'TIMEOUT', msg.username)}
-                        disabled={moderatingUserId === msg.userId}
-                        className="rounded border border-amber-500/40 px-1.5 py-0.5 text-[10px] text-amber-300 transition-all hover:border-amber-500/80 hover:bg-amber-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        Timeout
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onModerate(msg.userId, 'BAN', msg.username)}
-                        disabled={moderatingUserId === msg.userId}
-                        className="rounded border border-red-500/40 px-1.5 py-0.5 text-[10px] text-red-300 transition-all hover:border-red-500/80 hover:bg-red-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        Ban
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onModerate(msg.userId, 'UNBAN', msg.username)}
-                        disabled={moderatingUserId === msg.userId}
-                        className="rounded border border-emerald-500/40 px-1.5 py-0.5 text-[10px] text-emerald-300 transition-all hover:border-emerald-500/80 hover:bg-emerald-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        Unban
-                      </button>
-                    </div>
+              <div
+                key={message.clientMessageId ?? `${message.userId}-${message.timestamp}-${message.content}`}
+                className="flex items-start gap-1"
+              >
+                <p className="min-w-0 flex-1 whitespace-pre-wrap break-words py-1">
+                  <span className="font-semibold text-[var(--link)]">
+                    {message.userId === viewerId ? 'You' : message.username}
+                  </span>{' '}
+                  <time
+                    dateTime={new Date(message.timestamp).toISOString()}
+                    className="text-xs text-[var(--muted-foreground)]"
+                  >
+                    {formatTime(message.timestamp)}
+                  </time>
+                  <br />
+                  {message.content}
+                  {message.delivery === 'failed' && (
+                    <span className="block text-xs font-medium text-red-400">Not sent</span>
                   )}
+                </p>
+                {message.userId !== viewerId && (
+                  <button
+                    type="button"
+                    aria-label={`${userAction} ${message.username}`}
+                    title={`${userAction} ${message.username}`}
+                    onClick={() => onOpenUser(message)}
+                    className="inline-flex w-8 flex-shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </button>
+                )}
               </div>
-            )}
-            </div>
-          ))}
+            ),
+          )}
+          {messages.length === 0 && (
+            <p className="py-2 text-sm text-[var(--muted-foreground)]">No messages yet.</p>
+          )}
         </div>
       </div>
 
-      <div className="flex gap-2">
-        <input
-          ref={chatInputRef}
-          type="text"
-          aria-label="Chat message input"
-          value={chatInput}
-          onChange={(e) => setChatInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') { e.preventDefault(); onSend(); }
-          }}
-          placeholder={focusMode === 'chat' ? 'Say something...' : 'Write a message...'}
-          maxLength={300}
-          className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm outline-none transition-colors focus:border-[var(--primary)]"
-        />
-        <button
-          type="button"
-          aria-label="Send chat message"
-          onClick={onSend}
-          disabled={!chatInput.trim()}
-          className="rounded-lg bg-[var(--primary)] px-3 py-2 text-sm font-medium text-white transition-all hover:bg-[var(--primary-hover)] active:scale-95 disabled:opacity-50"
-        >
-          Send
-        </button>
-      </div>
-      <p className="mt-1 text-right text-[10px] text-[var(--muted-foreground)]">
-        {chatInput.length}/300
-      </p>
-      {chatRestriction && (
-        <p className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-300">
-          {chatRestriction}
+      {closedText === '' ? null : closedText !== null ? (
+        <p className="mt-2 flex min-h-11 items-center text-sm text-[var(--muted-foreground)]">
+          {signInHref ? (
+            <Link href={signInHref} prefetch={false} className="font-medium text-[var(--link)] underline">
+              {closedText}
+            </Link>
+          ) : (
+            closedText
+          )}
         </p>
+      ) : (
+        <form
+          className="mt-2 flex gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (onSend(text)) setText('');
+          }}
+        >
+          <Input
+            aria-label="Message"
+            placeholder="Write a message"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            maxLength={300}
+            autoComplete="off"
+            className="h-11 min-w-0 flex-1 text-base sm:text-sm"
+          />
+          <Button type="submit" className="h-11" disabled={!text.trim()}>
+            Send
+          </Button>
+        </form>
       )}
-    </div>
+    </section>
   );
 }

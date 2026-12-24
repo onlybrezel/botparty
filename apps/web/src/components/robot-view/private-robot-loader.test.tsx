@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import type { RobotPublic } from '@botparty/shared';
+import { ApiError } from '@/lib/api';
 import { PrivateRobotLoader } from './private-robot-loader';
 
 const mocks = vi.hoisted(() => ({
@@ -13,6 +14,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: mocks.replace }) }));
 vi.mock('@/lib/store', () => ({ useAuth: () => mocks.auth }));
 vi.mock('@/lib/api', () => ({
+  ApiError: class ApiError extends Error {
+    constructor(
+      message: string,
+      public status: number,
+    ) {
+      super(message);
+    }
+  },
   api: {
     setToken: mocks.setToken,
     robots: {
@@ -59,9 +68,26 @@ describe('PrivateRobotLoader', () => {
 
   it('offers sign-in without requesting a private room for guests', async () => {
     mocks.auth.accessToken = null;
-    render(<PrivateRobotLoader slug="private-bot" />);
-    expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    render(<PrivateRobotLoader slug="private-bot" username="owner" />);
+    expect(await screen.findByRole('link', { name: 'Sign in' })).toHaveAttribute(
+      'href',
+      '/login?next=%2Frobot%2Fowner%2Fprivate-bot',
+    );
+    expect(screen.getByRole('heading')).toHaveTextContent('Robot not found or private.');
     expect(mocks.getPrivateRobotBySlug).not.toHaveBeenCalled();
+  });
+
+  it('tells a missing robot from a failed request', async () => {
+    mocks.getPrivateRobotBySlug.mockRejectedValue(new ApiError('Robot not found', 404));
+    const { unmount } = render(<PrivateRobotLoader slug="private-bot" />);
+    expect(await screen.findByText('Robot not found or private.')).toBeInTheDocument();
+    unmount();
+
+    mocks.getPrivateRobotBySlug.mockRejectedValue(new ApiError('Bad gateway', 502));
+    render(<PrivateRobotLoader slug="private-bot" />);
+    expect(
+      await screen.findByText('The robot could not be loaded. Reload the page.'),
+    ).toBeInTheDocument();
   });
 
   it('uses the lightweight view for an offline private robot', async () => {

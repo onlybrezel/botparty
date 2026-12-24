@@ -20,12 +20,12 @@ export interface ChatMsg {
   timestamp: number;
   isSystem?: boolean;
   clientMessageId?: string;
+  delivery?: 'sending' | 'sent' | 'failed';
 }
 
 export interface Viewer {
   userId: string;
   username: string;
-  joinedAt: number;
 }
 
 export interface QueueEntry {
@@ -66,7 +66,7 @@ export type WidgetConfig = SliderWidgetConfig | XYWidgetConfig;
 
 export type QueueEntryWire = {
   userId: string;
-  username?: string;
+  username?: string | null;
   position: number;
   votes?: number;
   user?: {
@@ -79,17 +79,18 @@ export interface ActiveSessionState {
   sessionId: string;
   userId: string;
   username: string;
-  startedAt: number;
   expiresAt: number | null;
 }
 
-export interface ReconnectNotice {
-  message: string;
-  reason: string;
-  retryAt: number;
+export interface EmergencyStop {
+  by: string;
+  at: number;
 }
 
-export type FocusMode = 'controls' | 'chat';
+export interface Restriction {
+  action: 'BAN' | 'TIMEOUT';
+  expiresAt: number | null;
+}
 
 export function resolveWsUrl(): string {
   const configured = process.env['NEXT_PUBLIC_API_URL'];
@@ -114,12 +115,27 @@ export function resolveWsUrl(): string {
   }
 }
 
-export const WASD: Record<string, string> = {
-  w: 'forward', arrowup: 'forward',
-  s: 'backward', arrowdown: 'backward',
-  a: 'left', arrowleft: 'left',
-  d: 'right', arrowright: 'right',
+export type DriveDirection = 'w' | 'a' | 's' | 'd';
+
+const DRIVE_COMMANDS: Record<DriveDirection, string> = {
+  w: 'forward',
+  a: 'left',
+  s: 'backward',
+  d: 'right',
 };
+
+/** The control for one arrow: by its key, otherwise by its command. A robot without any controls gets the basic four. */
+export function findDriveControl(
+  buttons: ControlButton[],
+  direction: DriveDirection,
+): { command: string; button: ControlButton | null } | null {
+  const command = DRIVE_COMMANDS[direction];
+  const button =
+    buttons.find((entry) => entry.hotKey?.toLowerCase() === direction)
+    ?? buttons.find((entry) => entry.command === command);
+  if (button) return { command: button.command, button };
+  return buttons.length === 0 ? { command, button: null } : null;
+}
 
 export function getOrCreateGuestSessionId(): string {
   if (typeof window === 'undefined') {
@@ -153,10 +169,6 @@ export function normalizeQueueEntries(rows: QueueEntryWire[] | undefined): Queue
     position: row.position,
     votes: typeof row.votes === 'number' ? row.votes : 0,
   }));
-}
-
-export function buildGuestMessageId() {
-  return crypto.randomUUID();
 }
 
 function clamp(value: number, min: number, max: number): number {
