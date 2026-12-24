@@ -8,8 +8,8 @@ import {
   type RemoteTrackPublication,
   type RemoteVideoTrack,
 } from 'livekit-client';
-import { Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
-import { buildCameraTracks, type StreamConfig } from './video-utils';
+import { Maximize, Minimize, PictureInPicture2, Volume2, VolumeX } from 'lucide-react';
+import { buildCameraTracks, readShowBoth, saveShowBoth, type StreamConfig } from './video-utils';
 
 const FIRST_PICTURE_MS = 15_000;
 const PICTURE_BACK_MS = 8_000;
@@ -52,26 +52,35 @@ export function VideoRenderer({
     ?? cameras.find((entry) => entry.id === streamConfig?.activeCameraId)
     ?? cameras[0];
   const trackSid = camera?.trackRef.publication.trackSid;
-  const [playingSid, setPlayingSid] = useState<string | null>(null);
-  const isPlaying = trackSid !== undefined && playingSid === trackSid;
+  // The next camera is shown small in the corner.
+  const [showBoth, setShowBoth] = useState(readShowBoth);
+  const small = showBoth ? cameras[(cameras.findIndex((entry) => entry === camera) + 1) % cameras.length] : undefined;
+  const smallCamera = small === camera ? undefined : small;
+  const smallSid = smallCamera?.trackRef.publication.trackSid;
+  const [playingSids, setPlayingSids] = useState<readonly string[]>([]);
+  const isPlaying = trackSid !== undefined && playingSids.includes(trackSid);
   const hadPictureRef = useRef(false);
 
-  // Only the camera on screen uses bandwidth.
+  // Only cameras on screen use bandwidth.
   useEffect(() => {
     for (const { trackRef } of cameras) {
       const publication = trackRef.publication as RemoteTrackPublication;
-      const visible = publication.trackSid === trackSid;
+      const visible = publication.trackSid === trackSid || publication.trackSid === smallSid;
       if (publication.isSubscribed !== visible) publication.setSubscribed(visible);
       if (visible) publication.setVideoQuality(VideoQuality.HIGH);
     }
-  }, [cameras, trackSid]);
+    setPlayingSids((sids) => sids.filter((sid) => sid === trackSid || sid === smallSid));
+  }, [cameras, trackSid, smallSid]);
 
   // Smallest possible delay, in browsers that support it.
   const videoTrack = camera?.trackRef.publication.videoTrack;
+  const smallVideoTrack = smallCamera?.trackRef.publication.videoTrack;
   useEffect(() => {
-    const receiver = (videoTrack as (RemoteVideoTrack & { receiver?: RTCRtpReceiver }) | undefined)?.receiver;
-    if (receiver && 'playoutDelayHint' in receiver) receiver.playoutDelayHint = 0;
-  }, [videoTrack]);
+    for (const track of [videoTrack, smallVideoTrack]) {
+      const receiver = (track as (RemoteVideoTrack & { receiver?: RTCRtpReceiver }) | undefined)?.receiver;
+      if (receiver && 'playoutDelayHint' in receiver) receiver.playoutDelayHint = 0;
+    }
+  }, [videoTrack, smallVideoTrack]);
 
   const onVideoLostRef = useRef(onVideoLost);
   useEffect(() => {
@@ -100,18 +109,43 @@ export function VideoRenderer({
 
   return (
     <>
-      {camera && (
-        <VideoTrack
-          key={trackSid}
-          trackRef={camera.trackRef}
-          onPlaying={() => {
-            hadPictureRef.current = true;
-            setPlayingSid(trackSid ?? null);
-            onPlaying?.();
-          }}
-          className="h-full w-full object-contain"
-        />
-      )}
+      {/* Always in the same order: swapping the two only changes their size, both keep playing. */}
+      {cameras
+        .filter((entry) => entry === camera || entry === smallCamera)
+        .map((entry) => {
+          const sid = entry.trackRef.publication.trackSid;
+          return (
+            <div
+              key={sid}
+              data-main-camera={entry === camera || undefined}
+              className={
+                entry === camera
+                  ? 'h-full w-full'
+                  : 'absolute right-2 top-2 z-10 aspect-video w-1/3 max-w-72 overflow-hidden rounded-lg border border-white/30 bg-black shadow-lg'
+              }
+            >
+              <VideoTrack
+                trackRef={entry.trackRef}
+                onPlaying={() => {
+                  setPlayingSids((sids) => (sids.includes(sid) ? sids : [...sids, sid]));
+                  if (entry !== camera) return;
+                  hadPictureRef.current = true;
+                  onPlaying?.();
+                }}
+                className="h-full w-full object-contain"
+              />
+              {entry !== camera && (
+                <button
+                  type="button"
+                  onClick={() => setChosenCameraId(entry.id)}
+                  className="absolute inset-0 rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+                  aria-label={`Enlarge ${entry.label}`}
+                  title={`Enlarge ${entry.label}`}
+                />
+              )}
+            </div>
+          );
+        })}
       {!isPlaying && (
         <p className="absolute inset-0 flex items-center justify-center text-sm text-zinc-300">
           Loading video…
@@ -132,6 +166,19 @@ export function VideoRenderer({
                 {entry.label}
               </button>
             ))}
+            <button
+              type="button"
+              aria-pressed={showBoth}
+              onClick={() => {
+                saveShowBoth(!showBoth);
+                setShowBoth(!showBoth);
+              }}
+              className={`${BUTTON} ${showBoth ? 'border-white bg-white/25' : ''}`}
+              aria-label="Show second camera"
+              title="Show second camera"
+            >
+              <PictureInPicture2 className="h-4 w-4" />
+            </button>
           </div>
         )}
         <button

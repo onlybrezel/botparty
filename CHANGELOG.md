@@ -4,6 +4,10 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 
 ## Unreleased
 
+### For viewers
+
+- Robots with two cameras show both: one large, one in the corner. A click on the small one swaps them, and the button next to the camera names hides it.
+
 ### For server operators
 
 - Updating from 0.1.3: see [Running a server](docs/runbook.md#from-013-or-older). The old `.env` keeps working; `./ops.sh setup` shortens it and saves a copy.

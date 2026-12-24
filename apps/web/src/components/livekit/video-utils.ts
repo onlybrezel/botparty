@@ -113,7 +113,8 @@ export function buildCameraTracks(trackRefs: TrackReference[], streamConfig?: St
         id,
         label,
         role,
-        order: order >= 0 ? order : index,
+        // The robot names its main camera just "camera".
+        order: order >= 0 ? order : trackName === 'camera' ? -1 : index,
         trackRef,
         trackName,
       };
@@ -133,6 +134,24 @@ export function readMuted(storageKey: string): boolean {
 export function saveMuted(storageKey: string, isMuted: boolean) {
   try {
     window.localStorage.setItem(storageKey, JSON.stringify({ isMuted }));
+  } catch {
+    // Then the choice only counts for this visit.
+  }
+}
+
+const SHOW_BOTH_KEY = 'botparty:show-second-camera';
+
+export function readShowBoth(): boolean {
+  try {
+    return window.localStorage.getItem(SHOW_BOTH_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function saveShowBoth(showBoth: boolean) {
+  try {
+    window.localStorage.setItem(SHOW_BOTH_KEY, String(showBoth));
   } catch {
     // Then the choice only counts for this visit.
   }
