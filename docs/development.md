@@ -16,6 +16,7 @@ pnpm install
 | API | <http://localhost:4000> |
 | API description | <http://localhost:4000/api-docs> |
 | Video server | `ws://localhost:7880` |
+| Robot football | <http://localhost:3000/arena>, game server on port 4177 |
 
 The admin account is `admin@botparty.test`, its password is in `docker/secrets/seed_admin_password`.
 Changes in `apps/` and `packages/` are picked up while everything runs. Mail is off until `SMTP_HOST`
@@ -37,6 +38,7 @@ is set. `SEED_DEMO_DATA=true` in `.env` adds example robots.
 | `apps/web/src/app`                           | Next.js App Router pages and route boundaries                                   |
 | `apps/web/src/components`                    | Product views; dashboard and robot-room workflows live in named feature folders |
 | `apps/web/src/lib/api`                       | The only browser HTTP client path, including cookies, CSRF and error mapping    |
+| `apps/arena`                                 | Game server of the robot football at `/arena`: physics, bots, matches           |
 | `packages/shared`                            | Runtime schemas, protocol constants and cross-application contract types        |
 | `packages/prisma`                            | PostgreSQL schema, migrations, generated client and seed                        |
 | `docker-compose*.yml`, `docker/`             | Services, images, nginx                                                         |

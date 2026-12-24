@@ -85,7 +85,7 @@ fi
 
 "${COMPOSE[@]}" config --quiet
 if [[ "${E2E_SKIP_BUILD:-false}" != true ]]; then
-  "${COMPOSE[@]}" build api web
+  "${COMPOSE[@]}" build api web arena
 fi
 if [[ "${E2E_BUILD_ONLY:-false}" == true ]]; then
   exit 0

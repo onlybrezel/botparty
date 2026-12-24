@@ -23,6 +23,7 @@ import { RoomStatusLine } from './room-status-line';
 import type { ChatMsg } from './types';
 import { useRobotViewState } from './use-robot-view-state';
 import { useRoomStage } from './use-room-stage';
+import { useWindowHeight } from './use-window-height';
 
 const LiveKitPlayer = dynamic(
   () => import('@/components/livekit-player').then((module) => module.LiveKitPlayer),
@@ -39,6 +40,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
   const [donateOpen, setDonateOpen] = useState(false);
   const stage = useRoomStage(!chatInFront && state.room.access === 'open');
   const { overlay } = stage;
+  useWindowHeight();
 
   const here = canonicalRobotPath(robot);
   const query = typeof window === 'undefined' ? '' : window.location.search;
@@ -116,7 +118,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
   return (
     <>
       {/* On phones everything is one column that fills the screen. The order classes sort it. */}
-      <div className="flex min-h-[100svh] flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="flex min-h-[min(100svh,var(--window-height,100svh))] flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="max-lg:contents lg:px-7">
           {/* On large screens the video is only as wide as the height for it and the controls allows. */}
           <div className="max-lg:contents lg:mx-auto lg:max-w-[max(30rem,calc((100svh-17rem)*16/9))]">
@@ -204,7 +206,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                   <ExtraButtons state={state} />
                 </div>
                 </div>
-                <div className="order-6 flex items-end justify-between gap-4 px-4 pb-4 empty:hidden lg:contents">
+                <div className="order-5 flex items-end justify-between gap-4 px-4 pb-4 empty:hidden lg:contents">
                   {steering && (
                     <div className="lg:order-1">
                       <Arrows state={state} />
@@ -250,7 +252,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
           </div>
         </div>
 
-        <aside className="relative order-5 min-h-56 flex-1 lg:order-none lg:min-h-0 lg:border-l lg:border-[var(--border)]">
+        <aside className="relative order-6 min-h-36 flex-1 lg:order-none lg:min-h-0 lg:border-l lg:border-[var(--border)]">
           {/* Fills the space that is left and scrolls inside, instead of making the page longer. */}
           <div className="flex flex-col px-4 py-3 max-lg:absolute max-lg:inset-0 lg:sticky lg:top-0 lg:h-svh lg:gap-4 lg:px-[18px] lg:py-5">
             {queue && <div className="empty:hidden max-lg:hidden">{queue}</div>}
