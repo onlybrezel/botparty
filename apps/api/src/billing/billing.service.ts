@@ -50,10 +50,6 @@ export class BillingService {
     return this.features.isEnabled('BILLING') ? CREDIT_PACKAGES : [];
   }
 
-  listSubscriptionPlans() {
-    return [];
-  }
-
   async listWebhookEvents(limit = 100) {
     const events = await this.prisma.billingWebhookEvent.findMany({
       orderBy: [{ processedAt: 'desc' }, { id: 'desc' }],
@@ -157,17 +153,6 @@ export class BillingService {
     };
   }
 
-  async createSubscriptionCheckout(input: {
-    userId: string;
-    provider: string;
-    planId: string;
-    successUrl?: string;
-    cancelUrl?: string;
-  }) {
-    void input;
-    throw new NotFoundException('Subscriptions are not available.');
-  }
-
   async handleStripeWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>) {
     const event = await this.stripe.verifyWebhook(rawBody, headers);
     return this.processVerifiedEvent('stripe', event);
@@ -267,8 +252,6 @@ export class BillingService {
               status: BillingIntentStatus.PAID,
               paidAt: lockedIntent.paidAt ?? new Date(),
               providerPaymentRef: event.paymentRef ?? lockedIntent.providerPaymentRef,
-              providerSubscriptionRef: event.subscriptionRef ?? lockedIntent.providerSubscriptionRef,
-              providerCustomerRef: event.customerRef ?? lockedIntent.providerCustomerRef,
             },
           });
           await this.recordEvent(tx, provider, event, persistedEventId, 'PROCESSED', lockedIntent.id);
@@ -392,7 +375,6 @@ export class BillingService {
           ...references.flatMap((reference) => [
             { providerRef: reference },
             { providerPaymentRef: reference },
-            { providerSubscriptionRef: reference },
           ]),
         ],
       },

@@ -4,6 +4,8 @@ import type {
   registerSchema,
   forgotPasswordSchema,
   resetPasswordSchema,
+  changePasswordSchema,
+  createReportSchema,
   createRobotSchema,
   updateRobotSchema,
   controlCommandSchema,
@@ -11,7 +13,6 @@ import type {
   queueJoinSchema,
   donationRequestSchema,
   checkoutRequestSchema,
-  subscriptionCheckoutRequestSchema,
   payoutRequestSchema,
   updateNotificationPreferencesSchema,
   analyticsEventSchema,
@@ -23,6 +24,7 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 
 // ─── Robot ───────────────────────────────────────────
 export type CreateRobotInput = z.infer<typeof createRobotSchema>;
@@ -36,7 +38,6 @@ export type QueueJoinInput = z.infer<typeof queueJoinSchema>;
 // ─── Wallet & Billing ────────────────────────────────
 export type DonationRequest = z.infer<typeof donationRequestSchema>;
 export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>;
-export type SubscriptionCheckoutRequest = z.infer<typeof subscriptionCheckoutRequestSchema>;
 export type PayoutRequestInput = z.infer<typeof payoutRequestSchema>;
 export type UpdateNotificationPreferencesInput = z.infer<typeof updateNotificationPreferencesSchema>;
 export type AnalyticsEventInput = z.infer<typeof analyticsEventSchema>;
@@ -83,19 +84,6 @@ export interface CreditPackage {
   bonus?: number;
 }
 
-export interface RecurringSubscriptionPlan {
-  id: string;
-  label: string;
-  description: string | null;
-  credits: number;
-  amountCents: number;
-  currency: string;
-  bonus?: number;
-  interval: 'month';
-  intervalCount: number;
-  supportedProviders: Array<'stripe'>;
-}
-
 export interface CheckoutResponse {
   provider: 'stripe' | 'paypal';
   intentId: string;
@@ -129,14 +117,6 @@ export interface CreatorEarningsSummary {
   }>;
 }
 
-// ─── API Response ────────────────────────────────────
-export interface ApiResponse<T = unknown> {
-  success: boolean;
-  data?: T;
-  error?: string;
-  message?: string;
-}
-
 // ─── User ────────────────────────────────────────────
 export interface UserPublic {
   id: string;
@@ -155,15 +135,35 @@ export interface RobotStreamCameraConfig {
   publishMode?: 'always_on' | 'preview_only' | 'on_demand' | string;
 }
 
-export interface RobotOnboardingStatus {
-  canPublish: boolean;
-  generatedAt: string;
-  steps: Array<{
-    id: 'claim' | 'connectivity' | 'camera' | 'control' | 'emergency_stop' | 'access' | 'moderation' | 'preview';
-    label: string;
-    required: boolean;
-    complete: boolean;
-  }>;
+/** The four checks before a robot can be made public. */
+export interface RobotGoLive {
+  connected: boolean;
+  camera: boolean;
+  command: boolean;
+  emergencyStopTested: boolean;
+}
+
+export type RobotGoLiveStep = keyof RobotGoLive;
+
+/** What the owner and staff get instead of the public robot. */
+export interface RobotManagedExtras {
+  goLive: RobotGoLive;
+  takenOffline: boolean;
+}
+
+// ─── Reports ─────────────────────────────────────────
+export type CreateReportInput = z.infer<typeof createReportSchema>;
+
+export interface ReportRecord {
+  id: string;
+  status: 'OPEN' | 'RESOLVED';
+  reason: string;
+  details: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+  reporter: Pick<UserPublic, 'id' | 'username' | 'displayName'> | null;
+  robot: { id: string; name: string; slug: string; takenOffline: boolean } | null;
+  user: Pick<UserPublic, 'id' | 'username' | 'displayName'> | null;
 }
 
 // ─── Robot Public ────────────────────────────────────
@@ -177,71 +177,23 @@ export interface RobotPublic {
   visibility: RobotVisibility;
   accessMode: RobotAccessMode;
   queueMode: QueueMode;
-  scheduleStart?: string | null;
-  scheduleEnd?: string | null;
-  timezone?: string;
   maxTurnTime: number;
-  maxViewers: number;
-  maxControllers: number;
   metadata?: {
     access?: {
       video?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
       control?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
       chat?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
-      estop?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
     };
     stream?: {
       targetBitrateKbps?: number;
       activeCameraId?: string;
       cameras?: RobotStreamCameraConfig[];
     };
-    recording?: {
-      enabled?: boolean;
-    };
   } | null;
   tags: string[];
   viewerCount: number;
   owner: Pick<UserPublic, 'id' | 'username' | 'displayName' | 'avatarUrl'>;
   createdAt: string;
-}
-
-export interface PublicRobotOverview {
-  totals: {
-    publicRobots: number;
-    liveRobots: number;
-    featuredRobots: number;
-    totalViewers: number;
-    queueEntries: number;
-  };
-  statusBreakdown: {
-    online: number;
-    busy: number;
-    offline: number;
-    maintenance: number;
-  };
-  featured: Array<{
-    id: string;
-    name: string;
-    slug: string;
-    status: RobotStatus;
-    viewerCount: number;
-    tags: string[];
-    owner: Pick<UserPublic, 'username' | 'displayName'>;
-  }>;
-  liveNow: Array<{
-    id: string;
-    name: string;
-    slug: string;
-    status: RobotStatus;
-    viewerCount: number;
-    queueMode: QueueMode;
-    tags: string[];
-    owner: Pick<UserPublic, 'username' | 'displayName'>;
-  }>;
-  topTags: Array<{
-    tag: string;
-    count: number;
-  }>;
 }
 
 // ─── Token Payloads ──────────────────────────────────
@@ -258,21 +210,8 @@ export interface RefreshTokenPayload {
   sub: string;
   tokenVersion: number;
   jti: string;
-}
-
-// ─── LiveKit ─────────────────────────────────────────
-export interface LiveKitTokenRequest {
-  robotId: string;
-  identity: string;
-  isPublisher: boolean;
-}
-
-// ─── Latency ─────────────────────────────────────────
-export interface LatencyReport {
-  robotId: string;
-  userId: string;
-  rttMs: number;
-  timestamp: number;
+  /** One per signed-in device. Tokens from before several devices were supported have none. */
+  sid?: string;
 }
 
 // ─── WebSocket Event Payloads ─────────────────────────
@@ -426,7 +365,7 @@ export interface AnalyticsDashboard {
     livekitConnected: boolean;
     commandsReceived: number;
     cameraFrames: number;
-    emergencyStopVerified: boolean;
+    emergencyStopped: boolean;
   }
 
   export interface RobotCameraIngress {

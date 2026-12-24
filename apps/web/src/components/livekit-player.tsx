@@ -1,40 +1,65 @@
 'use client';
 
 import { LiveKitRoom, RoomAudioRenderer } from '@livekit/components-react';
+import { DisconnectReason } from 'livekit-client';
 import { useState } from 'react';
 import { VideoRenderer } from './livekit/video-renderer';
-import { readVolumePreference, type StreamConfig } from './livekit/stats-utils';
+import { readMuted, saveMuted, type StreamConfig } from './livekit/video-utils';
+
+const ROOM_OPTIONS = { adaptiveStream: true, dynacast: true, disconnectOnPageLeave: true };
 
 interface Props {
   token: string;
   livekitUrl: string;
-  onStreamStalled?: () => void;
   streamConfig?: StreamConfig;
   volumeStorageKey?: string;
+  onPlaying?: () => void;
+  /** No picture for too long, or the connection to the video is gone. */
+  onStreamStalled?: () => void;
+  /** The same person opened this robot in another tab. */
+  onOpenElsewhere?: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
-export function LiveKitPlayer({ token, livekitUrl, onStreamStalled, streamConfig, volumeStorageKey }: Props) {
-  const [volume, setVolume] = useState(() => readVolumePreference(volumeStorageKey).volume);
-  const [isMuted, setIsMuted] = useState(() => readVolumePreference(volumeStorageKey).isMuted);
+export function LiveKitPlayer({
+  token,
+  livekitUrl,
+  streamConfig,
+  volumeStorageKey = 'botparty:stream-volume',
+  onPlaying,
+  onStreamStalled,
+  onOpenElsewhere,
+  isFullscreen = false,
+  onToggleFullscreen,
+}: Props) {
+  const [isMuted, setIsMuted] = useState(() => readMuted(volumeStorageKey));
   return (
     <LiveKitRoom
       token={token}
       serverUrl={livekitUrl}
-      options={{ adaptiveStream: true, dynacast: true, disconnectOnPageLeave: true }}
+      options={ROOM_OPTIONS}
       video={false}
       audio={false}
       className="relative h-full w-full"
+      onDisconnected={(reason) => {
+        if (reason === DisconnectReason.CLIENT_INITIATED) return;
+        if (reason === DisconnectReason.DUPLICATE_IDENTITY) onOpenElsewhere?.();
+        else onStreamStalled?.();
+      }}
     >
-      {/* Render remote participant audio tracks into hidden audio elements. */}
-      <RoomAudioRenderer volume={isMuted ? 0 : volume / 100} muted={isMuted} />
+      <RoomAudioRenderer volume={isMuted ? 0 : 1} muted={isMuted} />
       <VideoRenderer
-        {...(onStreamStalled ? { onStreamStalled } : {})}
-        {...(streamConfig ? { streamConfig } : {})}
-        {...(volumeStorageKey ? { volumeStorageKey } : {})}
-        volume={volume}
+        streamConfig={streamConfig}
         isMuted={isMuted}
-        onVolumeChange={setVolume}
-        onMutedChange={setIsMuted}
+        onToggleMuted={() => {
+          saveMuted(volumeStorageKey, !isMuted);
+          setIsMuted(!isMuted);
+        }}
+        {...(onPlaying ? { onPlaying } : {})}
+        {...(onStreamStalled ? { onVideoLost: onStreamStalled } : {})}
+        isFullscreen={isFullscreen}
+        {...(onToggleFullscreen ? { onToggleFullscreen } : {})}
       />
     </LiveKitRoom>
   );

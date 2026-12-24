@@ -1,8 +1,9 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
+  color-scheme: dark;
   --background: #09090b;
   --foreground: #f4f4f5;
   --card: #121320;
@@ -19,7 +20,8 @@
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
   --border: #2a2c42;
-  --ring: #7c3aed;
+  --ring: #8b5cf6;
+  --link: #a78bfa;
   --radius: 1rem;
   --online: #22c55e;
   --offline: #52525b;
@@ -28,6 +30,7 @@
 }
 
 html.light {
+  color-scheme: light;
   --background: #f5f7fb;
   --foreground: #0f172a;
   --card: #ffffff;
@@ -45,10 +48,37 @@ html.light {
   --destructive-foreground: #ffffff;
   --border: #d8dfeb;
   --ring: #2563eb;
-  --online: #16a34a;
-  --offline: #94a3b8;
-  --busy: #d97706;
+  --link: #1d4ed8;
+  --online: #15803d;
+  --offline: #64748b;
+  --busy: #b45309;
   --live: #dc2626;
+
+  /* The pale text shades are made for dark backgrounds. */
+  --color-red-100: var(--color-red-900);
+  --color-red-200: var(--color-red-800);
+  --color-red-300: var(--color-red-800);
+  --color-red-400: var(--color-red-700);
+  --color-rose-100: var(--color-rose-900);
+  --color-rose-200: var(--color-rose-800);
+  --color-rose-300: var(--color-rose-800);
+  --color-rose-400: var(--color-rose-700);
+  --color-amber-100: var(--color-amber-900);
+  --color-amber-200: var(--color-amber-800);
+  --color-amber-300: var(--color-amber-800);
+  --color-amber-400: var(--color-amber-700);
+  --color-emerald-100: var(--color-emerald-900);
+  --color-emerald-200: var(--color-emerald-800);
+  --color-emerald-300: var(--color-emerald-800);
+  --color-emerald-400: var(--color-emerald-700);
+  --color-sky-100: var(--color-sky-900);
+  --color-sky-200: var(--color-sky-800);
+  --color-sky-300: var(--color-sky-800);
+  --color-sky-400: var(--color-sky-700);
+  --color-violet-100: var(--color-violet-900);
+  --color-violet-200: var(--color-violet-800);
+  --color-violet-300: var(--color-violet-800);
+  --color-violet-400: var(--color-violet-700);
 }
 
 html[data-theme-changing='true'] *,
@@ -120,10 +150,20 @@ textarea.touch-target {
 }
 
 /* Scrollbar */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: var(--muted-foreground); }
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--muted);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--muted-foreground);
+}
 
 /* Focus visible */
 :focus-visible {
@@ -133,18 +173,33 @@ textarea.touch-target {
 
 /* Animations */
 @keyframes pulse-dot {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
 }
 
 @keyframes slide-up {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 @keyframes fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .animate-pulse-dot {
@@ -160,7 +215,9 @@ textarea.touch-target {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

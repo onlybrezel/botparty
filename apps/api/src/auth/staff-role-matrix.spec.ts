@@ -4,6 +4,7 @@ import { UsersController } from '../users/users.controller';
 import { RobotsController } from '../robots/robots.controller';
 import { BillingController } from '../billing/billing.controller';
 import { PayoutsController } from '../earnings/payouts.controller';
+import { ReportsController } from '../moderation/reports.controller';
 import { ModerationController } from '../moderation/moderation.controller';
 
 function roles(controller: { prototype: object }, method: string): Role[] {
@@ -36,7 +37,10 @@ describe('staff capability matrix', () => {
   it.each<[{ prototype: object }, string]>([
     [UsersController, 'getAdminUsers'],
     [ModerationController, 'getAdminOverview'],
-    [ModerationController, 'getAdminRuntimeOverview'],
+    [ModerationController, 'takeRobotOffline'],
+    [ModerationController, 'allowRobotAgain'],
+    [ReportsController, 'list'],
+    [ReportsController, 'resolve'],
     [ModerationController, 'getAdminProfanityOverview'],
   ])('%s.%s remains available to the moderation role', (controller, method) => {
     expect(roles(controller, method)).toEqual([Role.ADMIN, Role.MOD]);

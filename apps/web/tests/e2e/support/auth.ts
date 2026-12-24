@@ -16,7 +16,7 @@ export function e2ePassword() {
 
 export async function waitForLoginForm(page: Page) {
   await page.waitForLoadState('networkidle');
-  await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
 }
 
 export async function signIn(page: Page, role: E2ERole) {
@@ -33,16 +33,17 @@ export async function signIn(page: Page, role: E2ERole) {
         ? (process.env['E2E_ADMIN_PASSWORD'] ?? 'E2eAdminPassword!2026')
         : e2ePassword(),
     );
-  await expect(page.getByRole('button', { name: 'Continue' })).toBeEnabled();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page).toHaveURL(/\/explore$/);
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('button', { name: /notifications/i })).toBeVisible();
   await page.waitForLoadState('networkidle');
 }
 
 export async function signOut(page: Page) {
   await page.getByRole('button', { name: /user menu/i }).click();
-  await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page).toHaveURL(/\/login$/);
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  // Public pages stay open, account pages lead to the sign-in form.
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
   await page.waitForLoadState('networkidle');
 }

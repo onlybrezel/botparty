@@ -1,13 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { WS_EVENTS, LIMITS, ControlButtonAccess, controlCommandSchema } from '@botparty/shared';
 import { TransactionType, type Prisma } from '@botparty/prisma';
-import type { ModerationService } from '../moderation/moderation.service';
 import type { RobotsService } from '../robots/robots.service';
-import type { QueueService } from '../queue/queue.service';
 import type { ControlsService } from '../controls/controls.service';
 import type { WalletService } from '../wallet/wallet.service';
 import { InsufficientFundsError } from '../wallet/wallet.service';
-import type { CommandMetadata, WsClient } from './gateway-types';
+import type { CommandMetadata, EmergencyStop, WsClient } from './gateway-types';
+import { controlAckSchema } from './gateway-payloads';
+import type { Restriction } from './live-robots';
 import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import type { FeatureFlagsService } from '../common/feature-flags.service';
@@ -16,14 +16,15 @@ export interface ControlHandlerContext {
   broadcastToRoom(robotId: string, event: string, data: unknown, excludeClientId?: string): void;
   getOpenRobotClient(robotId: string): WsClient | undefined;
   buildCommandMetadata(client: WsClient, robotId: string, ownerId?: string | null): CommandMetadata;
-  consumeControlCooldown(client: WsClient, robotId: string, command: string, cooldownMs: number): Promise<boolean>;
+  consumeControlCooldown(client: WsClient, robotId: string, command: string, cooldownMs: number): boolean;
   isRoomModerator(client: WsClient, ownerId?: string | null): boolean;
-  triggerEmergencyStop(robotId: string, reason: string): void;
+  getRestriction(robotId: string, userId: string, ip?: string): Promise<Restriction | null>;
+  currentDriver(robotId: string): string | null;
+  currentStop(robotId: string): EmergencyStop | null;
+  commandSent(robotId: string): void;
 }
 
 type ControlRobotsPort = Pick<RobotsService, 'findByIdCached' | 'getAccessPolicy'>;
-type ControlModerationPort = Pick<ModerationService, 'getActiveRestriction'>;
-type ControlQueuePort = Pick<QueueService, 'getCurrentControllerUserId'>;
 type ControlButtonsPort = Pick<ControlsService, 'getEnabledButtonsForRobot'>;
 type ControlFeaturesPort = Pick<FeatureFlagsService, 'isEnabled'>;
 type PendingControlCommand = {
@@ -66,9 +67,7 @@ interface ControlWalletPort {
   listStaleReservedControlIds: WalletService['listStaleReservedControlIds'];
 }
 
-const incomingControlSchema = controlCommandSchema
-  .extend({ robotId: z.string().uuid() })
-  .strict();
+const incomingControlSchema = controlCommandSchema.extend({ robotId: z.string().uuid() });
 
 export class ControlHandler {
   private readonly logger = new Logger(ControlHandler.name);
@@ -77,8 +76,6 @@ export class ControlHandler {
   constructor(
     private readonly ctx: ControlHandlerContext,
     private readonly robotsService: ControlRobotsPort,
-    private readonly moderationService: ControlModerationPort,
-    private readonly queueService: ControlQueuePort,
     private readonly controlsService: ControlButtonsPort,
     private readonly walletService: ControlWalletPort,
     private readonly features: ControlFeaturesPort,
@@ -91,38 +88,28 @@ export class ControlHandler {
       return;
     }
     const data = parsed.data;
-    const receivedAt = Date.now();
-    const commandAgeMs = receivedAt - data.timestamp;
-    if (
-      commandAgeMs < -LIMITS.MAX_CONTROL_CLOCK_SKEW_MS
-      || commandAgeMs > LIMITS.LATENCY_EMERGENCY_STOP_MS
-    ) {
-      this.ctx.triggerEmergencyStop(data.robotId, 'stale_control_command');
-      client.send(JSON.stringify({
-        event: WS_EVENTS.ERROR,
-        data: {
-          code: 'STALE_CONTROL_COMMAND',
-          message: 'Control command arrived too late.',
-          commandAgeMs,
-        },
-      }));
-      return;
-    }
-
-    const command = typeof data.command === 'string' ? data.command.trim() : '';
+    const command = data.command.trim();
     if (!command) {
       client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Invalid control command' } }));
       return;
     }
+    const sequence = (client.commandSequence ?? 0) + 1;
+    client.commandSequence = sequence;
+    if (command === 'stop') client.stopSequence = sequence;
 
     if (client.watchingRobotId !== data.robotId) {
       client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Join the room before sending controls' } }));
       return;
     }
 
+    if (this.ctx.currentStop(data.robotId)) {
+      if (command !== 'stop') this.sendStopped(client);
+      return;
+    }
+
     const robot = await this.robotsService.findByIdCached(data.robotId);
     const access = await this.robotsService.getAccessPolicy(data.robotId);
-    if (access.control === 'DISABLED') {
+    if (access.control === 'DISABLED' && client.userId !== robot.ownerId) {
       client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Control is disabled for this robot' } }));
       return;
     }
@@ -131,25 +118,23 @@ export class ControlHandler {
       return;
     }
 
-    const currentControllerUserId =
-      robot.queueMode === 'DISABLED'
-        ? null
-        : await this.queueService.getCurrentControllerUserId(data.robotId);
-
+    const currentControllerUserId = this.ctx.currentDriver(data.robotId);
     const commandAccess = await this.authorizeCommand({
       robot,
       client,
       command,
-      buttonId: data.buttonId,
+      buttonId: data.buttonId ?? undefined,
       currentControllerUserId,
     });
     if (!commandAccess.allowed) {
+      // Letting go of a key just after the turn ended is not a mistake.
+      if (command === 'stop') return;
       client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: commandAccess.message } }));
       return;
     }
 
     if (client.userId) {
-      const restriction = await this.moderationService.getActiveRestriction(data.robotId, client.userId);
+      const restriction = await this.ctx.getRestriction(data.robotId, client.userId, client.remoteIp);
       if (restriction) {
         client.send(
           JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'You are restricted in this room', restriction } }),
@@ -161,11 +146,11 @@ export class ControlHandler {
     // Verify the robot is online before charging or consuming cooldown.
     const robotClient = this.ctx.getOpenRobotClient(data.robotId);
     if (!robotClient) {
-      client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'Robot realtime control channel is offline' } }));
+      client.send(JSON.stringify({ event: WS_EVENTS.ERROR, data: { message: 'The robot is offline' } }));
       return;
     }
 
-    if (!(await this.ctx.consumeControlCooldown(client, data.robotId, command, commandAccess.cooldownMs))) {
+    if (!this.ctx.consumeControlCooldown(client, data.robotId, command, commandAccess.cooldownMs)) {
       return;
     }
 
@@ -257,6 +242,19 @@ export class ControlHandler {
       }
     }
 
+    // The turn may have ended, or the driver let go, while we were checking. Nothing may follow a stop.
+    const stopped = this.ctx.currentStop(data.robotId);
+    if (
+      stopped
+      || (command !== 'stop' && sequence < (client.stopSequence ?? 0))
+      || client.watchingRobotId !== data.robotId
+      || this.ctx.currentDriver(data.robotId) !== currentControllerUserId
+    ) {
+      if (reservedBalanceAfter !== null) await this.compensate(data.commandId, 'TURN_ENDED');
+      if (stopped) this.sendStopped(client);
+      return;
+    }
+
     this.ctx.broadcastToRoom(
       data.robotId,
       WS_EVENTS.CROWD_INPUT,
@@ -264,20 +262,16 @@ export class ControlHandler {
       client.id,
     );
 
-    const now = Date.now();
     try {
       robotClient.send(JSON.stringify({
         event: WS_EVENTS.CONTROL_COMMAND,
         data: {
           commandId: data.commandId,
-          buttonId: commandAccess.buttonId,
+          buttonId: commandAccess.buttonId ?? undefined,
           command,
-          value: data.value,
+          value: data.value ?? undefined,
           metadata: this.ctx.buildCommandMetadata(client, data.robotId, robot.ownerId),
-          userId: client.userId,
-          timestamp: now,
-          clientTimestamp: data.timestamp,
-          ackRequired: cost > 0 && client.userId !== robot.ownerId,
+          timestamp: Date.now(),
         },
       }));
     } catch (error) {
@@ -286,6 +280,7 @@ export class ControlHandler {
       }
       throw error;
     }
+    this.ctx.commandSent(data.robotId);
 
     if (cost > 0 && client.userId && robot.ownerId && client.userId !== robot.ownerId) {
       const timer = setTimeout(() => {
@@ -308,32 +303,22 @@ export class ControlHandler {
         data: { balance: reservedBalanceAfter, commandId: data.commandId, status: 'pending' },
       }));
     }
+  }
 
-    if (Number.isFinite(data.timestamp)) {
-      const clientServerDeltaMs = now - data.timestamp;
-      const withinExpectedRange =
-        clientServerDeltaMs >= 0 && clientServerDeltaMs <= LIMITS.MAX_CONTROL_CLOCK_SKEW_MS;
-
-      if (withinExpectedRange && clientServerDeltaMs > LIMITS.LATENCY_WARNING_MS) {
-        client.send(
-          JSON.stringify({
-            event: WS_EVENTS.CONTROL_LATENCY_WARNING,
-            data: { latencyMs: Math.max(0, clientServerDeltaMs) },
-          }),
-        );
-      }
-    }
+  private sendStopped(client: WsClient) {
+    client.send(JSON.stringify({
+      event: WS_EVENTS.ERROR,
+      data: { code: 'EMERGENCY_STOPPED', message: 'Emergency stop is active. The owner can release it.' },
+    }));
   }
 
   async handleAck(client: WsClient, rawPayload: unknown): Promise<void> {
-    const parsed = z.object({
-      commandId: z.string().uuid(),
-      status: z.enum(['ACK', 'NACK']),
-      message: z.string().max(256).optional(),
-    }).strict().safeParse(rawPayload);
+    const parsed = controlAckSchema.safeParse(rawPayload);
     if (!parsed.success || !client.isRobot || !client.robotId) return;
 
+    // Only paid commands wait for an answer.
     const pending = this.pending.get(parsed.data.commandId);
+    if (!pending) return;
     const command = await this.walletService.runSerializable(async (tx) => {
       await tx.$executeRaw`SELECT id FROM control_commands WHERE id = ${parsed.data.commandId}::uuid FOR UPDATE`;
       const stored = await tx.controlCommand.findUnique({ where: { id: parsed.data.commandId } });
@@ -360,14 +345,12 @@ export class ControlHandler {
       await this.compensate(parsed.data.commandId, 'ROBOT_NACK');
       return;
     }
-    if (pending) {
-      clearTimeout(pending.timer);
-      this.pending.delete(parsed.data.commandId);
-      pending.client.send(JSON.stringify({
-        event: WS_EVENTS.CONTROL_COMMAND_STATUS,
-        data: { commandId: parsed.data.commandId, status: 'completed' },
-      }));
-    }
+    clearTimeout(pending.timer);
+    this.pending.delete(parsed.data.commandId);
+    pending.client.send(JSON.stringify({
+      event: WS_EVENTS.CONTROL_COMMAND_STATUS,
+      data: { commandId: parsed.data.commandId, status: 'completed' },
+    }));
   }
 
   async reconcilePendingCommands(): Promise<void> {
@@ -412,10 +395,6 @@ export class ControlHandler {
         data: { commandId, status: 'failed', reason: errorCode },
       }));
     }
-  }
-
-  trackPendingCommand(commandId: string, command: PendingControlCommand): void {
-    this.pending.set(commandId, command);
   }
 
   async authorizeCommand(input: ControlAuthorizationInput): Promise<{ allowed: boolean; message: string; cooldownMs: number; costCredits: number; buttonId: string | null }> {

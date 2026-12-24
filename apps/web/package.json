@@ -14,7 +14,6 @@
     "test:e2e": "playwright test",
     "analyze": "ANALYZE=true next build --webpack",
     "performance:budget": "node ../../scripts/check-web-budgets.mjs",
-    "performance:lighthouse": "node ../../scripts/run-lighthouse.mjs",
     "typecheck": "rm -rf .next && next typegen && tsc --noEmit",
     "clean": "rm -rf .next .turbo"
   },
@@ -37,7 +36,6 @@
     "@axe-core/playwright": "^4.14.1",
     "@botparty/eslint-config": "workspace:*",
     "@botparty/tsconfig": "workspace:*",
-    "@lhci/cli": "0.18.0",
     "@next/bundle-analyzer": "^16.5.3",
     "@next/eslint-plugin-next": "^16.5.3",
     "@playwright/test": "1.66.1",

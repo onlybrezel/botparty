@@ -51,12 +51,6 @@ describe('PaypalProvider', () => {
     await expect(paypal.verifyWebhook(Buffer.from('{}'), {})).rejects.toThrow(
       'PayPal webhook is not configured',
     );
-    await expect(paypal.createSubscriptionCheckout()).rejects.toThrow(
-      'PayPal recurring subscriptions are not yet supported',
-    );
-    await expect(paypal.createBillingPortalSession()).rejects.toThrow(
-      'PayPal billing portal is not yet supported',
-    );
   });
 
   it('creates a CAPTURE order and reuses its short-lived access token', async () => {

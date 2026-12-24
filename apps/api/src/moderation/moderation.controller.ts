@@ -7,24 +7,31 @@ import {
   ParseUUIDPipe,
   UseGuards,
   Query,
-  BadRequestException,
   StreamableFile,
+  Delete,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { FeatureFlagsService } from '../common/feature-flags.service';
 import { ModerationService } from './moderation.service';
 import { ModerateUserDto } from './moderation.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Role } from '@botparty/shared';
+import { ModerationActionType, Role } from '@botparty/shared';
+import { EnqueueActionDto } from '../robots/robots.dto';
 
 @ApiTags('moderation')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard)
 @Controller('moderation')
 export class ModerationController {
-  constructor(private readonly moderationService: ModerationService) {}
+  constructor(
+    private readonly moderationService: ModerationService,
+    private readonly features: FeatureFlagsService,
+  ) {}
 
   @Post('robot/:robotId')
   @ApiOperation({ summary: 'Apply a moderation action (timeout / kick / ban / unban)' })
@@ -36,13 +43,37 @@ export class ModerationController {
     return this.moderationService.moderate(robotId, dto, moderatorId);
   }
 
-  @Get('robot/:robotId/log')
-  @ApiOperation({ summary: 'Get moderation log for a robot (owner / staff)' })
-  getLog(
+  @Delete('robot/:robotId/users/:userId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Lift a timeout or ban (owner / staff)' })
+  async liftRestriction(
     @Param('robotId', ParseUUIDPipe) robotId: string,
-    @CurrentUser('sub') requesterId: string,
+    @Param('userId') targetUserId: string,
+    @CurrentUser('sub') moderatorId: string,
   ) {
-    return this.moderationService.getLog(robotId, requesterId);
+    await this.moderationService.moderate(
+      robotId,
+      { targetUserId, action: ModerationActionType.UNBAN },
+      moderatorId,
+    );
+  }
+
+  @Post('robots/:id/offline')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.MOD)
+  @ApiOperation({ summary: 'Take a robot offline: disconnect and hide it (staff only)' })
+  takeRobotOffline(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') staffId: string) {
+    return this.moderationService.setRobotTakenOffline(id, true, staffId);
+  }
+
+  @Post('robots/:id/online')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.MOD)
+  @ApiOperation({ summary: 'Allow a robot again that was taken offline (staff only)' })
+  allowRobotAgain(@Param('id', ParseUUIDPipe) id: string, @CurrentUser('sub') staffId: string) {
+    return this.moderationService.setRobotTakenOffline(id, false, staffId);
   }
 
   @Get('admin/overview')
@@ -56,14 +87,6 @@ export class ModerationController {
     return this.moderationService.getAdminOverview(requesterId, robotId);
   }
 
-  @Get('admin/runtime-overview')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN, Role.MOD)
-  @ApiOperation({ summary: 'Get runtime, host, and LiveKit overview for staff dashboard' })
-  getAdminRuntimeOverview(@CurrentUser('sub') requesterId: string) {
-    return this.moderationService.getAdminRuntimeOverview(requesterId);
-  }
-
   @Post('admin/robot/:robotId/actions')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.MOD)
@@ -71,15 +94,8 @@ export class ModerationController {
   enqueueStaffRobotAction(
     @Param('robotId', ParseUUIDPipe) robotId: string,
     @CurrentUser('sub') requesterId: string,
-    @Body()
-    body: {
-      type?: 'restart_video' | 'restart_control' | 'restart_chat' | 'update_client' | 'set_log_stream';
-      durationSec?: number;
-    },
+    @Body() body: EnqueueActionDto,
   ) {
-    if (!body.type) {
-      throw new BadRequestException('type is required');
-    }
     return this.moderationService.enqueueStaffRobotAction(robotId, requesterId, {
       type: body.type,
       durationSec: body.durationSec,
@@ -105,6 +121,7 @@ export class ModerationController {
     @Param('robotId', ParseUUIDPipe) robotId: string,
     @CurrentUser('sub') requesterId: string,
   ) {
+    this.features.assertEnabled('RECORDING');
     return this.moderationService.startAdminRobotRecording(robotId, requesterId);
   }
 
@@ -154,14 +171,5 @@ export class ModerationController {
   @ApiOperation({ summary: 'Get profanity counters and events across all robots for staff' })
   getAdminProfanityOverview(@CurrentUser('sub') requesterId: string) {
     return this.moderationService.getGlobalProfanityOverview(requesterId);
-  }
-
-  @Get('robot/:robotId/profanity')
-  @ApiOperation({ summary: 'Get profanity counters and recent events for a robot' })
-  getProfanityOverview(
-    @Param('robotId', ParseUUIDPipe) robotId: string,
-    @CurrentUser('sub') requesterId: string,
-  ) {
-    return this.moderationService.getProfanityOverview(requesterId, robotId);
   }
 }

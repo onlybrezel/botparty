@@ -1,199 +1,217 @@
 'use client';
 
-import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { WASD, type ControlButton, type FocusMode } from './types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { findDriveControl, type ControlButton, type DriveDirection } from './types';
+
+export type DriveControl = { command: string; button: ControlButton | null };
 
 type SendCommand = (
   command: string,
-  options?: { cooldownMs?: number; access?: ControlButton['access']; value?: unknown; buttonId?: string },
+  options?: { button?: ControlButton | null; value?: unknown; repeat?: boolean },
 ) => void;
 
-export function useHeldControlRepeater({
-  activeCommands,
-  controlButtons,
+const REPEATED_COMMANDS = new Set(['forward', 'backward', 'left', 'right']);
+const REPEAT_MS = 400;
+const GAMEPAD_POLL_MS = 100;
+
+const KEY_DIRECTION: Record<string, DriveDirection> = {
+  w: 'w', arrowup: 'w',
+  a: 'a', arrowleft: 'a',
+  s: 's', arrowdown: 's',
+  d: 'd', arrowright: 'd',
+};
+
+function isTyping(element: EventTarget | null) {
+  if (!(element instanceof HTMLElement)) return false;
+  if (element.isContentEditable || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT') return true;
+  return element instanceof HTMLInputElement && element.type !== 'range';
+}
+
+/**
+ * Keeps track of every held drive control. Whatever is held is sent again every 400 ms, because the
+ * robot stops by itself after a second without a command. When the last one is released, "stop" is sent.
+ */
+export function useHeldControls({
+  enabled,
   sendCommand,
+  sendStop,
 }: {
-  activeCommands: Set<string>;
-  controlButtons: ControlButton[];
+  enabled: boolean;
   sendCommand: SendCommand;
+  sendStop: () => void;
 }) {
+  const heldRef = useRef(new Map<string, DriveControl>());
+  const [heldCommands, setHeldCommands] = useState<ReadonlySet<string>>(new Set());
+
+  const publish = useCallback(() => {
+    setHeldCommands(new Set([...heldRef.current.values()].map((control) => control.command)));
+  }, []);
+
+  const press = useCallback(
+    (source: string, control: DriveControl) => {
+      if (!enabled || heldRef.current.has(source)) return;
+      heldRef.current.set(source, control);
+      publish();
+      sendCommand(control.command, { button: control.button });
+    },
+    [enabled, publish, sendCommand],
+  );
+
+  const release = useCallback(
+    (source: string) => {
+      if (!heldRef.current.delete(source)) return;
+      publish();
+      if (heldRef.current.size === 0) sendStop();
+    },
+    [publish, sendStop],
+  );
+
+  const releaseAll = useCallback(() => {
+    if (heldRef.current.size === 0) return;
+    heldRef.current.clear();
+    publish();
+    sendStop();
+  }, [publish, sendStop]);
+
   useEffect(() => {
-    const held = [...activeCommands].filter((command) => ['forward', 'backward', 'left', 'right'].includes(command));
-    if (held.length === 0) return;
+    if (enabled || heldRef.current.size === 0) return;
+    heldRef.current.clear();
+    publish();
+  }, [enabled, publish]);
+
+  const holding = heldCommands.size > 0;
+  useEffect(() => {
+    if (!holding) return;
     const interval = window.setInterval(() => {
-      for (const command of held) {
-        const button = controlButtons.find((entry) => entry.command === command);
-        sendCommand(command, {
-          cooldownMs: 0,
-          access: 'QUEUE_TURN',
-          ...(button ? { buttonId: button.id } : {}),
-        });
+      const sent = new Set<string>();
+      for (const { command, button } of heldRef.current.values()) {
+        if (!REPEATED_COMMANDS.has(command) || sent.has(command)) continue;
+        sent.add(command);
+        sendCommand(command, { button, repeat: true });
       }
-    }, 400);
+    }, REPEAT_MS);
     return () => window.clearInterval(interval);
-  }, [activeCommands, controlButtons, sendCommand]);
+  }, [holding, sendCommand]);
+
+  // The release is never seen when the page loses the focus while something is held.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) releaseAll();
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (isTyping(event.target)) releaseAll();
+    };
+    window.addEventListener('blur', releaseAll);
+    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      window.removeEventListener('blur', releaseAll);
+      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('focusin', onFocusIn);
+    };
+  }, [releaseAll]);
+
+  return { heldCommands, press, release, releaseAll };
 }
 
 export function useControlKeyboard({
+  enabled,
+  canUseEscape,
   controlButtons,
-  focusMode,
-  chatInputRef,
-  activeMotionKeysRef,
-  setActiveKeys,
-  setActiveCommands,
-  canUseEStop,
+  press,
+  release,
   sendCommand,
-  triggerEStop,
-  releaseLocalControls,
+  onEmergencyStop,
 }: {
+  enabled: boolean;
+  canUseEscape: boolean;
   controlButtons: ControlButton[];
-  focusMode: FocusMode;
-  chatInputRef: RefObject<HTMLInputElement | null>;
-  activeMotionKeysRef: RefObject<Set<string>>;
-  setActiveKeys: Dispatch<SetStateAction<Set<string>>>;
-  setActiveCommands: Dispatch<SetStateAction<Set<string>>>;
-  canUseEStop: boolean;
+  press: (source: string, control: DriveControl) => void;
+  release: (source: string) => void;
   sendCommand: SendCommand;
-  triggerEStop: () => void;
-  releaseLocalControls: (sendStop?: boolean) => void;
+  onEmergencyStop: () => void;
 }) {
   useEffect(() => {
-    const keyToButton = new Map(
-      controlButtons.flatMap((button) =>
-        button.hotKey ? [[button.hotKey.toLowerCase(), button] as const] : [],
-      ),
-    );
-    const isEditing = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
-      return ['INPUT', 'TEXTAREA'].includes(target.tagName)
-        || target.isContentEditable
-        || target === chatInputRef.current
-        || focusMode === 'chat';
-    };
-
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.key === 'Escape' && canUseEStop) {
-        triggerEStop();
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === 'Escape') {
+        // In these cases Esc only closes what is open.
+        const closesSomething =
+          Boolean(document.fullscreenElement)
+          || document.querySelector('[role="dialog"], [role="menu"]') !== null;
+        if (canUseEscape && !event.repeat && !closesSomething) onEmergencyStop();
         return;
       }
-      if (isEditing(event)) return;
+      if (!enabled || isTyping(event.target)) return;
 
       const key = event.key.toLowerCase();
-      if (WASD[key] && !event.repeat) {
-        event.preventDefault();
-        const button = keyToButton.get(key);
-        const command = button?.command ?? WASD[key];
-        setActiveKeys((current) => new Set(current).add(key));
-        setActiveCommands((current) => new Set(current).add(command));
-        activeMotionKeysRef.current.add(key);
-        sendCommand(command, {
-          ...(button ? { cooldownMs: button.cooldownMs, buttonId: button.id } : {}),
-          access: button?.access ?? 'QUEUE_TURN',
-        });
-      } else if (keyToButton.has(key) && !event.repeat) {
-        event.preventDefault();
-        const button = keyToButton.get(key);
-        if (!button) return;
-        setActiveKeys((current) => new Set(current).add(key));
-        sendCommand(button.command, {
-          cooldownMs: button.cooldownMs,
-          access: button.access,
-          buttonId: button.id,
-        });
-      }
-    };
+      const onSlider = event.target instanceof HTMLInputElement && key.startsWith('arrow');
+      if (onSlider) return;
 
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (isEditing(event)) return;
-      const key = event.key.toLowerCase();
-      setActiveKeys((current) => {
-        const next = new Set(current);
-        next.delete(key);
-        return next;
-      });
-      if (!WASD[key]) return;
-      const command = WASD[key];
-      setActiveCommands((current) => {
-        const next = new Set(current);
-        next.delete(command);
-        return next;
-      });
-      activeMotionKeysRef.current.delete(key);
-      if (activeMotionKeysRef.current.size === 0) {
-        sendCommand('stop', { cooldownMs: 0, access: 'QUEUE_TURN' });
+      const own = controlButtons.find((button) => button.hotKey?.toLowerCase() === key);
+      const direction = KEY_DIRECTION[key];
+      if (direction && (!own || own.hotKey?.toLowerCase() === direction)) {
+        const control = findDriveControl(controlButtons, direction);
+        if (!control) return;
+        event.preventDefault();
+        if (!event.repeat) press(`key:${key}`, control);
+        return;
+      }
+      if (own) {
+        event.preventDefault();
+        if (!event.repeat) sendCommand(own.command, { button: own });
       }
     };
+    const onKeyUp = (event: KeyboardEvent) => release(`key:${event.key.toLowerCase()}`);
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
-      releaseLocalControls(false);
     };
-  }, [
-    activeMotionKeysRef,
-    canUseEStop,
-    chatInputRef,
-    controlButtons,
-    focusMode,
-    releaseLocalControls,
-    sendCommand,
-    setActiveCommands,
-    setActiveKeys,
-    triggerEStop,
-  ]);
+  }, [canUseEscape, controlButtons, enabled, onEmergencyStop, press, release, sendCommand]);
+}
+
+function readGamepad(): Set<DriveDirection> {
+  const directions = new Set<DriveDirection>();
+  if (document.hidden || !document.hasFocus() || isTyping(document.activeElement)) return directions;
+  const pad = (navigator.getGamepads?.() ?? []).find((entry) => entry?.connected);
+  if (!pad) return directions;
+  const x = pad.axes[0] ?? 0;
+  const y = pad.axes[1] ?? 0;
+  if (y <= -0.45 || pad.buttons[12]?.pressed) directions.add('w');
+  if (y >= 0.45 || pad.buttons[13]?.pressed) directions.add('s');
+  if (x <= -0.45 || pad.buttons[14]?.pressed) directions.add('a');
+  if (x >= 0.45 || pad.buttons[15]?.pressed) directions.add('d');
+  return directions;
 }
 
 export function useGamepadControl({
   enabled,
-  isMyTurn,
   controlButtons,
-  sendCommand,
+  press,
+  release,
 }: {
   enabled: boolean;
-  isMyTurn: boolean;
   controlButtons: ControlButton[];
-  sendCommand: SendCommand;
+  press: (source: string, control: DriveControl) => void;
+  release: (source: string) => void;
 }) {
-  const activeCommandsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!enabled) return;
-    let timer = 0;
     const sync = () => {
-      const pad = (navigator.getGamepads?.() ?? []).find((entry) => entry?.connected);
-      const next = new Set<string>();
-      if (pad && isMyTurn) {
-        const x = pad.axes[0] ?? 0;
-        const y = pad.axes[1] ?? 0;
-        if (y <= -0.45 || pad.buttons[12]?.pressed) next.add('forward');
-        if (y >= 0.45 || pad.buttons[13]?.pressed) next.add('backward');
-        if (x <= -0.45 || pad.buttons[14]?.pressed) next.add('left');
-        if (x >= 0.45 || pad.buttons[15]?.pressed) next.add('right');
+      const directions = readGamepad();
+      for (const direction of ['w', 'a', 's', 'd'] as const) {
+        const control = directions.has(direction) ? findDriveControl(controlButtons, direction) : null;
+        if (control) press(`pad:${direction}`, control);
+        else release(`pad:${direction}`);
       }
-      const previous = activeCommandsRef.current;
-      for (const command of next) {
-        if (!previous.has(command)) {
-          const button = controlButtons.find((entry) => entry.command === command);
-          sendCommand(command, {
-            cooldownMs: 0,
-            access: 'QUEUE_TURN',
-            ...(button ? { buttonId: button.id } : {}),
-          });
-        }
-      }
-      if (previous.size > 0 && next.size === 0) sendCommand('stop', { cooldownMs: 0, access: 'QUEUE_TURN' });
-      activeCommandsRef.current = next;
-      timer = window.setTimeout(sync, 120);
     };
-    timer = window.setTimeout(sync, 120);
+    const interval = window.setInterval(sync, GAMEPAD_POLL_MS);
     return () => {
-      window.clearTimeout(timer);
-      if (activeCommandsRef.current.size > 0) {
-        activeCommandsRef.current.clear();
-        sendCommand('stop', { cooldownMs: 0, access: 'QUEUE_TURN' });
-      }
+      window.clearInterval(interval);
+      for (const direction of ['w', 'a', 's', 'd']) release(`pad:${direction}`);
     };
-  }, [controlButtons, enabled, isMyTurn, sendCommand]);
+  }, [controlButtons, enabled, press, release]);
 }

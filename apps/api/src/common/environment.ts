@@ -40,7 +40,7 @@ const environmentSchema = z
     FEATURE_DONATIONS_ENABLED: booleanString.default(false),
     FEATURE_PAYOUTS_ENABLED: booleanString.default(false),
     FEATURE_PAID_CONTROLS_ENABLED: booleanString.default(false),
-    FEATURE_SUBSCRIPTIONS_ENABLED: booleanString.default(false),
+    FEATURE_RECORDING_ENABLED: booleanString.default(false),
     STRIPE_SECRET_KEY: z.string().optional(),
     STRIPE_WEBHOOK_SECRET: z.string().optional(),
     PAYPAL_CLIENT_ID: z.string().optional(),
@@ -65,20 +65,6 @@ const environmentSchema = z
         code: z.ZodIssueCode.custom,
         path: ['FEATURE_BILLING_ENABLED'],
         message: 'requires a fully configured Stripe or PayPal provider',
-      });
-    }
-    if (env.FEATURE_SUBSCRIPTIONS_ENABLED && !env.FEATURE_BILLING_ENABLED) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['FEATURE_SUBSCRIPTIONS_ENABLED'],
-        message: 'requires FEATURE_BILLING_ENABLED=true',
-      });
-    }
-    if (env.NODE_ENV === 'production' && env.FEATURE_SUBSCRIPTIONS_ENABLED) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['FEATURE_SUBSCRIPTIONS_ENABLED'],
-        message: 'must remain false until the recurring billing lifecycle is release-enabled',
       });
     }
     if (env.NODE_ENV === 'production' && (!env.SMTP_HOST || !env.SMTP_FROM)) {

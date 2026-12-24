@@ -1,16 +1,20 @@
 'use client';
 
 import type { ChangeEvent, FormEvent } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { BellRing, Palette, Save, ShieldAlert, UserRound, ImagePlus, Trash2, Cookie, LogOut } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/store';
 import { pushToast } from '@/lib/toast';
-import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Dialog } from '@/components/ui/dialog';
 import { usePreferences } from '@/lib/preferences';
+import { loginPath } from '@/lib/next-path';
+import { paymentsEnabled } from '@/lib/release-features';
+import { ChangePasswordForm } from './change-password-form';
 import type { NotificationPreferenceRecord } from '@/lib/api/notifications';
 
 const defaultNotificationPreferences: NotificationPreferenceRecord = {
@@ -39,7 +43,6 @@ export default function SettingsPage() {
   const { accessToken, hasHydrated } = auth;
   const {
     theme,
-    dashboardMaskToken,
     queuePositionNotifications,
     queueTurnNotifications,
     productAnalyticsEnabled,
@@ -47,12 +50,15 @@ export default function SettingsPage() {
   } = usePreferences();
 
   const [displayName, setDisplayName] = useState('');
+  const leaving = useRef(false);
   const [avatarUrl, setAvatarUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [exportingData, setExportingData] = useState(false);
   const [exportPassword, setExportPassword] = useState('');
   const [revokingSessions, setRevokingSessions] = useState(false);
@@ -67,7 +73,7 @@ export default function SettingsPage() {
     }
 
     if (!accessToken) {
-      router.replace('/login');
+      if (!leaving.current) router.replace(loginPath('/settings'));
       return;
     }
 
@@ -118,19 +124,6 @@ export default function SettingsPage() {
       active = false;
     };
   }, [accessToken, hasHydrated, router, updatePreference]);
-
-  const notificationSummary = useMemo(() => {
-    if (notificationPermission === 'unsupported') {
-      return 'This browser does not support desktop notifications.';
-    }
-    if (notificationPermission === 'granted') {
-      return 'Desktop notifications are enabled for queue updates and turn handoff.';
-    }
-    if (notificationPermission === 'denied') {
-      return 'Notifications are blocked in this browser. Update browser site permissions to enable them.';
-    }
-    return 'Enable desktop notifications to get queue updates when another tab is active.';
-  }, [notificationPermission]);
 
   const handleSaveProfile = async (event: FormEvent) => {
     event.preventDefault();
@@ -213,11 +206,11 @@ export default function SettingsPage() {
         setNotificationPreferences(updated);
       }
       pushToast(
-        permission === 'granted' ? 'Desktop notifications enabled.' : 'Desktop notifications not enabled.',
+        permission === 'granted' ? 'Browser notifications are on.' : 'Browser notifications are off.',
         permission === 'granted' ? 'success' : 'info',
       );
     } catch {
-      pushToast('Desktop notifications require HTTPS and browser permission.', 'error');
+      pushToast('Browser notifications are not available here.', 'error');
     }
   };
 
@@ -234,7 +227,7 @@ export default function SettingsPage() {
     try {
       const result = await api.analytics.setConsent(enabled);
       updatePreference('productAnalyticsEnabled', result.productAnalyticsEnabled);
-      pushToast(result.productAnalyticsEnabled ? 'Product analytics enabled.' : 'Product analytics disabled and prior events deleted.', 'success');
+      pushToast(result.productAnalyticsEnabled ? 'Usage data is shared.' : 'Usage data is no longer shared and has been deleted.', 'success');
     } catch (error) {
       pushToast(error instanceof Error ? error.message : 'Could not save analytics preference.', 'error');
     }
@@ -248,11 +241,13 @@ export default function SettingsPage() {
     setDeletingAccount(true);
     try {
       api.setToken(accessToken);
-      await api.users.deleteMe();
+      await api.users.deleteMe(deletePassword);
+      leaving.current = true;
       auth.logout();
+      pushToast('Your account has been deleted.', 'success');
       router.push('/');
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Failed to delete account.', 'error');
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete the account.');
       setDeletingAccount(false);
     }
   };
@@ -292,6 +287,7 @@ export default function SettingsPage() {
       api.setToken(accessToken);
       await api.auth.logoutAll();
       pushToast('Signed out from all devices.', 'success');
+      leaving.current = true;
       auth.logout();
       router.push('/login');
     } catch (err) {
@@ -302,314 +298,267 @@ export default function SettingsPage() {
 
   if (!hasHydrated || !accessToken) return null;
 
+  const cardClass = 'rounded-xl border border-[var(--border)] bg-[var(--card)] p-5';
+  const headingClass = 'mb-4 text-lg font-bold';
+  const setQuietHours = (start: number | null, end: number | null) =>
+    void updateNotifications({
+      quietStartMin: start,
+      quietEndMin: end,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+    });
+
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8">
-      <header className="mb-6 border-b border-[var(--border)] pb-5">
-        <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
-        <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-          Profile, appearance, notifications and privacy.
-        </p>
-      </header>
+    <div className="mx-auto max-w-2xl space-y-6 px-4 py-8">
+      <h1 className="text-3xl font-bold tracking-tight">Settings</h1>
 
-      <section className="grid gap-6 lg:grid-cols-2">
-        <form onSubmit={handleSaveProfile} className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-bold">
-            <UserRound className="h-5 w-5 text-sky-300" />
-            Account
-          </h2>
-
-          {loading ? (
-            <p className="text-sm text-[var(--muted-foreground)]">Loading profile...</p>
-          ) : (
-            <>
-              <label htmlFor="display-name" className="mb-2 block text-sm font-medium">Display Name</label>
-              <input
+      <form onSubmit={handleSaveProfile} className={cardClass}>
+        <h2 className={headingClass}>Profile</h2>
+        {loading ? (
+          <p className="text-sm text-[var(--muted-foreground)]">Loading…</p>
+        ) : (
+          <>
+            <Label htmlFor="display-name">Name</Label>
+            <div className="mt-2 flex gap-2">
+              <Input
                 id="display-name"
                 value={displayName}
                 onChange={(event) => setDisplayName(event.target.value)}
-                className="mb-4 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-sm"
                 maxLength={64}
                 autoComplete="nickname"
               />
+              <Button type="submit" disabled={saving} className="h-11">
+                {saving ? 'Saving…' : 'Save name'}
+              </Button>
+            </div>
 
-              <span className="mb-2 block text-sm font-medium">Profile photo</span>
-              <div className="mb-4 flex items-center gap-3">
+            <p className="mt-5 text-sm font-medium">Picture</p>
+            <div className="mt-2 flex items-center gap-3">
+              {avatarUrl && (
                 <div
-                  className="h-16 w-16 shrink-0 rounded-full border border-[var(--border)] bg-cover bg-center bg-[var(--background)]"
-                  style={avatarUrl ? { backgroundImage: `url(${avatarUrl})` } : undefined}
-                  aria-label={avatarUrl ? 'Current profile photo' : 'No profile photo'}
+                  className="h-16 w-16 shrink-0 rounded-full border border-[var(--border)] bg-cover bg-center"
+                  style={{ backgroundImage: `url(${avatarUrl})` }}
+                  aria-label="Your picture"
                   role="img"
                 />
-                <div className="flex flex-wrap gap-2">
-                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm font-medium">
-                    <ImagePlus className="h-4 w-4" />
-                    {avatarUploading ? 'Uploading...' : 'Choose image'}
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      className="sr-only"
-                      disabled={avatarUploading}
-                      onChange={(event) => void handleAvatarUpload(event)}
-                    />
-                  </label>
-                  {avatarUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleAvatarDelete()}
-                      disabled={avatarUploading}
-                      className="rounded-lg border border-[var(--border)] px-3 py-2 text-sm disabled:opacity-60"
-                    >
-                      Remove
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-              <p className="mb-4 text-xs text-[var(--muted-foreground)]">PNG, JPEG or WebP, up to 750 KB.</p>
+              )}
+              <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-[var(--border)] px-4 text-sm font-medium focus-within:ring-2 focus-within:ring-[var(--ring)]">
+                {avatarUploading ? 'Uploading…' : 'Choose picture'}
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="sr-only"
+                  disabled={avatarUploading}
+                  onChange={(event) => void handleAvatarUpload(event)}
+                />
+              </label>
+              {avatarUrl ? (
+                <Button type="button" variant="ghost" onClick={() => void handleAvatarDelete()} disabled={avatarUploading}>
+                  Remove
+                </Button>
+              ) : null}
+            </div>
+            <p className="mt-2 text-xs text-[var(--muted-foreground)]">PNG, JPEG or WebP, up to 750 KB.</p>
+          </>
+        )}
+      </form>
 
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-2 rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-              >
-                <Save className="h-4 w-4" />
-                {saving ? 'Saving...' : 'Save Profile'}
-              </button>
-            </>
+      <section className={cardClass}>
+        <h2 className={headingClass}>Theme</h2>
+        <div className="flex flex-wrap gap-2">
+          {(['system', 'dark', 'light'] as const).map((option) => (
+            <Button
+              key={option}
+              type="button"
+              variant={theme === option ? 'default' : 'secondary'}
+              onClick={() => updatePreference('theme', option)}
+              aria-pressed={theme === option}
+            >
+              {option === 'system' ? 'System' : option === 'dark' ? 'Dark' : 'Light'}
+            </Button>
+          ))}
+        </div>
+      </section>
+
+      <section className={cardClass}>
+        <h2 className={headingClass}>Notifications</h2>
+        <div className="space-y-3">
+          {notificationPermission === 'denied' || notificationPermission === 'unsupported' ? (
+            <p className="text-sm text-[var(--muted-foreground)]">
+              Browser notifications are blocked. Allow them in your browser settings.
+            </p>
+          ) : notificationPermission === 'granted' ? null : (
+            <Button type="button" variant="secondary" onClick={() => void requestNotificationPermission()}>
+              Turn on browser notifications
+            </Button>
           )}
-        </form>
-
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-bold">
-            <Palette className="h-5 w-5 text-violet-300" />
-            Appearance
-          </h2>
-          <p className="mb-4 text-sm text-[var(--muted-foreground)]">
-            Choose the theme used across navigation, dashboards, and robot rooms.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {(['system', 'dark', 'light'] as const).map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => updatePreference('theme', option)}
-                aria-pressed={theme === option}
-              >
-                <Badge tone={theme === option ? 'success' : 'default'}>
-                  {option === 'system' ? 'System' : option === 'dark' ? 'Dark' : 'Light'}
-                </Badge>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-bold">
-            <Cookie className="h-5 w-5 text-emerald-300" />
-            Browser storage
-          </h2>
-          <p className="text-sm text-[var(--muted-foreground)]">
-            BotParty stores sign-in state, room grants and local preferences needed for the features you use. Product analytics is first-party and only active after you enable it.
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-          <h2 className="mb-4 text-lg font-bold">Local Dashboard Options</h2>
-          <div className="space-y-3">
-            <Switch
-              checked={dashboardMaskToken}
-              onChange={(event) => updatePreference('dashboardMaskToken', event.target.checked)}
-              label="Hide claim token by default"
-              description="Keep robot claim tokens masked in the dashboard until explicitly revealed."
-            />
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 lg:row-span-3">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-bold">
-            <BellRing className="h-5 w-5 text-amber-300" />
-            Notifications
-          </h2>
-          <p className="mb-4 text-sm text-[var(--muted-foreground)]">{notificationSummary}</p>
-          <div className="space-y-3">
-            <Switch
-              checked={queuePositionNotifications}
-              onChange={(event) => {
-                updatePreference('queuePositionNotifications', event.target.checked);
-                void updateNotifications({ inAppEnabled: event.target.checked });
-              }}
-              label="Notify when queue position changes"
-              description="Useful when you are waiting in another tab."
-            />
-            <Switch
-              checked={queueTurnNotifications}
-              onChange={(event) => {
-                updatePreference('queueTurnNotifications', event.target.checked);
-                void updateNotifications({ browserEnabled: event.target.checked && notificationPermission === 'granted' });
-              }}
-              label="Notify when your turn starts"
-              description="Send a desktop notification when you reach position #1."
-            />
-            <Switch
-              checked={notificationPreferences.emailTurn}
-              onChange={(event) => void updateNotifications({ emailTurn: event.target.checked })}
-              label="Email for queue turns"
-              description="Email when you are next or your turn starts."
-            />
-            <Switch
-              checked={notificationPreferences.emailRobot}
-              onChange={(event) => void updateNotifications({ emailRobot: event.target.checked })}
-              label="Email when a robot goes offline"
-              description="For robots you host."
-            />
+          <Switch
+            checked={queuePositionNotifications}
+            onChange={(event) => {
+              updatePreference('queuePositionNotifications', event.target.checked);
+              if (event.target.checked) void updateNotifications({ inAppEnabled: true });
+            }}
+            label="My place in the queue changes"
+          />
+          <Switch
+            checked={queueTurnNotifications}
+            onChange={(event) => {
+              updatePreference('queueTurnNotifications', event.target.checked);
+              void updateNotifications({ browserEnabled: event.target.checked && notificationPermission === 'granted' });
+            }}
+            label="My turn starts"
+          />
+          <Switch
+            checked={notificationPreferences.emailTurn}
+            onChange={(event) => void updateNotifications({ emailTurn: event.target.checked })}
+            label="Email me when my turn starts"
+          />
+          <Switch
+            checked={notificationPreferences.emailRobot}
+            onChange={(event) => void updateNotifications({ emailRobot: event.target.checked })}
+            label="Email me when my robot goes offline"
+          />
+          {paymentsEnabled ? (
             <Switch
               checked={notificationPreferences.emailFinance}
               onChange={(event) => void updateNotifications({ emailFinance: event.target.checked })}
-              label="Email for payments and payouts"
-              description="Final payment and payout status updates."
+              label="Email me about payments and payouts"
             />
-            <div className="grid grid-cols-2 gap-3 pt-2">
-              <label className="text-xs text-[var(--muted-foreground)]">
-                Quiet hours start
-                <input
-                  type="time"
-                  value={minutesToTime(notificationPreferences.quietStartMin)}
-                  onChange={(event) => {
-                    const start = timeToMinutes(event.target.value);
-                    void updateNotifications({
-                      quietStartMin: start,
-                      quietEndMin: start === null ? null : notificationPreferences.quietEndMin ?? 480,
-                      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-                    });
-                  }}
-                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5"
-                />
-              </label>
-              <label className="text-xs text-[var(--muted-foreground)]">
-                Quiet hours end
-                <input
-                  type="time"
-                  value={minutesToTime(notificationPreferences.quietEndMin)}
-                  onChange={(event) => {
-                    const end = timeToMinutes(event.target.value);
-                    void updateNotifications({
-                      quietStartMin: end === null ? null : notificationPreferences.quietStartMin ?? 1320,
-                      quietEndMin: end,
-                      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-                    });
-                  }}
-                  className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2 py-1.5"
-                />
-              </label>
-            </div>
+          ) : null}
+          <div className="grid grid-cols-2 gap-3 pt-2">
+            <label className="text-sm">
+              Quiet from
+              <Input
+                type="time"
+                value={minutesToTime(notificationPreferences.quietStartMin)}
+                onChange={(event) => {
+                  const start = timeToMinutes(event.target.value);
+                  setQuietHours(start, start === null ? null : notificationPreferences.quietEndMin ?? 480);
+                }}
+                className="mt-1"
+              />
+            </label>
+            <label className="text-sm">
+              Quiet until
+              <Input
+                type="time"
+                value={minutesToTime(notificationPreferences.quietEndMin)}
+                onChange={(event) => {
+                  const end = timeToMinutes(event.target.value);
+                  setQuietHours(end === null ? null : notificationPreferences.quietStartMin ?? 1320, end);
+                }}
+                className="mt-1"
+              />
+            </label>
           </div>
-          <button
-            type="button"
-            onClick={() => void requestNotificationPermission()}
-            disabled={notificationPermission === 'unsupported' || notificationPermission === 'granted'}
-            className="mt-4 rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium disabled:opacity-50"
-          >
-            {notificationPermission === 'granted' ? 'Notifications enabled' : 'Enable desktop notifications'}
-          </button>
         </div>
+      </section>
 
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-          <h2 className="mb-4 text-lg font-bold">Product analytics</h2>
-          <Switch
-            checked={productAnalyticsEnabled}
-            onChange={(event) => void updateAnalyticsConsent(event.target.checked)}
-            label="Share product usage"
-            description="Share first-party events such as robot views and completed turns. No advertising identifiers or third-party trackers are used. Events are deleted after 90 days; withdrawing consent deletes your prior events."
+      <section className={cardClass}>
+        <h2 className={headingClass}>Password</h2>
+        <ChangePasswordForm />
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => void handleRevokeAllSessions()}
+          disabled={revokingSessions}
+          className="mt-5"
+        >
+          {revokingSessions ? 'Signing out…' : 'Sign out on all devices'}
+        </Button>
+      </section>
+
+      <section className={cardClass}>
+        <h2 className={headingClass}>Your data</h2>
+        <Switch
+          checked={productAnalyticsEnabled}
+          onChange={(event) => void updateAnalyticsConsent(event.target.checked)}
+          label="Share usage data"
+          description="Robot views and finished turns, kept for 90 days. Turning this off deletes them."
+        />
+        <Label htmlFor="export-password" className="mt-5 block">Your password</Label>
+        <div className="mt-2 flex gap-2">
+          <Input
+            id="export-password"
+            type="password"
+            autoComplete="current-password"
+            value={exportPassword}
+            onChange={(event) => setExportPassword(event.target.value)}
           />
-        </div>
-
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-          <h2 className="mb-4 text-lg font-bold">Account Data Export</h2>
-          <p className="mb-4 text-sm text-[var(--muted-foreground)]">
-            Download your account, robot, session, chat, moderation, analytics, wallet, billing, payout, and recording data as JSON.
-          </p>
-          <label className="mb-3 block text-sm">
-            <span className="mb-1 block text-[var(--muted-foreground)]">Confirm your password</span>
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={exportPassword}
-              onChange={(event) => setExportPassword(event.target.value)}
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2"
-            />
-          </label>
-          <button
+          <Button
             type="button"
+            variant="secondary"
             onClick={() => void handleExportData()}
             disabled={exportingData || !exportPassword}
-            className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium disabled:opacity-50"
+            className="h-11"
           >
-            {exportingData ? 'Preparing export...' : 'Download my data'}
-          </button>
+            {exportingData ? 'Preparing…' : 'Download my data'}
+          </Button>
         </div>
+      </section>
 
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-5">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-bold">
-            <LogOut className="h-5 w-5 text-rose-300" />
-            Active Sessions
-          </h2>
-          <p className="mb-4 text-sm text-[var(--muted-foreground)]">
-            Sign out of every device that is currently logged in. You will need to sign in again on this device too.
-          </p>
-          <button
-            type="button"
-            onClick={() => void handleRevokeAllSessions()}
-            disabled={revokingSessions}
-            className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium disabled:opacity-50"
-          >
-            <LogOut className="h-4 w-4" />
-            {revokingSessions ? 'Signing out everywhere...' : 'Sign out of all devices'}
-          </button>
-        </div>
-
-        <div className="rounded-xl border border-red-800/50 bg-[var(--card)] p-5 lg:col-span-2">
-          <h2 className="mb-1 flex items-center gap-2 text-lg font-bold text-red-700 dark:text-red-400">
-            <ShieldAlert className="h-5 w-5" />
-            Danger Zone
-          </h2>
-          <p className="mb-4 text-sm text-[var(--muted-foreground)]">
-            Permanently delete your account and all associated data. This cannot be undone.
-          </p>
-          <button
-            type="button"
-            onClick={() => setDeleteDialogOpen(true)}
-            className="inline-flex items-center gap-2 rounded-lg border border-red-700/60 px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-900/20 dark:text-red-400"
-          >
-            <Trash2 className="h-4 w-4" />
-            Delete my account
-          </button>
-        </div>
+      <section className={cardClass}>
+        <h2 className="mb-1 text-lg font-bold">Delete account</h2>
+        <p className="mb-4 text-sm text-[var(--muted-foreground)]">
+          This deletes your account and your robots. It cannot be undone.
+        </p>
+        <Button type="button" variant="destructive" onClick={() => setDeleteDialogOpen(true)}>
+          Delete account
+        </Button>
       </section>
 
       <Dialog
         open={deleteDialogOpen}
-        onClose={() => !deletingAccount && setDeleteDialogOpen(false)}
+        onClose={() => {
+          if (deletingAccount) return;
+          setDeleteDialogOpen(false);
+          setDeletePassword('');
+          setDeleteError(null);
+        }}
         title="Delete account?"
-        description="This permanently removes your profile, robots, and linked room data."
+        description="Your account and your robots are deleted. This cannot be undone."
       >
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={() => void handleDeleteAccount()}
-            disabled={deletingAccount}
-            className="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-          >
-            <Trash2 className="h-4 w-4" />
-            {deletingAccount ? 'Deleting...' : 'Yes, delete everything'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setDeleteDialogOpen(false)}
-            disabled={deletingAccount}
-            className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm disabled:opacity-60"
-          >
-            Cancel
-          </button>
-        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleDeleteAccount();
+          }}
+        >
+          <Label htmlFor="delete-password">Password</Label>
+          <Input
+            id="delete-password"
+            type="password"
+            required
+            autoComplete="current-password"
+            value={deletePassword}
+            onChange={(event) => {
+              setDeletePassword(event.target.value);
+              setDeleteError(null);
+            }}
+            className="mt-2"
+          />
+          {deleteError ? (
+            <p role="alert" className="mt-2 text-sm text-[var(--destructive)]">
+              {deleteError}
+            </p>
+          ) : null}
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Button type="submit" variant="destructive" disabled={deletingAccount || !deletePassword}>
+              {deletingAccount ? 'Deleting…' : 'Delete account'}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setDeleteDialogOpen(false);
+                setDeletePassword('');
+          setDeleteError(null);
+              }}
+              disabled={deletingAccount}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
       </Dialog>
     </div>
   );

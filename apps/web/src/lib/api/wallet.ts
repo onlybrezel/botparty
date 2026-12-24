@@ -92,10 +92,6 @@ export class WalletApi {
     });
   }
 
-  earnings() {
-    return this.req<EarningsSummary>('/earnings/me');
-  }
-
   myPayouts() {
     return this.req<{ items: PayoutRequestRecord[] }>('/payouts');
   }
@@ -127,12 +123,6 @@ export class WalletApi {
       method: 'POST',
       body: JSON.stringify({ providerRef }),
     });
-  }
-
-  revealPayoutDestination(id: string) {
-    return this.req<{ destinationType: 'PAYPAL_EMAIL' | 'IBAN'; destination: string }>(
-      `/payouts/${id}/destination`,
-    );
   }
 
   listBillingWebhookEvents() {

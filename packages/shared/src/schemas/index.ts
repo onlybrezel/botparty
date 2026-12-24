@@ -15,105 +15,82 @@ const robotStreamCameraSchema = z.object({
 
 const robotSlugSchema = z
   .string()
-  .min(3)
-  .max(50)
   .regex(
-    /^[a-z0-9][a-z0-9-]*[a-z0-9]$/,
-    'Slug must be 3-50 lowercase alphanumeric characters and hyphens, without a leading or trailing hyphen',
+    /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/,
+    'Use 3 to 50 lowercase letters, numbers and hyphens.',
   );
-
-const robotScheduleDateTimeSchema = z.string().datetime({ offset: true });
-const robotTimezoneSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(64)
-  .refine((value) => isValidTimezone(value), 'Timezone must be a valid IANA timezone');
-
-function validateRobotScheduleRange(
-  data: {
-    scheduleStart?: string | null | undefined;
-    scheduleEnd?: string | null | undefined;
-  },
-  ctx: z.RefinementCtx,
-) {
-  if (!data.scheduleStart || !data.scheduleEnd) {
-    return;
-  }
-
-  const start = Date.parse(data.scheduleStart);
-  const end = Date.parse(data.scheduleEnd);
-  if (Number.isNaN(start) || Number.isNaN(end)) {
-    return;
-  }
-
-  if (end <= start) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['scheduleEnd'],
-      message: 'Schedule end must be later than schedule start',
-    });
-  }
-}
 
 // ─── Auth Schemas ────────────────────────────────────
 export * from './auth.js';
 
 // ─── Robot Schemas ───────────────────────────────────
-const robotWriteSchema = z.object({
-  name: z.string().min(1).max(LIMITS.MAX_ROBOT_NAME_LENGTH),
+const accessLevelSchema = z.enum(['ALL', 'AUTHENTICATED', 'DISABLED']);
+
+// No defaults here: an update changes only the fields that were sent.
+const robotFieldsSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a name.').max(LIMITS.MAX_ROBOT_NAME_LENGTH),
   slug: robotSlugSchema.optional(),
   description: z.string().max(LIMITS.MAX_ROBOT_DESCRIPTION_LENGTH).optional(),
   thumbnailUrl: z.string().url().max(512).optional(),
-  visibility: z.enum(['PUBLIC', 'UNLISTED', 'PRIVATE']).default('PRIVATE'),
-  accessMode: z.enum(['OPEN', 'PASSWORD', 'LINK_ONLY', 'ALLOWED_USERS']).default('OPEN'),
-  accessPassword: z.string().min(4).max(64).optional(),
-  queueMode: z.enum(['FIRST_COME', 'VOTING', 'DISABLED']).default('FIRST_COME'),
+  visibility: z.enum(['PUBLIC', 'UNLISTED', 'PRIVATE']).optional(),
+  accessMode: z.enum(['OPEN', 'PASSWORD', 'LINK_ONLY', 'ALLOWED_USERS']).optional(),
+  accessPassword: z
+    .string()
+    .min(4, 'The password needs at least 4 characters.')
+    .max(64)
+    .optional(),
+  queueMode: z.enum(['FIRST_COME', 'VOTING', 'DISABLED']).optional(),
   maxTurnTime: z
     .number()
     .int()
-    .min(LIMITS.MIN_TURN_TIME_MS)
-    .max(LIMITS.MAX_TURN_TIME_MS)
-    .default(LIMITS.DEFAULT_TURN_TIME_MS),
-  maxViewers: z.number().int().min(1).max(LIMITS.MAX_VIEWERS).default(1000),
-  maxControllers: z.number().int().min(1).max(LIMITS.MAX_CONTROLLERS).default(10),
-  tags: z
-    .array(z.string().max(LIMITS.MAX_TAG_LENGTH))
-    .max(LIMITS.MAX_TAGS)
-    .default([]),
+    .min(LIMITS.MIN_TURN_TIME_MS, 'A turn must last at least 10 seconds.')
+    .max(LIMITS.MAX_TURN_TIME_MS, 'A turn can last at most 5 minutes.')
+    .optional(),
+  tags: z.array(z.string().max(LIMITS.MAX_TAG_LENGTH)).max(LIMITS.MAX_TAGS).optional(),
   acl: z
     .object({
-      video: z.enum(['ALL', 'AUTHENTICATED', 'DISABLED']).default('AUTHENTICATED'),
-      control: z.enum(['ALL', 'AUTHENTICATED', 'DISABLED']).default('AUTHENTICATED'),
-      chat: z.enum(['ALL', 'AUTHENTICATED', 'DISABLED']).default('AUTHENTICATED'),
-      estop: z.enum(['ALL', 'AUTHENTICATED', 'DISABLED']).default('AUTHENTICATED'),
+      video: accessLevelSchema.optional(),
+      control: accessLevelSchema.optional(),
+      chat: accessLevelSchema.optional(),
     })
     .optional(),
   stream: z
     .object({
-      targetBitrateKbps: z.number().int().min(150).max(3000).optional(),
-      activeCameraId: z.string().min(1).max(64).optional(),
+      targetBitrateKbps: z.number().int().min(150).max(3000).nullable().optional(),
+      activeCameraId: z.string().min(1).max(64).nullable().optional(),
       cameras: z.array(robotStreamCameraSchema).max(8).optional(),
     })
     .optional(),
-  scheduleStart: robotScheduleDateTimeSchema.nullable().optional(),
-  scheduleEnd: robotScheduleDateTimeSchema.nullable().optional(),
-  timezone: robotTimezoneSchema.default('UTC'),
 });
 
-export const createRobotSchema = robotWriteSchema.superRefine(validateRobotScheduleRange);
+// New robots are always private, whatever the request says.
+export const createRobotSchema = robotFieldsSchema.omit({ visibility: true });
 
-export const updateRobotSchema = robotWriteSchema.partial().extend({
-  slug: robotSlugSchema.optional(),
-}).superRefine(validateRobotScheduleRange);
+export const updateRobotSchema = robotFieldsSchema.partial();
+
+// ─── Report Schemas ──────────────────────────────────
+export const createReportSchema = z
+  .object({
+    robotId: z.string().uuid().optional(),
+    userId: z.string().uuid().optional(),
+    reason: z.string().trim().min(1, 'Choose a reason.').max(64),
+    details: z.string().trim().max(1000).optional(),
+  })
+  .refine((value) => value.robotId !== undefined || value.userId !== undefined, {
+    path: ['robotId'],
+    message: 'Choose what you want to report.',
+  });
+
+export const reportStatusSchema = z.enum(['OPEN', 'RESOLVED']);
+
+export const updateReportSchema = z.object({ status: z.literal('RESOLVED') });
 
 // ─── Control Schemas ─────────────────────────────────
 export const controlCommandSchema = z.object({
   commandId: z.string().uuid(),
-  buttonId: z.string().uuid().optional(),
+  buttonId: z.string().uuid().nullish(),
   command: z.string().min(1).max(64),
-  value: z.union([z.number(), z.string(), z.boolean()]).optional(),
-  timestamp: z.number(),
+  value: z.union([z.number(), z.string(), z.boolean()]).nullish(),
 });
 
 // ─── Chat Schemas ────────────────────────────────────
@@ -147,13 +124,6 @@ export const checkoutRequestSchema = z.object({
   cancelUrl: z.string().url().max(512).optional(),
   termsVersion: z.literal(LEGAL_POLICY_VERSIONS.TERMS),
   immediateDeliveryConsent: z.literal(true),
-});
-
-export const subscriptionCheckoutRequestSchema = z.object({
-  provider: z.enum(['stripe']),
-  planId: z.string().min(1).max(64),
-  successUrl: z.string().url().max(512).optional(),
-  cancelUrl: z.string().url().max(512).optional(),
 });
 
 export const payoutRequestSchema = z.object({

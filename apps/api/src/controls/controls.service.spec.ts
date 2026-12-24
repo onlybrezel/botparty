@@ -93,7 +93,7 @@ describe('ControlsService', () => {
     prisma.robot.findUnique.mockResolvedValue(null);
     await expect(service.getVisibleButtons('missing', { userId: null, role: null, hasRoomAccess: true })).rejects.toBeInstanceOf(NotFoundException);
     prisma.robot.findUnique.mockResolvedValue({ ownerId: 'owner-1' });
-    await expect(service.getPublicButtons('robot-1')).resolves.toEqual([]);
+    await expect(service.getVisibleButtons('robot-1', { userId: null, role: null, hasRoomAccess: false })).resolves.toEqual([]);
   });
 
   it('falls back to default buttons when a room has no enabled custom controls', async () => {

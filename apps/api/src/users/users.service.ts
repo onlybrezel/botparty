@@ -13,6 +13,8 @@ import { WalletService } from '../wallet/wallet.service';
 import { UpdateMeInput, UpdateAdminUserInput } from './users.schema';
 import type { JwtPayload } from '@botparty/shared';
 import { PlatformUserService } from '../wallet/platform-user.service';
+import { LiveRobots } from '../gateway/live-robots';
+import { inputError } from '../common/input-error';
 import { StorageDeletionService } from '../storage/storage-deletion.service';
 
 type UsersTransaction = {
@@ -32,10 +34,11 @@ type UsersDatabase = {
   payoutRequest: Pick<PrismaService['payoutRequest'], 'findMany'>;
   queueEntry: Pick<PrismaService['queueEntry'], 'findMany'>;
   recording: Pick<PrismaService['recording'], 'findMany'>;
+  report: Pick<PrismaService['report'], 'findMany'>;
   robot: Pick<PrismaService['robot'], 'findMany'>;
   robotModerationEntry: Pick<PrismaService['robotModerationEntry'], 'findMany'>;
-  session: Pick<PrismaService['session'], 'findMany' | 'groupBy'>;
-  transaction: Pick<PrismaService['transaction'], 'findMany' | 'groupBy'>;
+  session: Pick<PrismaService['session'], 'findMany'>;
+  transaction: Pick<PrismaService['transaction'], 'findMany'>;
   user: Pick<PrismaService['user'], 'findMany' | 'findUnique' | 'update'>;
 };
 
@@ -55,47 +58,9 @@ export class UsersService {
     private readonly platformUser: Pick<PlatformUserService, 'getPlatformUserId' | 'isPlatformUser'>,
     @Inject(StorageDeletionService)
     private readonly storageDeletion: Pick<StorageDeletionService, 'enqueue' | 'recordingBucket' | 'thumbnailBucket'>,
+    @Inject(LiveRobots)
+    private readonly connections: Pick<LiveRobots, 'accountChanged' | 'disconnectRobot'>,
   ) {}
-
-  private resolveLeaderboardSince(period?: string) {
-    switch (period) {
-      case '7d':
-        return new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-      case '30d':
-        return new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-      case '90d':
-        return new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
-      default:
-        return null;
-    }
-  }
-
-  private countSessionStreak(sessions: Array<{ startedAt: Date }>) {
-    const uniqueDays = [...new Set(
-      sessions.map((session) => {
-        const date = new Date(session.startedAt);
-        return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
-      }),
-    )].sort().reverse();
-
-    if (uniqueDays.length === 0) {
-      return 0;
-    }
-
-    let streak = 1;
-    let previous = new Date(`${uniqueDays[0]}T00:00:00.000Z`);
-    for (const day of uniqueDays.slice(1)) {
-      const current = new Date(`${day}T00:00:00.000Z`);
-      const deltaDays = Math.round((previous.getTime() - current.getTime()) / (24 * 60 * 60 * 1000));
-      if (deltaDays !== 1) {
-        break;
-      }
-      streak += 1;
-      previous = current;
-    }
-
-    return streak;
-  }
 
   async findById(id: string) {
     const user = await this.prisma.user.findUnique({
@@ -140,10 +105,10 @@ export class UsersService {
       throw new NotFoundException('User not found');
     }
     if (!(await verify(account.passwordHash, password))) {
-      throw new ForbiddenException('Password confirmation failed');
+      throw inputError('password', 'Password is wrong.');
     }
 
-    const [robots, sessions, queueEntries, chatMessages, transactions, billingIntents, payouts, moderation, analytics, auditHistory, recordings] = await Promise.all([
+    const [robots, sessions, queueEntries, chatMessages, transactions, billingIntents, payouts, moderation, analytics, auditHistory, recordings, reports] = await Promise.all([
       this.prisma.robot.findMany({
         where: { ownerId: userId },
         orderBy: { createdAt: 'desc' },
@@ -152,7 +117,7 @@ export class UsersService {
       this.prisma.session.findMany({
         where: { userId },
         orderBy: { startedAt: 'desc' },
-        select: { id: true, robotId: true, startedAt: true, endedAt: true, durationMs: true, status: true, peakViewers: true, totalCommands: true, avgLatencyMs: true, createdAt: true },
+        select: { id: true, robotId: true, startedAt: true, endedAt: true, durationMs: true, status: true, peakViewers: true, totalCommands: true, createdAt: true },
       }),
       this.prisma.queueEntry.findMany({
         where: { userId },
@@ -172,7 +137,7 @@ export class UsersService {
       this.prisma.billingIntent.findMany({
         where: { userId },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, provider: true, providerRef: true, purchaseType: true, packageId: true, amountCents: true, currency: true, creditsAmount: true, reversedCredits: true, status: true, paidAt: true, refundedAt: true, termsVersion: true, immediateDeliveryConsentAt: true, createdAt: true, updatedAt: true },
+        select: { id: true, provider: true, providerRef: true, packageId: true, amountCents: true, currency: true, creditsAmount: true, reversedCredits: true, status: true, paidAt: true, refundedAt: true, termsVersion: true, immediateDeliveryConsentAt: true, createdAt: true, updatedAt: true },
       }),
       this.prisma.payoutRequest.findMany({
         where: { userId },
@@ -199,6 +164,11 @@ export class UsersService {
         orderBy: { startedAt: 'desc' },
         select: { id: true, sessionId: true, robotId: true, cameraId: true, startedAt: true, endedAt: true, createdAt: true },
       }),
+      this.prisma.report.findMany({
+        where: { reporterId: userId },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, robotId: true, userId: true, reason: true, details: true, status: true, createdAt: true },
+      }),
     ]);
 
     const { passwordHash: _passwordHash, ...profile } = account;
@@ -221,6 +191,7 @@ export class UsersService {
       analytics,
       auditHistory,
       recordings,
+      reports,
     };
   }
 
@@ -238,79 +209,6 @@ export class UsersService {
     });
     if (!user || this.platformUser.isPlatformUser(user.id)) throw new NotFoundException('User not found');
     return user;
-  }
-
-  async getLeaderboard(input?: { limit?: number; period?: string; metric?: 'engagement' | 'creator_revenue' }) {
-    const limit = Math.max(1, Math.min(input?.limit ?? 20, 100));
-    const since = this.resolveLeaderboardSince(input?.period);
-    const metric = input?.metric ?? 'engagement';
-    const newOperatorThreshold = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const scoreByUser = new Map<string, number>();
-    if (metric === 'creator_revenue') {
-      const ranked = await this.prisma.transaction.groupBy({
-          by: ['userId'],
-          where: {
-            type: { in: ['BUTTON_PAYOUT', 'DONATION_RECEIVED'] },
-            ...(since ? { createdAt: { gte: since } } : {}),
-          },
-          _sum: { amount: true },
-          orderBy: { _sum: { amount: 'desc' } },
-          take: limit,
-        });
-      for (const row of ranked) {
-        scoreByUser.set(row.userId, row._sum.amount ?? 0);
-      }
-    } else {
-      const ranked = await this.prisma.session.groupBy({
-          by: ['userId'],
-          ...(since ? { where: { startedAt: { gte: since } } } : {}),
-          _count: { _all: true },
-          orderBy: { _count: { userId: 'desc' } },
-          take: limit,
-        });
-      for (const row of ranked) {
-        scoreByUser.set(row.userId, row._count._all);
-      }
-    }
-    const users = await this.prisma.user.findMany({
-      where: { id: { in: [...scoreByUser.keys()], not: this.platformUser.getPlatformUserId() } },
-      select: {
-        id: true,
-        username: true,
-        displayName: true,
-        avatarUrl: true,
-        balance: true,
-        createdAt: true,
-        sessions: {
-          ...(since ? { where: { startedAt: { gte: since } } } : {}),
-          orderBy: { startedAt: 'desc' },
-          take: 180,
-          select: {
-            startedAt: true,
-          },
-        },
-        robots: {
-          select: {
-            id: true,
-            createdAt: true,
-          },
-        },
-      },
-    });
-
-    return users.map((user) => ({
-      id: user.id,
-      username: user.username,
-      displayName: user.displayName,
-      avatarUrl: user.avatarUrl,
-      credits: scoreByUser.get(user.id) ?? 0,
-      metric,
-      createdAt: user.createdAt,
-      recentSessions: user.sessions.length,
-      streakDays: this.countSessionStreak(user.sessions),
-      robotCount: user.robots.length,
-      isNewOperator: user.robots.some((robot) => robot.createdAt >= newOperatorThreshold),
-    })).sort((left, right) => right.credits - left.credits);
   }
 
   async updateMe(userId: string, dto: UpdateMeInput) {
@@ -426,6 +324,15 @@ export class UsersService {
 
       if (this.platformUser.isPlatformUser(target.id)) {
         throw new ForbiddenException('Cannot modify the platform user');
+      }
+
+      if (target.id === actor.id) {
+        if (input.role !== undefined && input.role !== 'ADMIN') {
+          throw inputError('role', 'You cannot take away your own admin role. Another admin can do that.');
+        }
+        if (input.isActive === false) {
+          throw inputError('isActive', 'You cannot switch off your own account.');
+        }
       }
 
       const updates: {
@@ -553,6 +460,7 @@ export class UsersService {
 
       return updated;
     });
+    await this.connections.accountChanged(id);
     return result;
   }
 
@@ -565,7 +473,7 @@ export class UsersService {
       throw new ForbiddenException('You cannot delete your own account from the staff dashboard');
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    const robotIds = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`
         SELECT id FROM "users"
         WHERE id IN (${id}::uuid, ${requester.sub}::uuid)
@@ -591,29 +499,49 @@ export class UsersService {
       if (target.role === 'ADMIN') {
         await this.ensureAnotherActiveAdminExists(tx, target.id);
       }
-      await this.enqueueOwnedObjectDeletions(tx, target.id);
-      await tx.robot.deleteMany({ where: { ownerId: target.id } });
-      await this.anonymizeUser(tx, target.id);
+      return this.removeAccountData(tx, target.id);
     });
+    await this.connections.accountChanged(id);
+    await this.disconnectRobots(robotIds);
   }
 
-  async deleteOwnAccount(userId: string) {
-    await this.prisma.$transaction(async (tx) => {
+  async deleteOwnAccount(userId: string, password: string) {
+    const account = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true },
+    });
+    if (!account) throw new NotFoundException('User not found');
+    if (!(await verify(account.passwordHash, password))) {
+      throw inputError('password', 'Password is wrong.');
+    }
+
+    const robotIds = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`SELECT id FROM "users" WHERE id = ${userId}::uuid FOR UPDATE`);
       const user = await tx.user.findUnique({
         where: { id: userId },
         select: { id: true, role: true, isActive: true },
       });
       if (!user || !user.isActive) {
-        return;
+        return [];
       }
       if (user.role === 'ADMIN') {
         await this.ensureAnotherActiveAdminExists(tx, userId);
       }
-      await this.enqueueOwnedObjectDeletions(tx, userId);
-      await tx.robot.deleteMany({ where: { ownerId: userId } });
-      await this.anonymizeUser(tx, userId);
+      return this.removeAccountData(tx, userId);
     });
+    await this.connections.accountChanged(userId);
+    await this.disconnectRobots(robotIds);
+  }
+
+  private async removeAccountData(tx: UsersTransaction, userId: string) {
+    const robotIds = await this.enqueueOwnedObjectDeletions(tx, userId);
+    await tx.robot.deleteMany({ where: { ownerId: userId } });
+    await this.anonymizeUser(tx, userId);
+    return robotIds;
+  }
+
+  private async disconnectRobots(robotIds: string[]) {
+    await Promise.all(robotIds.map((id) => this.connections.disconnectRobot(id, 'This robot was deleted.')));
   }
 
   private anonymizeUser(tx: UsersTransaction, userId: string) {
@@ -629,8 +557,6 @@ export class UsersService {
         role: 'USER',
         isActive: false,
         emailVerified: false,
-        emailVerificationToken: null,
-        emailVerificationExpiry: null,
         tokenVersion: { increment: 1 },
         deletedAt: new Date(),
       },
@@ -661,6 +587,7 @@ export class UsersService {
         ...robots.map((robot) => `robot-thumbnails/${robot.id}/`),
       ],
     );
+    return robots.map((robot) => robot.id);
   }
 
   private async ensureAnotherActiveAdminExists(tx: UsersTransaction, excludedUserId: string) {
@@ -668,30 +595,31 @@ export class UsersService {
       where: {
         role: 'ADMIN',
         isActive: true,
-        id: { not: excludedUserId },
+        // The platform account is an admin nobody can sign in to.
+        id: { notIn: [excludedUserId, this.platformUser.getPlatformUserId()] },
       },
     });
 
     if (otherAdminCount === 0) {
-      throw new BadRequestException('At least one active admin account must remain');
+      throw new BadRequestException('This is the last admin. Make someone else an admin first.');
     }
   }
 
   private parseUsername(value: string) {
     if (value.length < 3 || value.length > 32 || !/^[a-zA-Z0-9_-]+$/.test(value)) {
-      throw new BadRequestException('Only alphanumeric, hyphens, and underscores are allowed');
+      throw inputError('username', 'Use 3 to 32 letters, numbers, hyphens or underscores.');
     }
     return value;
   }
 
   private parseEmail(value: string) {
     if (value.length === 0 || value.length > 255) {
-      throw new BadRequestException('Invalid email');
+      throw inputError('email', 'Enter a valid email address.');
     }
 
     const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailPattern.test(value)) {
-      throw new BadRequestException('Invalid email');
+      throw inputError('email', 'Enter a valid email address.');
     }
 
     return value;
@@ -699,7 +627,7 @@ export class UsersService {
 
   private parsePassword(value: string) {
     if (value.length < 8 || value.length > 128) {
-      throw new BadRequestException('Password must be between 8 and 128 characters');
+      throw inputError('password', 'Use 8 to 128 characters.');
     }
     return value;
   }

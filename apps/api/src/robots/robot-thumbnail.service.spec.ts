@@ -71,7 +71,7 @@ describe('RobotThumbnailService', () => {
       owner: { id: 'owner-1', username: 'owner', displayName: null, avatarUrl: null },
     });
     await expect(service.save('robot-1', 'owner-1', VALID_PNG_DATA_URL)).rejects.toThrow(
-      'Thumbnail object storage is not configured',
+      'Pictures cannot be saved on this server.',
     );
   });
 

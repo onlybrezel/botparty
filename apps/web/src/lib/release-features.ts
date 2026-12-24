@@ -8,3 +8,8 @@ export const releaseFeatures = Object.freeze({
   payouts: enabled(process.env['NEXT_PUBLIC_FEATURE_PAYOUTS']),
   paidControls: enabled(process.env['NEXT_PUBLIC_FEATURE_PAID_CONTROLS']),
 });
+
+export const recordingEnabled = enabled(process.env['NEXT_PUBLIC_FEATURE_RECORDING']);
+
+/** Wallet, credits and pricing only exist when at least one payment feature is on. */
+export const paymentsEnabled = Object.values(releaseFeatures).some(Boolean);

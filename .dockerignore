@@ -15,8 +15,6 @@ test-results
 **/test-results
 playwright-report
 **/playwright-report
-.lighthouseci
-**/.lighthouseci
 
 .env
 .env.*

@@ -39,9 +39,6 @@ export enum RobotStatus {
 export enum TransactionType {
   DEPOSIT = 'DEPOSIT',
   WITHDRAWAL = 'WITHDRAWAL',
-  PRIORITY_QUEUE = 'PRIORITY_QUEUE',
-  FEATURED_ROBOT = 'FEATURED_ROBOT',
-  BATTLE_ENTRY = 'BATTLE_ENTRY',
   REWARD = 'REWARD',
   BUTTON_SPEND = 'BUTTON_SPEND',
   BUTTON_PAYOUT = 'BUTTON_PAYOUT',
@@ -58,15 +55,6 @@ export enum SessionStatus {
   ACTIVE = 'ACTIVE',
   ENDED = 'ENDED',
   RECORDING = 'RECORDING',
-}
-
-// ─── Control Input Types ─────────────────────────────
-export enum ControlInputType {
-  KEYBOARD = 'KEYBOARD',
-  JOYSTICK = 'JOYSTICK',
-  GAMEPAD = 'GAMEPAD',
-  TOUCH = 'TOUCH',
-  CUSTOM = 'CUSTOM',
 }
 
 // ─── Control Button Access Levels ────────────────────
@@ -95,13 +83,15 @@ export const WS_EVENTS = {
   ROBOT_TELEMETRY: 'robot:telemetry',
   ROBOT_CONTROLS_UPDATED: 'robot:controls-updated',
   ROBOT_ACTIONS_PULL: 'robot:actions:pull',
+  ROBOT_EMERGENCY_STOPPED: 'robot:emergency-stopped', // Room: { robotId, by, at }
+  ROBOT_EMERGENCY_RESET: 'robot:emergency-reset',     // Room: { robotId }
+  ROBOT_RECORDING: 'robot:recording',                 // Room: { robotId, active }
 
   // Control
   CONTROL_COMMAND: 'control:command',
   CONTROL_ACK: 'control:ack',
   CONTROL_COMMAND_STATUS: 'control:command-status',
   CONTROL_EMERGENCY_STOP: 'control:emergency-stop',
-  CONTROL_LATENCY_WARNING: 'control:latency-warning',
 
   // Crowd presence (broadcast to all viewers)
   PRESENCE_JOIN: 'presence:join',       // User entered the room
@@ -162,32 +152,11 @@ export const LEGAL_POLICY_VERSIONS = {
   PRIVACY: '2026-07-17',
 } as const;
 
-// ─── Control Command Names ───────────────────────────
-export const CONTROL_COMMANDS = {
-  FORWARD: 'forward',
-  BACKWARD: 'backward',
-  LEFT: 'left',
-  RIGHT: 'right',
-  STOP: 'stop',
-  CAMERA_UP: 'camera_up',
-  CAMERA_DOWN: 'camera_down',
-  ACTION_1: 'action_1',
-  ACTION_2: 'action_2',
-  ACTION_3: 'action_3',
-  CUSTOM: 'custom',
-} as const;
-
 // ─── Limits ──────────────────────────────────────────
 export const LIMITS = {
   MAX_TURN_TIME_MS: 300_000,    // 5 min
   MIN_TURN_TIME_MS: 10_000,     // 10 sec
   DEFAULT_TURN_TIME_MS: 60_000, // 1 min
-  MAX_VIEWERS: 10_000,
-  MAX_CONTROLLERS: 50,
-  MAX_CONTROL_COMMAND_AGE_MS: 750,
-  MAX_CONTROL_CLOCK_SKEW_MS: 10_000,
-  LATENCY_WARNING_MS: 200,
-  LATENCY_EMERGENCY_STOP_MS: 300,
   MAX_CHAT_MESSAGE_LENGTH: 300,  // Matching Remo convention
   MAX_ROBOT_NAME_LENGTH: 64,
   MAX_ROBOT_DESCRIPTION_LENGTH: 2000,

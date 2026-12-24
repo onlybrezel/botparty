@@ -19,8 +19,6 @@ export function createRobotPublic(overrides: Partial<RobotPublic> = {}): RobotPu
     accessMode: RobotAccessMode.OPEN,
     queueMode: QueueMode.FIRST_COME,
     maxTurnTime: 60_000,
-    maxViewers: 100,
-    maxControllers: 5,
     tags: [],
     viewerCount: 0,
     owner: {
@@ -31,7 +29,7 @@ export function createRobotPublic(overrides: Partial<RobotPublic> = {}): RobotPu
     },
     createdAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
-  };
+  } as RobotPublic;
 }
 
 export function createRobotManaged(overrides: Partial<RobotManaged> = {}): RobotManaged {
@@ -46,8 +44,6 @@ export function createRobotManaged(overrides: Partial<RobotManaged> = {}): Robot
     accessMode: RobotAccessMode.OPEN,
     queueMode: QueueMode.FIRST_COME,
     maxTurnTime: 60_000,
-    maxViewers: 100,
-    maxControllers: 5,
     tags: [],
     viewerCount: 0,
     owner: {
@@ -69,5 +65,5 @@ export function createRobotManaged(overrides: Partial<RobotManaged> = {}): Robot
     ros2Enabled: false,
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...overrides,
-  };
+  } as RobotManaged;
 }

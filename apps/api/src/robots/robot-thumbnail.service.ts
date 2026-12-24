@@ -1,7 +1,6 @@
 import {
   Injectable,
   NotFoundException,
-  BadRequestException,
   Logger,
   InternalServerErrorException,
   Inject,
@@ -16,6 +15,7 @@ import {
 } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
 import { PrismaService } from '../prisma/prisma.service';
+import { inputError } from '../common/input-error';
 import { isStaffRole } from '../common/robot-access';
 import { StorageDeletionService } from '../storage/storage-deletion.service';
 import { Prisma } from '@botparty/prisma';
@@ -151,12 +151,13 @@ export class RobotThumbnailService {
     const objectStorage = this._requireObjectStorageConfig();
     const robot = await this.prisma.robot.findUnique({
       where: { id: robotId },
-      select: { id: true, ownerId: true, visibility: true, thumbnailUrl: true },
+      select: { id: true, ownerId: true, visibility: true, takenOffline: true, thumbnailUrl: true },
     });
     if (!robot) throw new NotFoundException('Thumbnail not found');
     if (!robot.thumbnailUrl) throw new NotFoundException('Thumbnail not found');
 
-    if (robot.visibility === 'PRIVATE' && robot.ownerId !== requesterId) {
+    const hidden = robot.visibility === 'PRIVATE' || robot.takenOffline;
+    if (hidden && robot.ownerId !== requesterId) {
       const requester = requesterId
         ? await this.prisma.user.findUnique({ where: { id: requesterId }, select: { role: true } })
         : null;
@@ -173,7 +174,7 @@ export class RobotThumbnailService {
     return {
       ...(await this._readObject(objectStorage, objectKey)),
       cacheControl:
-        robot.visibility === 'PRIVATE'
+        hidden
           ? 'private, no-store'
           : 'public, max-age=3600, stale-while-revalidate=86400',
     };
@@ -217,7 +218,7 @@ export class RobotThumbnailService {
   private _requireObjectStorageConfig(): ThumbnailObjectStorageConfig {
     const config = this._objectStorageConfig();
     if (!config) {
-      throw new InternalServerErrorException('Thumbnail object storage is not configured');
+      throw new InternalServerErrorException('Pictures cannot be saved on this server.');
     }
     return config;
   }
@@ -338,20 +339,20 @@ export class RobotThumbnailService {
   private _parseDataUrl(dataUrl: string): { buffer: Buffer } {
     const match = /^data:(image\/(?:png|jpeg|webp));base64,([a-z0-9+/=]+)$/i.exec(dataUrl.trim());
     if (!match) {
-      throw new BadRequestException('Thumbnail must be a PNG, JPEG, or WebP image');
+      throw inputError('dataUrl', 'Thumbnail must be a PNG, JPEG, or WebP image');
     }
 
     const mime = (match[1] ?? '').toLowerCase();
     const buffer = Buffer.from(match[2] ?? '', 'base64');
-    if (!buffer.length) throw new BadRequestException('Thumbnail image is empty');
-    if (buffer.length > 3 * 1024 * 1024) throw new BadRequestException('Thumbnail image must be 3 MB or smaller');
+    if (!buffer.length) throw inputError('dataUrl', 'Thumbnail image is empty');
+    if (buffer.length > 3 * 1024 * 1024) throw inputError('dataUrl', 'Thumbnail image must be 3 MB or smaller');
 
     const isPng = buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
     const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8;
     const isWebp = buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50;
-    if (mime === 'image/png' && !isPng) throw new BadRequestException('Thumbnail content does not match declared type');
-    if (mime === 'image/jpeg' && !isJpeg) throw new BadRequestException('Thumbnail content does not match declared type');
-    if (mime === 'image/webp' && !isWebp) throw new BadRequestException('Thumbnail content does not match declared type');
+    if (mime === 'image/png' && !isPng) throw inputError('dataUrl', 'Thumbnail content does not match declared type');
+    if (mime === 'image/jpeg' && !isJpeg) throw inputError('dataUrl', 'Thumbnail content does not match declared type');
+    if (mime === 'image/webp' && !isWebp) throw inputError('dataUrl', 'Thumbnail content does not match declared type');
 
     return { buffer };
   }
@@ -372,7 +373,7 @@ export class RobotThumbnailService {
         })
         .toBuffer();
     } catch {
-      throw new BadRequestException('Thumbnail image could not be processed');
+      throw inputError('dataUrl', 'Thumbnail image could not be processed');
     }
   }
 

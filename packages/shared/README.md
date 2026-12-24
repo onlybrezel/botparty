@@ -38,7 +38,6 @@ Key `LIMITS` values:
 | `WS_EVENT_RATE_LIMIT` | 30 | Max WS events per second (users) |
 | `WS_EVENT_RATE_LIMIT_ADMIN` | 60 | Max WS events per second (staff/robot) |
 | `MAX_CONTROL_BUTTONS` | 24 | Max custom control buttons per robot |
-| `LATENCY_EMERGENCY_STOP_MS` | 300 | Latency threshold that triggers E-STOP |
 
 ### Schemas (`@botparty/shared/schemas`)
 

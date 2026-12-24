@@ -8,7 +8,6 @@ import {
   buildClientCookie,
   buildClearedCookie,
   buildHttpOnlyCookie,
-  extractBearerToken,
   getAccessCookieName,
   getAccessCookieTtlMs,
   getAuthCookieSameSite,
@@ -22,10 +21,12 @@ import { CsrfOriginGuard } from './guards/csrf-origin.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { CurrentUser } from './decorators/current-user.decorator';
 import {
+  changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
   resetPasswordSchema,
+  type ChangePasswordInput,
   type ForgotPasswordInput,
   type JwtPayload,
   type LoginInput,
@@ -48,7 +49,7 @@ interface AuthRequest {
 @Controller('auth')
 export class AuthController {
   constructor(
-    @Inject(AuthService) private readonly authService: Pick<AuthService, 'login' | 'refreshToken' | 'register' | 'requestPasswordReset' | 'resendEmailVerification' | 'resetPassword' | 'resolveAccessTokenSubject' | 'resolveRefreshTokenSubject' | 'revokeRefreshTokens' | 'verifyEmail'>,
+    @Inject(AuthService) private readonly authService: Pick<AuthService, 'changePassword' | 'login' | 'refreshToken' | 'register' | 'requestPasswordReset' | 'resendEmailVerification' | 'resetPassword' | 'revokeRefreshTokens' | 'signOutDevice' | 'verifyEmail'>,
     @Inject(ConfigService) private readonly configService: Pick<ConfigService, 'get'>,
   ) {}
 
@@ -133,26 +134,16 @@ export class AuthController {
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @UseGuards(CsrfOriginGuard)
-  @ApiOperation({ summary: 'Logout / revoke refresh tokens' })
+  @ApiOperation({ summary: 'Sign out on this device' })
   async logout(
-    @Headers('authorization') authorization: string | undefined,
     @Headers('cookie') cookieHeader: string | undefined,
     @Body() body: { refreshToken?: string } | undefined,
     @Res({ passthrough: true }) reply: AuthReply,
   ) {
-    const accessToken =
-      extractBearerToken(authorization) ||
-      parseCookie(cookieHeader, getAccessCookieName(this.configService));
     const refreshToken =
       body?.refreshToken?.trim() ||
       parseCookie(cookieHeader, getRefreshCookieName(this.configService));
-    const userId =
-      this.authService.resolveAccessTokenSubject(accessToken) ||
-      this.authService.resolveRefreshTokenSubject(refreshToken);
-
-    if (userId) {
-      await this.authService.revokeRefreshTokens(userId);
-    }
+    await this.authService.signOutDevice(refreshToken);
 
     this.clearAuthCookies(reply);
     return { message: 'Logged out successfully' };
@@ -170,6 +161,22 @@ export class AuthController {
     await this.authService.revokeRefreshTokens(user.sub);
     this.clearAuthCookies(reply);
     return { message: 'Signed out from all devices' };
+  }
+
+  @Post('change-password')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, CsrfOriginGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Change own password and sign out all other devices' })
+  async changePassword(
+    @CurrentUser() user: Pick<JwtPayload, 'sub'>,
+    @Body(new ZodValidationPipe(changePasswordSchema)) body: ChangePasswordInput,
+    @Res({ passthrough: true }) reply: AuthReply,
+  ) {
+    const tokens = await this.authService.changePassword(user.sub, body);
+    this.applyAuthCookies(reply, tokens.accessToken, tokens.refreshToken);
+    return { accessToken: tokens.accessToken, user: tokens.user };
   }
 
   @Post('forgot-password')
@@ -191,7 +198,7 @@ export class AuthController {
   @Get('verify-email')
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @ApiOperation({ summary: 'Verify email address with one-time token' })
+  @ApiOperation({ summary: 'Verify email address with the link from the email' })
   async verifyEmail(@Query('token') token: string) {
     return this.authService.verifyEmail(token);
   }
@@ -253,7 +260,7 @@ export class AuthController {
         sameSite,
       }),
       buildClearedCookie(getCsrfCookieName(this.configService), {
-        path: '/api/v1/auth',
+        path: '/api/v1',
         secure,
         sameSite,
       }),

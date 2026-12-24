@@ -1,0 +1,65 @@
+'use client';
+
+import { useId, type ReactNode } from 'react';
+import { Label } from '@/components/ui/label';
+
+export type FieldProps = {
+  id: string;
+  'aria-invalid'?: true;
+  'aria-describedby'?: string;
+};
+
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+}: {
+  label: string;
+  hint?: string | undefined;
+  error?: string | null | undefined;
+  children: (props: FieldProps) => ReactNode;
+}) {
+  const id = useId();
+  const noteId = `${id}-note`;
+  const note = error ?? hint;
+  return (
+    <div className="min-w-0 space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      {children({
+        id,
+        ...(error ? { 'aria-invalid': true } : {}),
+        ...(note ? { 'aria-describedby': noteId } : {}),
+      })}
+      {note ? (
+        <p
+          id={noteId}
+          role={error ? 'alert' : undefined}
+          className={`text-xs ${error ? 'text-red-700 dark:text-red-300' : 'text-[var(--muted-foreground)]'}`}
+        >
+          {note}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function Section({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--card)] p-4 sm:p-5">
+      <div>
+        <h2 className="text-base font-bold">{title}</h2>
+        {hint ? <p className="mt-1 text-sm text-[var(--muted-foreground)]">{hint}</p> : null}
+      </div>
+      {children}
+    </section>
+  );
+}

@@ -5,6 +5,7 @@ import type {
   UpdateNotificationPreferencesInput,
 } from '@botparty/shared';
 import { MailService } from '../mail/mail.service';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 type NotificationsDatabase = {
   notification: Pick<
@@ -31,7 +32,7 @@ export interface PublishNotificationInput {
 const DEFAULT_PREFERENCES = {
   inAppEnabled: true,
   browserEnabled: false,
-  emailTurn: true,
+  emailTurn: false,
   emailRobot: true,
   emailFinance: true,
   quietStartMin: null as number | null,
@@ -53,6 +54,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   constructor(
     @Inject(PrismaService) private readonly prisma: NotificationsDatabase,
     @Inject(MailService) private readonly mail: Pick<MailService, 'isEnabled' | 'sendRaw'>,
+    @Inject(ConfigService) private readonly config: Pick<ConfigService, 'get'>,
   ) {}
 
   onModuleInit() {
@@ -196,7 +198,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     try {
       return await this.prisma.notificationPreference.upsert({
         where: { userId },
-        create: { userId },
+        create: { userId, emailTurn: DEFAULT_PREFERENCES.emailTurn },
         update: {},
       });
     } catch (error) {
@@ -219,7 +221,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     try {
       return await this.prisma.notificationPreference.upsert({
         where: { userId },
-        create: { userId, ...updates },
+        create: { userId, emailTurn: DEFAULT_PREFERENCES.emailTurn, ...updates },
         update: updates,
       });
     } catch (error) {
@@ -263,14 +265,15 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       try {
         const safeTitle = this.escapeHtml(notification.title);
         const safeBody = this.escapeHtml(notification.body);
-        const link = notification.actionUrl
-          ? `<p><a href="${this.escapeHtml(notification.actionUrl)}">Open BotParty</a></p>`
+        const url = notification.actionUrl && this.absoluteUrl(notification.actionUrl);
+        const link = url
+          ? `<p><a href="${this.escapeHtml(url)}">Open BotParty</a></p>`
           : '';
         await this.mail.sendRaw(
           notification.user.email,
           notification.title,
           `<h1>${safeTitle}</h1><p>${safeBody}</p>${link}<p>You can change notification preferences in your BotParty settings.</p>`,
-          `${notification.title}\n\n${notification.body}${notification.actionUrl ? `\n\n${notification.actionUrl}` : ''}\n\nYou can change notification preferences in your BotParty settings.`,
+          `${notification.title}\n\n${notification.body}${url ? `\n\n${url}` : ''}\n\nYou can change notification preferences in your BotParty settings.`,
           undefined,
           `<notification-${notification.id}@botparty.live>`,
         );
@@ -331,6 +334,11 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     if (!value) return null;
     if (!value.startsWith('/') || value.startsWith('//')) return null;
     return value.slice(0, 512);
+  }
+
+  private absoluteUrl(path: string) {
+    const base = this.config.get<string>('PUBLIC_WEB_URL') || this.config.get<string>('APP_URL');
+    return new URL(path, base || 'https://botparty.live').toString();
   }
 
   private escapeHtml(value: string) {

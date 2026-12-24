@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger, InternalServerErrorException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AccessToken, EgressClient, IngressClient, IngressInput, RoomServiceClient } from 'livekit-server-sdk';
 import { EncodedFileOutput, EncodedFileType, S3Upload, TrackType } from '@livekit/protocol';
 import { PrismaService } from '../prisma/prisma.service';
+import { LiveRobots } from '../gateway/live-robots';
 import {
   resolveS3CompatibleStorageConfig,
   type S3CompatibleStorageConfig,
@@ -74,6 +76,7 @@ export class LivekitService {
     private readonly config: { get(key: string): unknown; getOrThrow(key: string): unknown },
     @Inject(PrismaService)
     private readonly prisma: { recording: Pick<PrismaService['recording'], 'create' | 'updateMany'> },
+    @Inject(LiveRobots) private readonly live: Pick<LiveRobots, 'setRecording'>,
   ) {
     const readRequired = (key: string): string => {
       const value = config.getOrThrow(key);
@@ -125,56 +128,20 @@ export class LivekitService {
     return await at.toJwt();
   }
 
-  async generateRobotPublisherTokens(
-    robotId: string,
-    robotName: string,
-    cameraIds: string[],
-  ): Promise<Record<string, string>> {
-    const roomName = `robot-${robotId}`;
-    const tokens: Record<string, string> = {};
-
-    for (const rawCameraId of cameraIds) {
-      const cameraId = rawCameraId.trim();
-      if (!cameraId) {
-        continue;
-      }
-
-      const label = cameraId.replace(/[._-]+/g, ' ').replace(/\b\w/g, (part) => part.toUpperCase());
-      const at = new AccessToken(this.apiKey, this.apiSecret, {
-        identity: `robot-media:${robotId}:${cameraId}`,
-        name: `${robotName} ${label}`.trim(),
-        ttl: '15m',
-      });
-
-      at.addGrant({
-        room: roomName,
-        roomJoin: true,
-        canPublish: true,
-        canSubscribe: false,
-        canPublishData: false,
-      });
-
-      tokens[cameraId] = await at.toJwt();
-    }
-
-    return tokens;
-  }
-
   /**
-   * Generate a LiveKit token for a viewer/controller.
-   * Viewers subscribe to video. Controllers can also send DataChannel commands.
+   * Generate a LiveKit token for a viewer. Viewers only watch; commands go through our own server.
    */
   async generateViewerToken(
     robotId: string,
     userId: string,
     username: string,
-    canControl: boolean,
   ): Promise<string> {
     const roomName = `robot-${robotId}`;
     const at = new AccessToken(this.apiKey, this.apiSecret, {
-      identity: `user-${userId}`,
+      // One per window, otherwise a second window ends the video in the first.
+      identity: `${this.viewerIdentity(userId)}${randomUUID()}`,
       name: username,
-      ttl: canControl ? '2m' : '15m',
+      ttl: '15m',
     });
 
     at.addGrant({
@@ -182,10 +149,9 @@ export class LivekitService {
       roomJoin: true,
       canPublish: false,
       canSubscribe: true,
-      canPublishData: canControl, // Only controllers can send DataChannel
+      canPublishData: false,
     });
 
-    this.logger.debug(`Generated viewer token for ${username} (control: ${canControl})`);
     return await at.toJwt();
   }
 
@@ -200,17 +166,46 @@ export class LivekitService {
     return this.roomService.listRooms(names);
   }
 
-  async listParticipants(roomName: string) {
-    return this.roomService.listParticipants(roomName);
+  /** For banned users. Everyone else keeps watching after their turn. */
+  async removeViewer(robotId: string, userId: string): Promise<void> {
+    await this.removeParticipants(robotId, this.viewerIdentity(userId));
   }
 
-  async revokeController(robotId: string, userId: string): Promise<void> {
+  /** After a change of the access rules. Pages ask for a new token, which checks the new rules. */
+  async removeViewers(robotId: string): Promise<void> {
+    await this.removeParticipants(robotId, 'user-');
+  }
+
+  /** Ends the video of a robot that lost its access. */
+  async removeRobot(robotId: string): Promise<void> {
+    await this.removeParticipants(robotId, 'robot-');
+  }
+
+  /** The colon separates user and window, so guest IDs must not contain one. */
+  private viewerIdentity(userId: string): string {
+    return `user-${userId.replace(/^guest:/, 'guest-')}:`;
+  }
+
+  private async removeParticipants(robotId: string, prefix: string): Promise<void> {
     const roomName = `robot-${robotId}`;
-    try {
-      await this.roomService.removeParticipant(roomName, `user-${userId}`);
-    } catch (error) {
-      this.logger.debug(`Controller participant already absent from ${roomName}: ${(error as Error).message}`);
+    for (const { identity } of await this.safeListParticipants(roomName)) {
+      if (identity.startsWith(prefix)) await this.removeParticipant(roomName, identity);
     }
+  }
+
+  private async removeParticipant(roomName: string, identity: string): Promise<void> {
+    try {
+      await this.roomService.removeParticipant(roomName, identity);
+    } catch (error) {
+      this.logger.debug(`${identity} is not in ${roomName}: ${(error as Error).message}`);
+    }
+  }
+
+  /** After a restart we do not know yet whether a recording is running. */
+  async refreshRecordingState(robotId: string): Promise<void> {
+    await this.getRoomRecordingStatus(robotId).catch((error: unknown) => {
+      this.logger.debug(`Recording state unknown for ${robotId}: ${(error as Error).message}`);
+    });
   }
 
   async getRoomRecordingStatus(robotId: string): Promise<RecordingStatus> {
@@ -226,7 +221,14 @@ export class LivekitService {
     const room = rooms.find((entry) => entry.name === roomName) ?? null;
     const participants = room ? await this.roomService.listParticipants(roomName) : [];
     const trackCameraLookup = this.buildTrackCameraLookup(participants);
-    return this.toRecordingStatus(roomName, activeEgress, Boolean(room?.activeRecording), trackCameraLookup);
+    const status = this.toRecordingStatus(
+      roomName,
+      activeEgress,
+      Boolean(room?.activeRecording),
+      trackCameraLookup,
+    );
+    this.live.setRecording(robotId, status.active);
+    return status;
   }
 
   async startRoomRecording(robotId: string, sessionId: string): Promise<RecordingStatus> {
@@ -274,6 +276,7 @@ export class LivekitService {
         `start room recording${target.cameraId ? ` (${target.cameraId})` : ''}`,
       );
       created.push(session);
+      this.live.setRecording(robotId, true);
       if (session.egressId) {
         await this.prisma.recording.create({
           data: {
@@ -308,6 +311,7 @@ export class LivekitService {
     );
 
     await this.waitForActiveEgressCount(roomName, 0);
+    this.live.setRecording(robotId, false);
     if (egressIds.length > 0) {
       await this.prisma.recording.updateMany({
         where: { egressId: { in: egressIds }, endedAt: null },
@@ -316,60 +320,6 @@ export class LivekitService {
     }
 
     return this.toRecordingStatus(roomName, [], false, new Map());
-  }
-
-  async ensureRobotWhipIngress(
-    robotId: string,
-    robotName: string,
-  ): Promise<RobotWhipIngress | null> {
-    const roomName = `robot-${robotId}`;
-    const participantIdentity = `robot-media-${robotId}`;
-
-    try {
-      const existing = (await this.ingressService.listIngress({ roomName })).find(
-        (entry) =>
-          entry.inputType === IngressInput.WHIP_INPUT &&
-          entry.participantIdentity === participantIdentity,
-      );
-      if (existing) {
-        if (!existing.enableTranscoding) {
-          const updated = await this.ingressService.updateIngress(existing.ingressId, {
-            name: `${robotName} Camera`,
-            roomName,
-            participantIdentity,
-            participantName: `${robotName} Camera`,
-            participantMetadata: JSON.stringify({
-              kind: 'robot-media',
-              robotId,
-            }),
-            enableTranscoding: true,
-          });
-          return this.mapRobotWhipIngress(updated);
-        }
-        return this.mapRobotWhipIngress(existing);
-      }
-
-      const created = await this.ingressService.createIngress(IngressInput.WHIP_INPUT, {
-        name: `${robotName} Camera`,
-        roomName,
-        participantIdentity,
-        participantName: `${robotName} Camera`,
-        participantMetadata: JSON.stringify({
-          kind: 'robot-media',
-          robotId,
-        }),
-        enableTranscoding: true,
-      });
-
-      return this.mapRobotWhipIngress(created);
-    } catch (error) {
-      this.logger.warn(
-        `Failed to provision WHIP ingress for robot ${robotId}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-      return null;
-    }
   }
 
   async ensureRobotCameraWhipIngress(
@@ -621,6 +571,8 @@ export class LivekitService {
       : 'sessions/{session_id}/{camera_id}-{time}.mp4';
     return this.resolveRecordingTemplate(template, roomName, cameraId)
       .replaceAll('{session_id}', this.sanitizePathSegment(sessionId))
+      // LiveKit would fill this in itself, but then we would not know the file name.
+      .replaceAll('{time}', new Date().toISOString().slice(0, 19).replaceAll(':', ''))
       .split(/[\\/]+/)
       .filter(Boolean)
       .join('/');
@@ -662,6 +614,12 @@ export class LivekitService {
     return config;
   }
 
+  /** The robot client names its tracks "camera" (front) or "camera.<id>". */
+  private cameraIdFromTrackName(name?: string): string | null {
+    if (name === 'camera') return 'front';
+    return name?.startsWith('camera.') ? name.slice('camera.'.length) : null;
+  }
+
   private buildTrackCameraLookup(
     participants: Awaited<ReturnType<RoomServiceClient['listParticipants']>>,
   ): Map<string, string | null> {
@@ -673,7 +631,7 @@ export class LivekitService {
         if (!trackId) {
           continue;
         }
-        lookup.set(trackId, cameraId);
+        lookup.set(trackId, cameraId ?? this.cameraIdFromTrackName(track.name));
       }
     }
     return lookup;
@@ -693,7 +651,7 @@ export class LivekitService {
         return participant.tracks
           .filter((track) => track.type === TrackType.VIDEO && track.muted !== true && Boolean(track.sid))
           .map((track) => ({
-            cameraId,
+            cameraId: cameraId ?? this.cameraIdFromTrackName(track.name),
             videoTrackId: track.sid,
             audioTrackId,
           }));

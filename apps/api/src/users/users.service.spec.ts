@@ -1,5 +1,13 @@
+import * as argon2 from 'argon2';
 import { UsersService } from './users.service';
 import { Role } from '@botparty/shared';
+
+jest.mock('argon2', () => ({ hash: jest.fn(), verify: jest.fn().mockResolvedValue(true) }));
+
+const connections = {
+  accountChanged: jest.fn().mockResolvedValue(undefined),
+  disconnectRobot: jest.fn().mockResolvedValue(undefined),
+};
 
 const adminActor = {
   sub: 'admin-1',
@@ -39,10 +47,11 @@ function createDatabase(transaction = createTransaction()) {
     payoutRequest: { findMany },
     queueEntry: { findMany },
     recording: { findMany },
+    report: { findMany },
     robot: { findMany },
     robotModerationEntry: { findMany },
-    session: { findMany, groupBy: jest.fn().mockResolvedValue([]) },
-    transaction: { findMany, groupBy: jest.fn().mockResolvedValue([]) },
+    session: { findMany },
+    transaction: { findMany },
     user: {
       findMany,
       findUnique: jest.fn().mockResolvedValue(null),
@@ -60,6 +69,7 @@ describe('UsersService staff data minimization', () => {
     { adminAdjustInTransaction: jest.fn() },
     { getPlatformUserId: () => '00000000-0000-0000-0000-00000000fee5', isPlatformUser: () => false },
     { recordingBucket: '', thumbnailBucket: '', enqueue: jest.fn() },
+    connections,
   );
 
   beforeEach(() => findMany.mockClear());
@@ -103,6 +113,7 @@ describe('UsersService staff data minimization', () => {
       wallet,
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       { recordingBucket: '', thumbnailBucket: '', enqueue: jest.fn() },
+      connections,
     );
 
     await updateService.updateUserByStaff(
@@ -111,6 +122,7 @@ describe('UsersService staff data minimization', () => {
       { displayName: 'Updated', balance: 150 },
     );
 
+    expect(connections.accountChanged).toHaveBeenCalledWith('user-1');
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
     expect(wallet.adminAdjustInTransaction).toHaveBeenCalledWith(tx, {
       userId: 'user-1',
@@ -137,6 +149,7 @@ describe('UsersService staff data minimization', () => {
       wallet,
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       { recordingBucket: '', thumbnailBucket: '', enqueue: jest.fn() },
+      connections,
     );
 
     await expect(updateService.updateUserByStaff(
@@ -159,6 +172,7 @@ describe('UsersService staff data minimization', () => {
       { adminAdjustInTransaction: jest.fn() },
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       { recordingBucket: '', thumbnailBucket: '', enqueue: jest.fn() },
+      connections,
     );
 
     await expect(updateService.updateUserByStaff(
@@ -181,14 +195,25 @@ describe('UsersService staff data minimization', () => {
       thumbnailBucket: 'botparty-thumbnails',
       enqueue: jest.fn().mockResolvedValue(undefined),
     };
+    const database = createDatabase(tx);
     const deletionService = new UsersService(
-      createDatabase(tx),
+      database,
       { adminAdjustInTransaction: jest.fn() },
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       storageDeletion,
+      connections,
     );
 
-    await deletionService.deleteOwnAccount('user-1');
+    const { user } = database;
+    user.findUnique.mockResolvedValue({ passwordHash: 'stored' });
+    jest.mocked(argon2.verify).mockResolvedValueOnce(false);
+    await expect(deletionService.deleteOwnAccount('user-1', 'wrong')).rejects.toMatchObject({
+      status: 400,
+      response: { field: 'password', message: 'Password is wrong.' },
+    });
+    expect(tx.robot.deleteMany).not.toHaveBeenCalled();
+
+    await deletionService.deleteOwnAccount('user-1', 'right');
 
     expect(storageDeletion.enqueue).toHaveBeenCalledWith(
       tx,
@@ -202,6 +227,8 @@ describe('UsersService staff data minimization', () => {
     );
     expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
     expect(tx.robot.deleteMany).toHaveBeenCalledWith({ where: { ownerId: 'user-1' } });
+    expect(connections.disconnectRobot).toHaveBeenCalledWith('robot-1', 'This robot was deleted.');
+    expect(connections.accountChanged).toHaveBeenCalled();
   });
 
   it('locks and revalidates both actor and target before a staff deletion', async () => {
@@ -221,6 +248,7 @@ describe('UsersService staff data minimization', () => {
       { adminAdjustInTransaction: jest.fn() },
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       storageDeletion,
+      connections,
     );
 
     await deletionService.deleteUserByStaff('user-1', adminActor);
@@ -242,9 +270,50 @@ describe('UsersService staff data minimization', () => {
       { adminAdjustInTransaction: jest.fn() },
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       { enqueue: jest.fn(), recordingBucket: '', thumbnailBucket: '' },
+      connections,
     );
 
     await expect(deletionService.deleteUserByStaff('user-1', adminActor))
       .rejects.toThrow('Admin role required');
+  });
+
+  function staffService(tx: ReturnType<typeof createTransaction>) {
+    return new UsersService(
+      createDatabase(tx),
+      { adminAdjustInTransaction: jest.fn() },
+      { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
+      { enqueue: jest.fn(), recordingBucket: '', thumbnailBucket: '' },
+      connections,
+    );
+  }
+
+  it.each([
+    [{ role: 'USER' as const }, 'role'],
+    [{ role: 'MOD' as const }, 'role'],
+    [{ isActive: false }, 'isActive'],
+  ])('does not let an admin lock themselves out with %j', async (input, field) => {
+    const tx = createTransaction();
+    tx.user.findUnique.mockResolvedValue({ id: 'admin-1', role: 'ADMIN', isActive: true, balance: 0 });
+
+    await expect(staffService(tx).updateUserByStaff('admin-1', adminActor, input)).rejects.toMatchObject({
+      status: 400,
+      response: { field },
+    });
+    expect(tx.user.update).not.toHaveBeenCalled();
+  });
+
+  it('does not count the platform account as a remaining admin', async () => {
+    const tx = createTransaction();
+    tx.user.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve({ id: where.id, role: 'ADMIN', isActive: true, balance: 0 }),
+    );
+    tx.user.count.mockResolvedValue(0);
+
+    await expect(
+      staffService(tx).updateUserByStaff('admin-2', adminActor, { role: 'USER' }),
+    ).rejects.toThrow('This is the last admin');
+    expect(tx.user.count).toHaveBeenCalledWith({
+      where: { role: 'ADMIN', isActive: true, id: { notIn: ['admin-2', 'platform'] } },
+    });
   });
 });

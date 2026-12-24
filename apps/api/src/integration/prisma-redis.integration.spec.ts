@@ -69,7 +69,6 @@ describe('Prisma + Redis integration (testcontainers)', () => {
         ownerId: user.id,
         name: 'Integration Robot',
         slug: 'integration-robot',
-        streamKeyHash: 'a'.repeat(64),
         claimTokenHash: 'b'.repeat(64),
       },
     });

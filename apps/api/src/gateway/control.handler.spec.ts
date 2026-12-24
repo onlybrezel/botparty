@@ -14,9 +14,12 @@ describe('ControlHandler', () => {
       broadcastToRoom: jest.fn(),
       getOpenRobotClient: jest.fn(),
       buildCommandMetadata: jest.fn().mockReturnValue({ source: 'viewer' }),
-      consumeControlCooldown: jest.fn().mockResolvedValue(true),
+      consumeControlCooldown: jest.fn().mockReturnValue(true),
       isRoomModerator: jest.fn().mockReturnValue(false),
-      triggerEmergencyStop: jest.fn(),
+      getRestriction: jest.fn().mockResolvedValue(null),
+      currentDriver: jest.fn<string | null, [string]>().mockReturnValue('user-1'),
+      currentStop: jest.fn<{ by: string; at: number } | null, [string]>().mockReturnValue(null),
+      commandSent: jest.fn(),
     };
     const robotsService = {
       findByIdCached: jest.fn().mockResolvedValue({
@@ -25,12 +28,6 @@ describe('ControlHandler', () => {
         queueMode: 'FIRST_COME',
       }),
       getAccessPolicy: jest.fn().mockResolvedValue({ control: 'ALL' }),
-    };
-    const moderationService = {
-      getActiveRestriction: jest.fn().mockResolvedValue(null),
-    };
-    const queueService = {
-      getCurrentControllerUserId: jest.fn().mockResolvedValue('user-1'),
     };
     const controlsService = {
       getEnabledButtonsForRobot: jest.fn().mockResolvedValue([
@@ -77,16 +74,12 @@ describe('ControlHandler', () => {
       handler: new ControlHandler(
         ctx,
         robotsService,
-        moderationService,
-        queueService,
         controlsService,
         walletService,
         features,
       ),
       ctx,
       robotsService,
-      moderationService,
-      queueService,
       controlsService,
       walletService,
       features,
@@ -130,10 +123,8 @@ describe('ControlHandler', () => {
   });
 
   describe('validation and access', () => {
-    it('rejects malformed, blank, stale, and future commands', async () => {
-      jest.useFakeTimers();
-      jest.setSystemTime(new Date('2026-07-18T12:00:00.000Z'));
-      const { handler, ctx } = buildHandler();
+    it('rejects malformed and blank commands', async () => {
+      const { handler } = buildHandler();
       const client = createClient();
 
       await handler.handle(client, { command: 'forward' });
@@ -141,19 +132,92 @@ describe('ControlHandler', () => {
 
       await handler.handle(client, payload({ command: '   ' }));
       expectError(client, 'Invalid control command');
+    });
 
-      await handler.handle(
-        client,
-        payload({ timestamp: Date.now() - LIMITS.LATENCY_EMERGENCY_STOP_MS - 1 }),
-      );
-      await handler.handle(
-        client,
-        payload({ timestamp: Date.now() + LIMITS.MAX_CONTROL_CLOCK_SKEW_MS + 1 }),
-      );
-      expect(ctx.triggerEmergencyStop).toHaveBeenCalledTimes(2);
-      expect(client.send).toHaveBeenCalledWith(
-        expect.stringContaining('STALE_CONTROL_COMMAND'),
-      );
+    it.each([0, Date.now() - 3_600_000, Date.now() + 3_600_000, null, undefined])(
+      'never compares clocks: timestamp %s is ignored',
+      async (timestamp) => {
+        const { handler, ctx } = buildHandler();
+        const robotClient = { send: jest.fn() };
+        ctx.getOpenRobotClient.mockReturnValue(robotClient);
+        const client = createClient();
+
+        await handler.handle(client, payload({ timestamp }));
+
+        expect(robotClient.send).toHaveBeenCalledTimes(1);
+        expect(client.send).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses commands while the emergency stop is active', async () => {
+      const { handler, ctx } = buildHandler();
+      const robotClient = { send: jest.fn() };
+      ctx.getOpenRobotClient.mockReturnValue(robotClient);
+      ctx.currentStop.mockReturnValue({ by: 'alpha', at: 1 });
+      const client = createClient();
+
+      await handler.handle(client, payload({ command: 'stop' }));
+      expect(client.send).not.toHaveBeenCalled();
+      await handler.handle(client, payload());
+      expect(client.send).toHaveBeenCalledWith(expect.stringContaining('"code":"EMERGENCY_STOPPED"'));
+      expect(robotClient.send).not.toHaveBeenCalled();
+    });
+
+    it('drops a command when the turn ends or a stop overtakes it during the checks', async () => {
+      const ended = buildHandler();
+      const robotClient = { send: jest.fn() };
+      ended.ctx.getOpenRobotClient.mockReturnValue(robotClient);
+      ended.ctx.currentDriver.mockReturnValueOnce('user-1').mockReturnValue(null);
+      await ended.handler.handle(createClient(), payload());
+      expect(robotClient.send).not.toHaveBeenCalled();
+      expect(ended.ctx.broadcastToRoom).not.toHaveBeenCalled();
+
+      const overtaken = buildHandler();
+      overtaken.ctx.getOpenRobotClient.mockReturnValue(robotClient);
+      let release = (_value: null) => {};
+      overtaken.ctx.getRestriction.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+      const client = createClient();
+      const slow = overtaken.handler.handle(client, payload());
+      await overtaken.handler.handle(client, payload({ command: 'stop', buttonId: undefined }));
+      release(null);
+      await slow;
+      expect(robotClient.send).toHaveBeenCalledTimes(1);
+      expect(robotClient.send).toHaveBeenCalledWith(expect.stringContaining('"command":"stop"'));
+    });
+
+    it('refuses a command that was being checked when the emergency stop came', async () => {
+      const { handler, ctx } = buildHandler();
+      const robotClient = { send: jest.fn() };
+      ctx.getOpenRobotClient.mockReturnValue(robotClient);
+      ctx.currentStop.mockReturnValueOnce(null).mockReturnValue({ by: 'owner', at: 1 });
+      const client = createClient();
+
+      await handler.handle(client, payload());
+
+      expect(robotClient.send).not.toHaveBeenCalled();
+      expect(client.send).toHaveBeenCalledWith(expect.stringContaining('EMERGENCY_STOPPED'));
+    });
+
+    it('lets the owner drive while control is off for everyone else', async () => {
+      const { handler, ctx, robotsService } = buildHandler();
+      const robotClient = { send: jest.fn() };
+      ctx.getOpenRobotClient.mockReturnValue(robotClient);
+      ctx.currentDriver.mockReturnValue('owner-1');
+      robotsService.getAccessPolicy.mockResolvedValue({ control: 'DISABLED' });
+
+      await handler.handle(createClient({ userId: 'owner-1' }), payload());
+
+      expect(robotClient.send).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores a late key release after the turn', async () => {
+      const { handler, ctx } = buildHandler();
+      ctx.currentDriver.mockReturnValue(null);
+      const client = createClient();
+
+      await handler.handle(client, payload({ command: 'stop', buttonId: undefined }));
+
+      expect(client.send).not.toHaveBeenCalled();
     });
 
     it('requires room membership and honors disabled or authenticated-only policies', async () => {
@@ -178,13 +242,13 @@ describe('ControlHandler', () => {
     it('blocks unauthorized buttons, active restrictions, offline robots, and cooldowns', async () => {
       const unauthorized = buildHandler();
       unauthorized.controlsService.getEnabledButtonsForRobot.mockResolvedValue([]);
-      unauthorized.queueService.getCurrentControllerUserId.mockResolvedValue('another-user');
+      unauthorized.ctx.currentDriver.mockReturnValue('another-user');
       const noTurn = createClient();
       await unauthorized.handler.handle(noTurn, payload({ buttonId: undefined }));
       expectError(noTurn, 'Wait for your turn in the queue before sending controls');
 
       const restricted = buildHandler();
-      restricted.moderationService.getActiveRestriction.mockResolvedValue({ action: 'TIMEOUT' });
+      restricted.ctx.getRestriction.mockResolvedValue({ action: 'TIMEOUT' });
       const restrictedClient = createClient();
       await restricted.handler.handle(restrictedClient, payload());
       expect(restricted.ctx.broadcastToRoom).not.toHaveBeenCalled();
@@ -201,28 +265,28 @@ describe('ControlHandler', () => {
       const offline = buildHandler();
       const offlineClient = createClient();
       await offline.handler.handle(offlineClient, payload());
-      expectError(offlineClient, 'Robot realtime control channel is offline');
+      expectError(offlineClient, 'The robot is offline');
 
       const coolingDown = buildHandler();
       coolingDown.ctx.getOpenRobotClient.mockReturnValue({ send: jest.fn() });
-      coolingDown.ctx.consumeControlCooldown.mockResolvedValue(false);
+      coolingDown.ctx.consumeControlCooldown.mockReturnValue(false);
       const coolingClient = createClient();
       await coolingDown.handler.handle(coolingClient, payload());
       expect(coolingDown.ctx.broadcastToRoom).not.toHaveBeenCalled();
     });
 
-    it('skips queue lookup in disabled queue mode and sends a free command', async () => {
-      const { handler, ctx, robotsService, queueService } = buildHandler();
+    it('needs no turn in disabled queue mode', async () => {
+      const { handler, ctx, robotsService } = buildHandler();
       robotsService.findByIdCached.mockResolvedValue({
         id: ROBOT_ID,
         ownerId: 'owner-1',
         queueMode: 'DISABLED',
       });
       ctx.getOpenRobotClient.mockReturnValue({ send: jest.fn() });
+      ctx.currentDriver.mockReturnValue(null);
 
       await handler.handle(createClient(), payload());
 
-      expect(queueService.getCurrentControllerUserId).not.toHaveBeenCalled();
       expect(ctx.broadcastToRoom).toHaveBeenCalled();
     });
   });
@@ -331,9 +395,7 @@ describe('ControlHandler', () => {
           data: { balance: 80, commandId: COMMAND_ID, status: 'pending' },
         }),
       );
-      expect(ctx.getOpenRobotClient().send).toHaveBeenCalledWith(
-        expect.stringContaining('"ackRequired":true'),
-      );
+      expect(ctx.getOpenRobotClient().send).toHaveBeenCalledTimes(1);
 
       tx.controlCommand.findUnique.mockResolvedValue({
         id: COMMAND_ID,
@@ -389,6 +451,25 @@ describe('ControlHandler', () => {
       });
     });
 
+    it('refunds a paid command when the turn ends while it is being charged', async () => {
+      const { handler, features, ctx, tx, walletService } = preparePaid();
+      features.isEnabled.mockReturnValue(true);
+      ctx.currentDriver.mockReturnValueOnce('user-1').mockReturnValue(null);
+      tx.controlCommand.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        id: COMMAND_ID,
+        robotId: ROBOT_ID,
+        userId: 'user-1',
+        costCredits: 20,
+        ledgerGroupId: 'ledger-1',
+        status: 'PENDING',
+      });
+
+      await handler.handle(createClient(), payload());
+
+      expect(walletService.compensateReservedControlInTransaction).toHaveBeenCalledTimes(1);
+      expect(ctx.getOpenRobotClient().send).not.toHaveBeenCalled();
+    });
+
     it('compensates an unacknowledged reservation when the bounded ACK timer expires', async () => {
       jest.useFakeTimers();
       const { handler, features, tx, walletService } = preparePaid();
@@ -428,11 +509,30 @@ describe('ControlHandler', () => {
       status: 'PENDING',
     };
 
-    it('ignores invalid acknowledgements and unknown or mismatched commands', async () => {
-      const { handler, tx, walletService } = buildHandler();
-      await handler.handleAck(createClient(), { commandId: 'invalid', status: 'ACK' });
-      expect(walletService.runSerializable).not.toHaveBeenCalled();
+    function track(handler: ReturnType<typeof buildHandler>['handler'], viewer = createClient()) {
+      handler['pending'].set(COMMAND_ID, {
+        robotId: ROBOT_ID,
+        userId: 'user-1',
+        ownerId: 'owner-1',
+        amount: 20,
+        timer: setTimeout(() => undefined, 60_000),
+        client: viewer,
+      });
+      return viewer;
+    }
 
+    it('ignores invalid acknowledgements and does no work for free commands', async () => {
+      const { handler, walletService } = buildHandler();
+      const robot = createClient({ isRobot: true, robotId: ROBOT_ID });
+      await handler.handleAck(createClient(), { commandId: COMMAND_ID, status: 'ACK' });
+      await handler.handleAck(robot, { commandId: 'invalid', status: 'ACK' });
+      await handler.handleAck(robot, { commandId: COMMAND_ID, status: 'ACK' });
+      expect(walletService.runSerializable).not.toHaveBeenCalled();
+    });
+
+    it('changes nothing for unknown, foreign or finished commands', async () => {
+      const { handler, tx } = buildHandler();
+      track(handler);
       const robot = createClient({ isRobot: true, robotId: ROBOT_ID });
       await handler.handleAck(robot, { commandId: COMMAND_ID, status: 'ACK' });
       tx.controlCommand.findUnique.mockResolvedValueOnce({
@@ -443,20 +543,12 @@ describe('ControlHandler', () => {
       tx.controlCommand.findUnique.mockResolvedValueOnce({ ...stored, status: 'ACKED' });
       await handler.handleAck(robot, { commandId: COMMAND_ID, status: 'ACK' });
       expect(tx.controlCommand.update).not.toHaveBeenCalled();
+      handler.shutdown();
     });
 
     it('compensates NACKs and reports refund/failure to a pending viewer', async () => {
       const { handler, tx, walletService } = buildHandler();
-      const viewer = createClient();
-      const timer = setTimeout(() => undefined, 60_000);
-      handler.trackPendingCommand(COMMAND_ID, {
-        robotId: ROBOT_ID,
-        userId: 'user-1',
-        ownerId: 'owner-1',
-        amount: 20,
-        timer,
-        client: viewer,
-      });
+      const viewer = track(handler);
       tx.controlCommand.findUnique.mockResolvedValue(stored);
 
       await handler.handleAck(
@@ -475,7 +567,9 @@ describe('ControlHandler', () => {
         .mockResolvedValueOnce({ ...stored, ledgerGroupId: null })
         .mockResolvedValueOnce(stored);
       const robot = createClient({ isRobot: true, robotId: ROBOT_ID });
+      track(handler);
       await handler.handleAck(robot, { commandId: COMMAND_ID, status: 'ACK' });
+      track(handler);
       tx.robot.findUnique.mockResolvedValueOnce(null);
       await handler.handleAck(robot, { commandId: COMMAND_ID, status: 'ACK' });
       expect(walletService.completeReservedControlInTransaction).not.toHaveBeenCalled();
@@ -608,18 +702,14 @@ describe('ControlHandler', () => {
     });
   });
 
-  it('broadcasts, forwards, and warns about high but non-stale latency', async () => {
+  it('echoes the command to the room and forwards it with the button', async () => {
     const { handler, ctx } = buildHandler();
     const client = createClient();
     const robotClient = { send: jest.fn() };
-    const now = 1_700_000_000_000;
-    jest.spyOn(Date, 'now').mockReturnValue(now);
+    jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
     ctx.getOpenRobotClient.mockReturnValue(robotClient);
 
-    await handler.handle(
-      client,
-      payload({ timestamp: now - LIMITS.LATENCY_WARNING_MS - 25 }),
-    );
+    await handler.handle(client, payload());
 
     expect(ctx.broadcastToRoom).toHaveBeenCalledWith(
       ROBOT_ID,
@@ -633,14 +723,17 @@ describe('ControlHandler', () => {
       },
       'viewer-1',
     );
-    expect(robotClient.send).toHaveBeenCalledWith(
-      expect.stringContaining(`"event":"${WS_EVENTS.CONTROL_COMMAND}"`),
-    );
-    expect(client.send).toHaveBeenCalledWith(
-      JSON.stringify({
-        event: WS_EVENTS.CONTROL_LATENCY_WARNING,
-        data: { latencyMs: LIMITS.LATENCY_WARNING_MS + 25 },
-      }),
-    );
+    expect(robotClient.send).toHaveBeenCalledWith(JSON.stringify({
+      event: WS_EVENTS.CONTROL_COMMAND,
+      data: {
+        commandId: COMMAND_ID,
+        buttonId: BUTTON_ID,
+        command: 'forward',
+        metadata: { source: 'viewer' },
+        timestamp: 1_700_000_000_000,
+      },
+    }));
+    expect(ctx.commandSent).toHaveBeenCalledWith(ROBOT_ID);
+    expect(client.send).not.toHaveBeenCalled();
   });
 });

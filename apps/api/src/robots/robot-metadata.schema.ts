@@ -26,13 +26,11 @@ const robotMetadataSchema = z.object({
       video: guestAccessSchema.optional(),
       control: guestAccessSchema.optional(),
       chat: guestAccessSchema.optional(),
-      estop: guestAccessSchema.optional(),
     })
     .optional(),
   stream: streamSchema.optional(),
   auth: authSchema.optional(),
   claimTokenIssuedAt: z.string().datetime().optional(),
-  streamKeyIssuedAt: z.string().datetime().optional(),
 }).passthrough();
 
 type RobotMetadata = z.infer<typeof robotMetadataSchema>;
@@ -71,11 +69,6 @@ export function normalizeRobotMetadata(value: unknown): RobotMetadata {
   const claimParsed = z.string().datetime().safeParse(raw['claimTokenIssuedAt']);
   if (claimParsed.success) {
     next['claimTokenIssuedAt'] = claimParsed.data;
-  }
-
-  const streamKeyParsed = z.string().datetime().safeParse(raw['streamKeyIssuedAt']);
-  if (streamKeyParsed.success) {
-    next['streamKeyIssuedAt'] = streamKeyParsed.data;
   }
 
   return next as RobotMetadata;

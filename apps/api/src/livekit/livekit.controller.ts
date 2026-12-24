@@ -1,4 +1,4 @@
-import { Controller, Post, Param, UseGuards, Query, ForbiddenException, Inject, NotFoundException } from '@nestjs/common';
+import { Controller, Post, Param, UseGuards, Query, ForbiddenException, Inject, Ip, NotFoundException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { LivekitService } from './livekit.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -6,8 +6,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Public } from '../auth/decorators/public.decorator';
 import { RobotsService } from '../robots/robots.service';
 import type { GuestAccess } from '../robots/robots.types';
-import { QueueService } from '../queue/queue.service';
-import { isStaffRole } from '../common/robot-access';
+import { LiveRobots } from '../gateway/live-robots';
 import type { JwtPayload } from '@botparty/shared';
 import { randomUUID } from 'crypto';
 
@@ -20,20 +19,18 @@ export class LivekitController {
     @Inject(RobotsService)
     private readonly robotsService: Pick<
       RobotsService,
-      'findById' | 'getAccessPolicy' | 'resolveGuestActorId' | 'resolveRoomAccessActorId' | 'validateRoomAccess'
+      'findById' | 'resolveGuestActorId' | 'resolveRoomAccessActorId' | 'validateRoomAccess'
     >,
-    @Inject(QueueService)
-    private readonly queueService: Pick<QueueService, 'getCurrentControllerUserId'>,
+    @Inject(LiveRobots) private readonly live: Pick<LiveRobots, 'getRestriction'>,
   ) {}
 
   @Post('token/viewer/:robotId')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Get LiveKit viewer/controller token' })
+  @ApiOperation({ summary: 'Get LiveKit viewer token' })
   async getViewerToken(
     @Param('robotId') robotId: string,
     @CurrentUser() user: JwtPayload,
-    @Query('control') control?: string,
     @Query('roomAccessToken') roomAccessToken?: string,
   ) {
     const robot = await this.robotsService.findById(robotId);
@@ -49,16 +46,15 @@ export class LivekitController {
       throw new ForbiddenException('Room access verification required');
     }
     const access = this.readVideoAccess(robot.metadata);
-    if (access.video === 'DISABLED') {
+    if (access.video === 'DISABLED' && robot.ownerId !== user.sub) {
       throw new ForbiddenException('Video is disabled for this robot');
     }
+    await this.assertNotBanned(robotId, user.sub);
 
-    const canControl = await this.canIssueDataToken(robotId, user, control === 'true');
     const token = await this.livekitService.generateViewerToken(
       robotId,
       user.sub,
       user.username,
-      canControl,
     );
     return {
       token,
@@ -71,6 +67,7 @@ export class LivekitController {
   @ApiOperation({ summary: 'Get guest LiveKit viewer token (ACL-aware)' })
   async getPublicViewerToken(
     @Param('robotId') robotId: string,
+    @Ip() ip: string,
     @Query('guestSessionId') guestSessionId?: string,
     @Query('roomAccessToken') roomAccessToken?: string,
   ) {
@@ -84,9 +81,9 @@ export class LivekitController {
       throw new ForbiddenException('Guest video access is disabled');
     }
 
-    const grantedActorId = await this.robotsService.resolveRoomAccessActorId(robotId, roomAccessToken);
-    const guestActorId = grantedActorId
-      ?? this.robotsService.resolveGuestActorId(guestSessionId)
+    // The same order as when joining the room, so that a ban reaches the video too.
+    const guestActorId = this.robotsService.resolveGuestActorId(guestSessionId)
+      ?? await this.robotsService.resolveRoomAccessActorId(robotId, roomAccessToken)
       ?? `guest:${randomUUID()}`;
     const allowed = await this.robotsService.validateRoomAccess({
       robotId,
@@ -94,13 +91,12 @@ export class LivekitController {
       roomAccessToken,
     });
     if (!allowed) throw new ForbiddenException('Room access verification required');
+    await this.assertNotBanned(robotId, guestActorId, ip.replace(/^::ffff:/i, ''));
 
-    const guestId = guestActorId.replace(/^guest:/, 'guest-');
     const token = await this.livekitService.generateViewerToken(
       robotId,
-      guestId,
+      guestActorId,
       'Guest',
-      false,
     );
 
     return {
@@ -109,31 +105,10 @@ export class LivekitController {
     };
   }
 
-  private async canIssueDataToken(
-    robotId: string,
-    user: JwtPayload,
-    requested: boolean,
-  ): Promise<boolean> {
-    if (!requested) {
-      return false;
+  private async assertNotBanned(robotId: string, userId: string, ip?: string) {
+    if ((await this.live.getRestriction(robotId, userId, ip))?.action === 'BAN') {
+      throw new ForbiddenException('You are banned from this robot');
     }
-
-    const robot = await this.robotsService.findById(robotId);
-    const access = await this.robotsService.getAccessPolicy(robotId);
-    if (access.control === 'DISABLED') {
-      return false;
-    }
-
-    if (robot.ownerId === user.sub || isStaffRole(user.role)) {
-      return true;
-    }
-
-    if (robot.queueMode === 'DISABLED') {
-      return true;
-    }
-
-    const currentControllerUserId = await this.queueService.getCurrentControllerUserId(robotId);
-    return currentControllerUserId === user.sub;
   }
 
   private readVideoAccess(metadata: unknown): { video: GuestAccess } {

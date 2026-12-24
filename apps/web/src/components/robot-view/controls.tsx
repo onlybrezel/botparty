@@ -1,33 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useCallback, useState } from 'react';
-
-type SliderWidgetConfig = {
-  kind: 'slider';
-  min: number;
-  max: number;
-  start: number;
-  step: number;
-  direction: 'horizontal' | 'vertical';
-  returnMode: 'center' | 'none';
-  resetOnQueueLoss: boolean;
-  resetOnOffline: boolean;
-  resetAfterMs: number | null;
-};
-
-type XYWidgetConfig = {
-  kind: 'xy';
-  xMin: number;
-  xMax: number;
-  xStart: number;
-  yMin: number;
-  yMax: number;
-  yStart: number;
-  returnMode: 'center' | 'none';
-  resetOnQueueLoss: boolean;
-  resetOnOffline: boolean;
-  resetAfterMs: number | null;
-};
+import { useEffect, useRef, useCallback, useState, type ReactNode } from 'react';
+import type { SliderWidgetConfig, XYWidgetConfig } from './types';
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
@@ -38,24 +12,12 @@ export function SliderControl({
   command,
   config,
   color,
-  cooldownMs,
-  access,
-  isCrowd,
-  disabled,
-  queueResetEpoch,
-  offlineResetEpoch,
   onSendValue,
 }: {
   label: string;
   command: string;
   config: SliderWidgetConfig;
   color: string | null;
-  cooldownMs: number;
-  access: string;
-  isCrowd: boolean;
-  disabled: boolean;
-  queueResetEpoch: number;
-  offlineResetEpoch: number;
   onSendValue: (value: number) => void;
 }) {
   const [value, setValue] = useState<number>(config.start);
@@ -64,18 +26,6 @@ export function SliderControl({
   useEffect(() => {
     setValue(config.start);
   }, [config.start, config.min, config.max, command]);
-
-  useEffect(() => {
-    if (!config.resetOnQueueLoss || queueResetEpoch === 0) return;
-    setValue(config.start);
-    onSendValue(config.start);
-  }, [config.resetOnQueueLoss, config.start, onSendValue, queueResetEpoch]);
-
-  useEffect(() => {
-    if (!config.resetOnOffline || offlineResetEpoch === 0) return;
-    setValue(config.start);
-    onSendValue(config.start);
-  }, [config.resetOnOffline, config.start, onSendValue, offlineResetEpoch]);
 
   useEffect(() => {
     if (resetTimerRef.current) {
@@ -102,14 +52,12 @@ export function SliderControl({
 
   return (
     <div
-      className={`min-w-[14rem] rounded-lg border px-3 py-2 ${
-        isCrowd ? 'border-amber-500 bg-amber-500/10' : 'border-[var(--border)] bg-[var(--muted)]'
-      }`}
+      className="min-w-[14rem] rounded-lg border px-3 py-2 border-[var(--border)] bg-[var(--muted)]"
       style={color ? { borderColor: color } : undefined}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-[var(--foreground)]">{label}</p>
-        <span className="text-[10px] text-[var(--muted-foreground)]">{value.toFixed(0)}</span>
+        <span className="text-xs text-[var(--muted-foreground)]">{value.toFixed(0)}</span>
       </div>
       <input
         type="range"
@@ -117,7 +65,6 @@ export function SliderControl({
         min={config.min}
         max={config.max}
         step={config.step}
-        disabled={disabled}
         value={value}
         onChange={(event) => {
           const next = Number(event.target.value);
@@ -131,11 +78,8 @@ export function SliderControl({
         }}
         className={`accent-[var(--primary)] ${config.direction === 'vertical' ? 'h-28 w-6 [direction:rtl] [writing-mode:vertical-lr]' : 'w-full'}`}
       />
-      <div className="mt-1 flex items-center justify-between text-[10px] text-[var(--muted-foreground)]">
+      <div className="mt-1 flex items-center justify-between text-xs text-[var(--muted-foreground)]">
         <span>{config.min}</span>
-        <span className="opacity-80">
-          {command} &middot; {access} &middot; {cooldownMs}ms{config.resetAfterMs ? ` \u00b7 reset ${config.resetAfterMs}ms` : ''}
-        </span>
         <span>{config.max}</span>
       </div>
     </div>
@@ -147,24 +91,12 @@ export function XYPadControl({
   command,
   config,
   color,
-  cooldownMs,
-  access,
-  isCrowd,
-  disabled,
-  queueResetEpoch,
-  offlineResetEpoch,
   onSendValue,
 }: {
   label: string;
   command: string;
   config: XYWidgetConfig;
   color: string | null;
-  cooldownMs: number;
-  access: string;
-  isCrowd: boolean;
-  disabled: boolean;
-  queueResetEpoch: number;
-  offlineResetEpoch: number;
   onSendValue: (value: { x: number; y: number }) => void;
 }) {
   const padRef = useRef<HTMLDivElement>(null);
@@ -174,20 +106,6 @@ export function XYPadControl({
   useEffect(() => {
     setPoint({ x: config.xStart, y: config.yStart });
   }, [config.xStart, config.yStart, config.xMin, config.xMax, config.yMin, config.yMax, command]);
-
-  useEffect(() => {
-    if (!config.resetOnQueueLoss || queueResetEpoch === 0) return;
-    const nextPoint = { x: config.xStart, y: config.yStart };
-    setPoint(nextPoint);
-    onSendValue(nextPoint);
-  }, [config.resetOnQueueLoss, config.xStart, config.yStart, onSendValue, queueResetEpoch]);
-
-  useEffect(() => {
-    if (!config.resetOnOffline || offlineResetEpoch === 0) return;
-    const nextPoint = { x: config.xStart, y: config.yStart };
-    setPoint(nextPoint);
-    onSendValue(nextPoint);
-  }, [config.resetOnOffline, config.xStart, config.yStart, onSendValue, offlineResetEpoch]);
 
   useEffect(() => {
     if (resetTimerRef.current) {
@@ -244,14 +162,12 @@ export function XYPadControl({
 
   return (
     <div
-      className={`rounded-lg border px-3 py-2 ${
-        isCrowd ? 'border-amber-500 bg-amber-500/10' : 'border-[var(--border)] bg-[var(--muted)]'
-      }`}
+      className="rounded-lg border px-3 py-2 border-[var(--border)] bg-[var(--muted)]"
       style={color ? { borderColor: color } : undefined}
     >
       <div className="mb-1 flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-[var(--foreground)]">{label}</p>
-        <span className="text-[10px] text-[var(--muted-foreground)]">
+        <span className="text-xs text-[var(--muted-foreground)]">
           x {point.x.toFixed(0)} &middot; y {point.y.toFixed(0)}
         </span>
       </div>
@@ -263,22 +179,19 @@ export function XYPadControl({
         aria-valuemin={config.xMin}
         aria-valuemax={config.xMax}
         aria-valuenow={point.x}
-        tabIndex={disabled ? -1 : 0}
+        tabIndex={0}
         className="relative h-32 w-32 touch-none rounded border border-[var(--border)] bg-[var(--background)]"
         onPointerDown={(event) => {
-          if (disabled) return;
           (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
           updateFromPointer(event.clientX, event.clientY);
         }}
         onPointerMove={(event) => {
-          if (disabled) return;
           if ((event.buttons & 1) === 0) return;
           updateFromPointer(event.clientX, event.clientY);
         }}
         onPointerUp={resetToStart}
         onPointerCancel={resetToStart}
         onKeyDown={(event) => {
-          if (disabled) return;
           const xStep = Math.max(1, (config.xMax - config.xMin) / 20);
           const yStep = Math.max(1, (config.yMax - config.yMin) / 20);
           let nextPoint: { x: number; y: number };
@@ -300,77 +213,50 @@ export function XYPadControl({
           style={{ left: `${cx}%`, top: `${cy}%` }}
         />
       </div>
-      <div className="mt-1 text-[10px] text-[var(--muted-foreground)]">
-        {command} &middot; {access} &middot; {cooldownMs}ms{config.resetAfterMs ? ` \u00b7 reset ${config.resetAfterMs}ms` : ''}
-      </div>
     </div>
   );
 }
 
+/** An arrow that works as long as it is held, with a finger, the mouse or Enter/Space. */
 export function ControlKey({
   label,
-  hotKey,
-  command,
+  children,
   isDown,
-  isCrowd,
-  disabled,
   onPress,
   onRelease,
 }: {
   label: string;
-  hotKey: string;
-  command: string;
+  children: ReactNode;
   isDown: boolean;
-  isCrowd: boolean;
-  disabled?: boolean;
   onPress: () => void;
-  onRelease?: () => void;
+  onRelease: () => void;
 }) {
-  const isMotionKey = ['forward', 'backward', 'left', 'right'].includes(command);
-  const handleKeyboardPress = () => {
-    if (!disabled) {
-      onPress();
-    }
-  };
-  const handleKeyboardRelease = () => {
-    if (!disabled && isMotionKey) {
-      onRelease?.();
-    }
-  };
-
   return (
     <button
       type="button"
-      aria-label={`${label} control button`}
-      onPointerDown={disabled ? undefined : onPress}
-      onPointerUp={disabled || !isMotionKey ? undefined : onRelease}
-      onPointerCancel={disabled || !isMotionKey ? undefined : onRelease}
-      onPointerLeave={disabled || !isMotionKey ? undefined : onRelease}
+      aria-label={label}
+      title={label}
+      onPointerDown={onPress}
+      onPointerUp={onRelease}
+      onPointerCancel={onRelease}
+      onPointerLeave={onRelease}
+      onBlur={onRelease}
+      onContextMenu={(event) => event.preventDefault()}
       onKeyDown={(event) => {
-        if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) {
-          event.preventDefault();
-          handleKeyboardPress();
-        }
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        if (!event.repeat) onPress();
       }}
       onKeyUp={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          handleKeyboardRelease();
-        }
+        if (event.key === 'Enter' || event.key === ' ') onRelease();
       }}
-      title={hotKey.toUpperCase()}
-      disabled={disabled}
-      className={`flex h-16 w-16 touch-none items-center justify-center rounded-2xl border text-base font-bold transition select-none sm:h-14 sm:w-14 sm:rounded-xl sm:text-sm lg:h-11 lg:w-11 lg:rounded-lg lg:text-sm ${
-        disabled
-          ? 'cursor-not-allowed border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] opacity-50'
-          : isDown
-          ? 'border-[var(--primary)] bg-[var(--primary)] text-white scale-95'
-          : isCrowd
-          ? 'border-amber-500 bg-amber-500/20 text-amber-300'
-          : 'border-[var(--border)] bg-[var(--muted)] hover:bg-[var(--primary)] hover:border-[var(--primary)] hover:text-white'
+      className={`flex h-16 w-16 touch-none select-none items-center justify-center rounded-2xl border text-lg font-bold transition ${
+        isDown
+          ? 'scale-95 border-[var(--primary)] bg-[var(--primary)] text-white'
+          : 'border-[var(--border)] bg-[var(--muted)] text-[var(--foreground)] hover:border-[var(--primary)]'
       }`}
     >
-      {label}
+      {children}
     </button>
   );
 }

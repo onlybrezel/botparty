@@ -10,6 +10,9 @@ if (!['localhost', '127.0.0.1', '::1'].includes(parsed.hostname)) {
 if (!parsed.pathname.toLowerCase().includes('migration_test')) {
   throw new Error('The disposable database name must contain migration_test');
 }
+// Two empty databases: one for a new installation, one for the upgrade.
+const upgradeUrl = new URL(url);
+upgradeUrl.pathname += '_upgrade';
 process.env.DATABASE_URL = url;
 
 const schema = 'packages/prisma/prisma/schema.prisma';
@@ -24,10 +27,10 @@ const legacyMigrations = [
   '20260501_add_subscription_billing',
 ];
 
-function run(command, args, extraEnv = {}) {
+function run(command, args) {
   const result = spawnSync(command, args, {
     cwd: new URL('..', import.meta.url),
-    env: { ...process.env, DATABASE_URL: url, ...extraEnv },
+    env: process.env,
     encoding: 'utf8',
   });
   process.stdout.write(result.stdout ?? '');
@@ -54,8 +57,7 @@ function assertNoDrift(label) {
 console.log('\n[fresh] rebuilding from immutable migrations');
 run('./node_modules/.bin/prisma', [
   'migrate',
-  'reset',
-  '--force',
+  'deploy',
   '--config=packages/prisma/prisma.config.ts',
   `--schema=${schema}`,
 ]);
@@ -68,11 +70,11 @@ run('./node_modules/.bin/prisma', [
   `--schema=${schema}`,
 ]);
 
+process.env.DATABASE_URL = upgradeUrl.href;
 console.log('\n[upgrade] provisioning the anonymized 2026-05-01 schema fixture');
 run('./node_modules/.bin/prisma', [
   'db',
   'push',
-  '--force-reset',
   '--config=packages/prisma/prisma.config.ts',
   `--schema=${legacySchema}`,
 ]);

@@ -14,6 +14,7 @@ out/
 # Environment
 .env
 .env.bak
+.env.bak-*
 .env.local
 .env.*.local
 
@@ -101,8 +102,6 @@ docker-compose.override.yml
 docker/secrets/*
 !docker/secrets/.gitkeep
 
-# nginx: generated SSL config (created by setup-env.sh, never committed)
-docker/nginx/nginx.ssl.conf
 
 # Prisma
 packages/prisma/generated/
@@ -118,7 +117,6 @@ logs/
 # Coverage
 coverage/
 .nyc_output/
-.lighthouseci/
 
 # Browser test output
 apps/web/test-results/

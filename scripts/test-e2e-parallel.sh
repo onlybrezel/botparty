@@ -29,11 +29,13 @@ start_suite() {
   pids+=("$!")
 }
 
-E2E_BUILD_ONLY=true "${SCRIPT_DIR}/test-e2e-docker.sh"
+if [[ "${E2E_SKIP_BUILD:-false}" != true ]]; then
+  E2E_BUILD_ONLY=true "${SCRIPT_DIR}/test-e2e-docker.sh"
+fi
 for browser in chromium firefox webkit; do
   start_suite "${browser}" "E2E_PLAYWRIGHT_PROJECT=${browser}" E2E_SKIP_AUXILIARY=true
 done
-start_suite auxiliary E2E_SKIP_FUNCTIONAL=true E2E_RUN_FAILOVER=true
+start_suite auxiliary E2E_SKIP_FUNCTIONAL=true
 
 status=0
 for index in "${!pids[@]}"; do

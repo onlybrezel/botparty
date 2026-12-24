@@ -1,34 +1,38 @@
+import { randomUUID } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { WS_EVENTS } from '@botparty/shared';
-import type { SessionsService } from '../sessions/sessions.service';
-import type { RobotsService } from '../robots/robots.service';
-import type { QueueService } from '../queue/queue.service';
-import type { ActiveTurnState } from './gateway-types';
-import { randomUUID } from 'crypto';
 import type { NotificationsService } from '../notifications/notifications.service';
+import type { QueueService } from '../queue/queue.service';
+import type { RobotsService } from '../robots/robots.service';
+import type { SessionsService } from '../sessions/sessions.service';
+import type { ActiveTurn, TurnEndReason } from './gateway-types';
+
+const ABSENT_LIMIT_MS = 10_000;
+// After a server start everybody needs a moment to reconnect.
+const STARTUP_GRACE_MS = 30_000;
 
 export interface TurnHandlerContext {
-  readonly robotClients: Pick<ReadonlySet<string>, 'has'>;
-  getActiveTurn(robotId: string): Promise<ActiveTurnState | null>;
-  hasLocalActiveTurn(robotId: string): boolean;
-  isTurnOwner(state: ActiveTurnState): boolean;
-  acquireActiveTurn(robotId: string, state: ActiveTurnState): Promise<ActiveTurnState | null>;
-  clearActiveTurn(robotId: string, expected: ActiveTurnState): Promise<ActiveTurnState | null>;
-  getTurnTimeout(robotId: string): ReturnType<typeof setTimeout> | undefined;
-  setTurnTimeout(robotId: string, timer: ReturnType<typeof setTimeout>): void;
-  clearTurnTimeout(robotId: string): void;
-  broadcastToRoom(robotId: string, event: string, data: unknown, excludeClientId?: string): void;
+  readonly turns: Map<string, ActiveTurn>;
+  isRobotConnected(robotId: string): boolean;
+  isStopped(robotId: string): boolean;
+  isInRoom(robotId: string, userId: string): boolean;
+  viewerCount(robotId: string): number;
+  broadcastToRoom(robotId: string, event: string, data: unknown): void;
   sendRobotStop(robotId: string, reason: string): void;
-  revokeController(robotId: string, userId: string): Promise<void>;
 }
 
 type TurnRobots = Pick<RobotsService, 'findById' | 'updateStatus'>;
 type TurnSessions = Pick<SessionsService, 'create' | 'end' | 'findActiveForTurnRecovery'>;
-type TurnQueue = Pick<QueueService, 'leave'>;
+type TurnQueue = Pick<QueueService, 'getQueue' | 'leave' | 'listQueuedRobotIds'>;
 type TurnNotifications = Pick<NotificationsService, 'publishSafely'>;
+type TurnRobot = Awaited<ReturnType<RobotsService['findById']>>;
 
 export class TurnHandler {
   private readonly logger = new Logger(TurnHandler.name);
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly running = new Map<string, Promise<void>>();
+  private readonly startedAt = Date.now();
+  private absentSince = new Map<string, number>();
 
   constructor(
     private readonly ctx: TurnHandlerContext,
@@ -38,184 +42,178 @@ export class TurnHandler {
     private readonly notifications: TurnNotifications,
   ) {}
 
-  async syncTurnLifecycle(
-    robotId: string,
-    queue: Array<{ userId: string; user?: { username?: string; displayName?: string | null } }>,
-  ) {
-    const current = await this.ctx.getActiveTurn(robotId);
-    const nextEntry = queue[0] ?? null;
+  shutdown() {
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
+  }
+
+  /** Starts, keeps or ends the turn so that it matches the queue. */
+  sync(robotId: string): Promise<void> {
+    return this.oneAtATime(robotId, () => this.syncNow(robotId));
+  }
+
+  /** Ends the turn and stops the robot at once, then takes the driver out of the queue. */
+  async finish(robotId: string, reason: TurnEndReason): Promise<void> {
+    const turn = this.ctx.turns.get(robotId);
+    if (!turn) return;
+    const ended = this.end(robotId, reason);
+    await this.oneAtATime(robotId, async () => {
+      await ended;
+      await this.queueService.leave(robotId, turn.userId);
+    });
+  }
+
+  /** The right to drive goes first, then the robot is told to stop. */
+  async end(robotId: string, reason: TurnEndReason): Promise<void> {
+    const turn = this.ctx.turns.get(robotId);
+    if (!turn) return;
+    this.ctx.turns.delete(robotId);
+    clearTimeout(this.timers.get(robotId));
+    this.timers.delete(robotId);
+    this.ctx.sendRobotStop(robotId, `Turn ended: ${reason}`);
+    this.ctx.broadcastToRoom(robotId, WS_EVENTS.SESSION_END, {
+      sessionId: turn.sessionId,
+      userId: turn.userId,
+    });
+    this.ctx.broadcastToRoom(robotId, WS_EVENTS.QUEUE_TURN_END, { userId: turn.userId, reason });
+    await this.endSession(turn.sessionId, turn);
+  }
+
+  /** Runs every few seconds: removes people who left and repairs missed updates. */
+  async reconcile(): Promise<void> {
+    const now = Date.now();
+    const absent = new Map<string, number>();
+    for (const robotId of await this.queueService.listQueuedRobotIds()) {
+      try {
+        for (const { userId } of await this.queueService.getQueue(robotId)) {
+          if (now - this.startedAt < STARTUP_GRACE_MS || this.ctx.isInRoom(robotId, userId)) continue;
+          const key = `${robotId}:${userId}`;
+          const since = this.absentSince.get(key) ?? now;
+          absent.set(key, since);
+          if (now - since >= ABSENT_LIMIT_MS) await this.queueService.leave(robotId, userId);
+        }
+        if (this.ctx.isRobotConnected(robotId)) await this.sync(robotId);
+      } catch (error) {
+        this.logger.warn(`Queue check failed for ${robotId}: ${(error as Error).message}`);
+      }
+    }
+    this.absentSince = absent;
+  }
+
+  private async syncNow(robotId: string) {
+    const current = this.ctx.turns.get(robotId);
     const robot = await this.robotsService.findById(robotId);
-    const robotRealtimeOnline = this.ctx.robotClients.has(robotId);
-
-    if (robot.queueMode === 'DISABLED') {
-      if (current) {
-        await this.clearTurnState(robotId, 'clear');
-      }
-      return;
-    }
-
-    if (!robotRealtimeOnline || robot.status === 'MAINTENANCE') {
-      if (current) {
-        await this.clearTurnState(robotId, 'clear');
-      }
-      return;
-    }
-
-    if (!nextEntry) {
-      if (current) {
-        await this.clearTurnState(robotId, 'clear');
-      }
-      await this.updateRobotStatus(robotId, 'ONLINE');
-      this.ctx.broadcastToRoom(robotId, WS_EVENTS.ROBOT_STATUS, { status: 'ONLINE' });
-      return;
-    }
-
-    if (current && current.userId === nextEntry.userId) {
-      if (!this.ctx.isTurnOwner(current)) return;
-
-      const remainingMs = current.expiresAt - Date.now();
-      if (remainingMs <= 0) {
-        await this.handleTurnTimeout(robotId, nextEntry.userId);
-        return;
-      }
-
-      if (!this.ctx.getTurnTimeout(robotId)) {
-        const timer = setTimeout(() => {
-          void this.handleTurnTimeout(robotId, nextEntry.userId).catch((error) => {
-            this.logger.warn(`Turn timeout failed for robot ${robotId}: ${(error as Error).message}`);
-          });
-        }, remainingMs);
-        this.ctx.setTurnTimeout(robotId, timer);
-      }
-      return;
-    }
+    const next = (await this.queueService.getQueue(robotId))[0];
+    // Someone else ended the turn meanwhile and will trigger the next check.
+    if (this.ctx.turns.get(robotId) !== current) return;
 
     if (current) {
-      if (!this.ctx.isTurnOwner(current)) return;
-      await this.clearTurnState(robotId);
+      if (this.canDrive(robotId, robot) && next?.userId === current.userId) return;
+      await this.end(robotId, this.canDrive(robotId, robot) && next ? 'handoff' : 'clear');
     }
 
-    const recoverable = await this.sessionsService.findActiveForTurnRecovery(robotId);
-    const canRecover =
-      recoverable?.userId === nextEntry.userId &&
-      recoverable.startedAt.getTime() + robot.maxTurnTime > Date.now();
-    const sessionId = canRecover ? recoverable.id : randomUUID();
-    const startedAt = canRecover ? recoverable.startedAt.getTime() : Date.now();
-    const expiresAt = startedAt + robot.maxTurnTime;
-    const candidate: ActiveTurnState = {
-      sessionId,
-      userId: nextEntry.userId,
-      startedAt,
-      expiresAt,
-      ownerId: '',
-      fencingToken: 0,
-      leaseExpiresAt: 0,
-    };
-    const nextTurn = await this.ctx.acquireActiveTurn(robotId, candidate);
-    if (!nextTurn) return;
+    // Left over from before a restart.
+    const open = await this.sessionsService.findActiveForTurnRecovery(robotId);
+    const resumed =
+      open && open.userId === next?.userId && open.startedAt.getTime() + robot.maxTurnTime > Date.now()
+        ? open
+        : null;
+    if (open && !resumed) await this.endSession(open.id);
 
-    let session = recoverable;
-    try {
-      if (!canRecover) {
-        if (recoverable) await this.sessionsService.end(recoverable.id);
-        session = await this.sessionsService.create(robotId, nextEntry.userId, sessionId);
-      }
-    } catch (error) {
-      await this.ctx.clearActiveTurn(robotId, nextTurn);
-      throw error;
-    }
-    if (!session) {
-      await this.ctx.clearActiveTurn(robotId, nextTurn);
+    if (!this.ctx.isRobotConnected(robotId)) return;
+    if (!next || !this.canDrive(robotId, robot)) {
+      if (robot.status !== 'ONLINE' && robot.status !== 'MAINTENANCE') await this.setStatus(robotId, 'ONLINE');
       return;
     }
 
+    const session = resumed ?? (await this.sessionsService.create(robotId, next.userId, randomUUID()));
+    if (!this.canDrive(robotId, robot)) {
+      await this.endSession(session.id);
+      return;
+    }
+
+    const startedAt = resumed ? resumed.startedAt.getTime() : Date.now();
+    const turn: ActiveTurn = {
+      sessionId: session.id,
+      userId: next.userId,
+      username: next.user.displayName ?? next.user.username,
+      startedAt,
+      expiresAt: startedAt + robot.maxTurnTime,
+      commands: 0,
+      peakViewers: this.ctx.viewerCount(robotId),
+    };
+    this.ctx.turns.set(robotId, turn);
+    this.timers.set(
+      robotId,
+      setTimeout(() => void this.finish(robotId, 'timeout'), turn.expiresAt - Date.now()),
+    );
+
+    const start = {
+      sessionId: turn.sessionId,
+      userId: turn.userId,
+      username: turn.username,
+      expiresAt: turn.expiresAt,
+      durationMs: robot.maxTurnTime,
+    };
+    this.ctx.broadcastToRoom(robotId, WS_EVENTS.SESSION_START, start);
+    this.ctx.broadcastToRoom(robotId, WS_EVENTS.QUEUE_TURN_START, start);
+    this.notify(robot, turn, (await this.queueService.getQueue(robotId))[1]?.userId);
+    await this.setStatus(robotId, 'BUSY');
+  }
+
+  private canDrive(robotId: string, robot: Pick<TurnRobot, 'queueMode' | 'status'>) {
+    return (
+      robot.queueMode !== 'DISABLED'
+      && robot.status !== 'MAINTENANCE'
+      && this.ctx.isRobotConnected(robotId)
+      && !this.ctx.isStopped(robotId)
+    );
+  }
+
+  private notify(robot: TurnRobot, turn: ActiveTurn, nextUserId?: string) {
+    const actionUrl = `/robot/${encodeURIComponent(robot.owner.username)}/${robot.slug}`;
     void this.notifications.publishSafely({
-      userId: nextEntry.userId,
+      userId: turn.userId,
       kind: 'TURN_NOW',
       category: 'TURN',
       title: `Your turn on ${robot.name} starts now`,
-      body: 'Open the room to use your control time.',
-      actionUrl: `/robots/${robot.slug}`,
-      dedupeKey: `turn-now:${session.id}`,
+      body: 'Open the room to drive.',
+      actionUrl,
+      dedupeKey: `turn-now:${turn.sessionId}`,
     });
-    const nextWaiting = queue[1];
-    if (nextWaiting?.userId) {
-      void this.notifications.publishSafely({
-        userId: nextWaiting.userId,
-        kind: 'TURN_SOON',
-        category: 'TURN',
-        title: `You are next on ${robot.name}`,
-        body: 'Keep the room open. Your turn starts after the current session.',
-        actionUrl: `/robots/${robot.slug}`,
-        dedupeKey: `turn-soon:${robotId}:${nextWaiting.userId}:${session.id}`,
-      });
-    }
-
-    await this.updateRobotStatus(robotId, 'BUSY');
-    this.ctx.broadcastToRoom(robotId, WS_EVENTS.ROBOT_STATUS, { status: 'BUSY' });
-    this.ctx.broadcastToRoom(robotId, WS_EVENTS.SESSION_START, {
-      sessionId: session.id,
-      userId: nextEntry.userId,
-      expiresAt,
-    });
-    this.ctx.broadcastToRoom(robotId, WS_EVENTS.QUEUE_TURN_START, {
-      userId: nextEntry.userId,
-      username: nextEntry.user?.displayName ?? nextEntry.user?.username ?? nextEntry.userId,
-      expiresAt,
-      durationMs: robot.maxTurnTime,
-    });
-
-    const existingTimer = this.ctx.getTurnTimeout(robotId);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-    }
-
-    const timer = setTimeout(() => {
-      void this.handleTurnTimeout(robotId, nextEntry.userId).catch((error) => {
-        this.logger.warn(`Turn timeout failed for robot ${robotId}: ${(error as Error).message}`);
-      });
-    }, robot.maxTurnTime);
-    this.ctx.setTurnTimeout(robotId, timer);
-  }
-
-  async handleTurnTimeout(robotId: string, userId: string) {
-    await this.clearTurnState(robotId, 'timeout');
-    await this.queueService.leave(robotId, userId).catch((error: unknown) => {
-      this.logger.warn(`Failed to remove timed-out user ${userId} from robot ${robotId}: ${(error as Error).message}`);
+    if (!nextUserId) return;
+    void this.notifications.publishSafely({
+      userId: nextUserId,
+      kind: 'TURN_SOON',
+      category: 'TURN',
+      title: `You are next on ${robot.name}`,
+      body: 'Keep the room open.',
+      actionUrl,
+      dedupeKey: `turn-soon:${robot.id}:${nextUserId}:${turn.sessionId}`,
     });
   }
 
-  async clearTurnState(robotId: string, reason: 'handoff' | 'timeout' | 'clear' = 'handoff') {
-    const expected = await this.ctx.getActiveTurn(robotId);
-    if (!expected || !this.ctx.isTurnOwner(expected)) {
-      this.ctx.clearTurnTimeout(robotId);
-      return;
-    }
-    const current = await this.ctx.clearActiveTurn(robotId, expected);
-    if (current) {
-      this.ctx.sendRobotStop(robotId, `Turn ended: ${reason}`);
-      await this.ctx.revokeController(robotId, current.userId).catch((error: unknown) => {
-        this.logger.warn(`Failed to revoke controller ${current.userId} on ${robotId}: ${(error as Error).message}`);
-      });
-      await this.sessionsService.end(current.sessionId).catch((error: unknown) => {
-        this.logger.warn(`Failed to end session ${current.sessionId}: ${(error as Error).message}`);
-      });
-      this.ctx.broadcastToRoom(robotId, WS_EVENTS.SESSION_END, {
-        sessionId: current.sessionId,
-        userId: current.userId,
-      });
-      this.ctx.broadcastToRoom(robotId, WS_EVENTS.QUEUE_TURN_END, {
-        userId: current.userId,
-        reason,
-      });
-    }
-
-    this.ctx.clearTurnTimeout(robotId);
-  }
-
-  private async updateRobotStatus(robotId: string, status: 'ONLINE' | 'BUSY') {
+  private async setStatus(robotId: string, status: 'ONLINE' | 'BUSY') {
+    this.ctx.broadcastToRoom(robotId, WS_EVENTS.ROBOT_STATUS, { status });
     await this.robotsService.updateStatus(robotId, status).catch((error: unknown) => {
-      this.logger.warn(`Failed to persist robot ${robotId} status ${status}: ${(error as Error).message}`);
+      this.logger.warn(`Failed to save status ${status} for robot ${robotId}: ${(error as Error).message}`);
+    });
+  }
+
+  private async endSession(sessionId: string, turn?: ActiveTurn) {
+    await this.sessionsService.end(sessionId, turn && { totalCommands: turn.commands, peakViewers: turn.peakViewers })
+      .catch((error: unknown) => {
+        this.logger.warn(`Failed to end session ${sessionId}: ${(error as Error).message}`);
+      });
+  }
+
+  private oneAtATime(robotId: string, task: () => Promise<void>): Promise<void> {
+    const run = (this.running.get(robotId) ?? Promise.resolve()).then(task).catch((error: unknown) => {
+      this.logger.warn(`Turn update failed for robot ${robotId}: ${(error as Error).message}`);
+    });
+    this.running.set(robotId, run);
+    return run.finally(() => {
+      if (this.running.get(robotId) === run) this.running.delete(robotId);
     });
   }
 }

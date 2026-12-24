@@ -2,7 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-RUN_ID="${LOCAL_CI_RUN_ID:-postgres-upgrade-test}-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+RUN_ID="postgres-upgrade-test-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 SOURCE_VOLUME="${RUN_ID}-source"
 TARGET_VOLUME="${RUN_ID}-target"
 SOURCE_CONTAINER="${RUN_ID}-seed"
@@ -12,7 +12,7 @@ POSTGRES_16_IMAGE="postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df530
 POSTGRES_18_IMAGE="postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15"
 
 cleanup() {
-  docker rm -f "${SOURCE_CONTAINER}" "${VERIFY_CONTAINER}" >/dev/null 2>&1 || true
+  docker rm -fv "${SOURCE_CONTAINER}" "${VERIFY_CONTAINER}" >/dev/null 2>&1 || true
   if [[ "${KEEP_POSTGRES_UPGRADE_TEST_VOLUMES:-false}" != 'true' ]]; then
     docker volume rm -f "${SOURCE_VOLUME}" "${TARGET_VOLUME}" >/dev/null 2>&1 || true
   else
@@ -24,8 +24,7 @@ trap cleanup EXIT
 
 wait_for_final_server() {
   local container="$1"
-  local attempt
-  for attempt in $(seq 1 60); do
+  for _ in $(seq 1 60); do
     if docker exec "${container}" /bin/sh -ec \
       'test "$(head -n 1 "$PGDATA/postmaster.pid" 2>/dev/null)" = 1' >/dev/null 2>&1 \
       && docker exec "${container}" pg_isready -U botparty -d botparty >/dev/null 2>&1; then

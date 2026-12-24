@@ -45,29 +45,27 @@ describe('proxy', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('keeps the unfiltered Explore route static', async () => {
-    const response = await proxy(new NextRequest('https://botparty.test/explore'));
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get('location')).toBeNull();
-    expect(response.headers.get('content-security-policy')).toContain("default-src 'self'");
-  });
-
-  it('redirects legacy Explore filter URLs to the search route', async () => {
-    const response = await proxy(
-      new NextRequest('https://botparty.test/explore?tag=warehouse&sort=popular'),
-    );
-
+  it.each([
+    ['/explore', '/'],
+    ['/explore?tag=warehouse&sort=popular', '/?tag=warehouse'],
+    ['/explore/search?q=rover', '/?q=rover'],
+    ['/leaderboard?period=week', '/'],
+  ])('sends the old address %s to the start page', async (from, to) => {
+    const response = await proxy(new NextRequest(`https://botparty.test${from}`));
     expect(response.status).toBe(308);
-    expect(response.headers.get('location')).toBe(
-      'https://botparty.test/explore/search?tag=warehouse&sort=popular',
-    );
+    expect(response.headers.get('location')).toBe(`https://botparty.test${to}`);
   });
 
-  it('does not redirect unrelated campaign parameters', async () => {
-    const response = await proxy(new NextRequest('https://botparty.test/explore?utm_source=release'));
+  it.each(['/pricing', '/wallet'])('hides %s while payments are off', async (path) => {
+    const response = await proxy(new NextRequest(`https://botparty.test${path}`));
+    expect(response.status).toBe(307);
+    expect(response.headers.get('location')).toBe('https://botparty.test/');
+  });
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get('location')).toBeNull();
+  it('lets other sites frame embeds only', async () => {
+    const embed = await proxy(new NextRequest('https://botparty.test/embed/olivia/rover'));
+    expect(embed.headers.get('content-security-policy')).toContain('frame-ancestors https: http:');
+    const room = await proxy(new NextRequest('https://botparty.test/robot/olivia/rover'));
+    expect(room.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
   });
 });

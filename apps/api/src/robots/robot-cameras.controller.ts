@@ -45,7 +45,7 @@ export class RobotCamerasController {
     );
 
     if (!ingress) {
-      throw new BadRequestException('Failed to provision camera ingress');
+      throw new BadRequestException('The camera could not be added. Try again.');
     }
 
     await this.robotsService.upsertExternalStreamCamera(robot.id, user.sub, {

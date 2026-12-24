@@ -4,7 +4,7 @@ const usesExternalServers = process.env['PLAYWRIGHT_EXTERNAL_SERVERS'] === 'true
 
 export default defineConfig({
   testDir: './tests/e2e',
-  testIgnore: ['multi-instance/**', 'responsive/**', 'visual/**'],
+  testIgnore: ['responsive/**', 'visual/**'],
   outputDir: process.env['PLAYWRIGHT_OUTPUT_DIR'] ?? './test-results',
   timeout: 60_000,
   // The browser suite intentionally shares one deterministic seeded account and

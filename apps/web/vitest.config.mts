@@ -56,15 +56,15 @@ export default defineConfig({
           functions: 90,
           lines: 90,
         },
-        'src/components/dashboard/types.ts': {
+        'src/components/dashboard/robot-form.ts': {
           statements: 90,
           branches: 90,
           functions: 90,
           lines: 90,
         },
-        'src/components/dashboard/use-dashboard-controls.ts': {
+        'src/components/dashboard/control-draft.ts': {
           statements: 90,
-          branches: 84,
+          branches: 90,
           functions: 90,
           lines: 90,
         },

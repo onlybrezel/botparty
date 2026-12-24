@@ -31,7 +31,7 @@ const cookieRows = [
     lifetime: 'Until the browser tab closes',
   },
   {
-    name: 'botparty.room-access.&lt;robot-id&gt;',
+    name: 'botparty.room-access.<robot-id>',
     purpose: 'Keeps a room access grant during navigation',
     storage: 'Session storage',
     lifetime: 'Until the browser tab closes',
@@ -41,6 +41,12 @@ const cookieRows = [
     purpose: 'Maintains queue and room identity for guests',
     storage: 'Local storage',
     lifetime: 'Until local site data is cleared',
+  },
+  {
+    name: 'botparty.next.v1',
+    purpose: 'Returns you to the robot after confirming your email',
+    storage: 'Local storage',
+    lifetime: 'One day, or until you sign in',
   },
   {
     name: 'botparty.preferences.v2 and room display keys',
@@ -57,7 +63,7 @@ export default function CookieNoticePage() {
         <p className="text-xs uppercase tracking-[0.22em] text-emerald-700 dark:text-emerald-300">Legal</p>
         <h1 className="mt-2 text-3xl font-black tracking-tight">Cookie Notice</h1>
         <p className="mt-3 max-w-2xl text-sm text-[var(--muted-foreground)]">
-          BotParty uses essential browser storage so live rooms, guest access, dashboards, and session continuity work reliably.
+          What BotParty stores in your browser and for how long.
         </p>
       </div>
 

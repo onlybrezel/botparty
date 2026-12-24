@@ -10,6 +10,12 @@ function required(name) {
   return value;
 }
 
+function port(name) {
+  const value = Number(required(name));
+  if (!Number.isInteger(value) || value < 1 || value > 65535) throw new Error(`${name} must be a port number`);
+  return value;
+}
+
 function secret(name) {
   const value = readFileSync(resolve(secretDirectory, name), 'utf8').replace(/\r?\n$/, '');
   if (!value) throw new Error(`Secret file ${name} is empty`);
@@ -19,17 +25,25 @@ function secret(name) {
 const apiKey = required('LIVEKIT_API_KEY');
 const apiSecret = secret('livekit_api_secret');
 const redisPassword = secret('redis_password');
+// Servers on the internet find their public address themselves. LIVEKIT_NODE_IP
+// sets it by hand, for example for use on one computer or in a home network.
+const nodeIp = process.env.LIVEKIT_NODE_IP?.trim();
+const address = {
+  ...(nodeIp ? { node_ip: nodeIp, use_external_ip: false } : { use_external_ip: true }),
+  // Named in docker-compose.yml. With two networks on one port, connections fail otherwise.
+  interfaces: { includes: ['media0'] },
+};
 const redis = { address: 'redis:6379', password: redisPassword };
 
 const configurations = {
   'livekit.json': {
     port: 7880,
     rtc: {
-      port_range_start: 50000,
-      port_range_end: 50100,
-      tcp_port: 7881,
-      use_external_ip: true,
-      interfaces: { excludes: ['lo', 'docker*', 'br-*', 'veth*'] },
+      udp_port: port('LIVEKIT_UDP_PORT'),
+      tcp_port: port('LIVEKIT_TCP_PORT'),
+      ...address,
+      // Recording and OBS run next to it and connect directly.
+      advertise_internal_ip: true,
     },
     logging: { level: 'warn', pion_level: 'error' },
     room: { auto_create: true, empty_timeout: 300, max_participants: 1000 },
@@ -45,7 +59,7 @@ const configurations = {
     log_level: 'info',
     health_port: 9091,
     whip_port: 8080,
-    rtc_config: { use_external_ip: true, tcp_port: 7882, udp_port: 7885 },
+    rtc_config: { ...address, tcp_port: port('LIVEKIT_INGRESS_TCP_PORT'), udp_port: port('LIVEKIT_INGRESS_UDP_PORT') },
   },
   'egress.json': {
     api_key: apiKey,
@@ -59,9 +73,7 @@ const configurations = {
 
 mkdirSync(outputDirectory, { recursive: true, mode: 0o755 });
 for (const [name, configuration] of Object.entries(configurations)) {
-  // LiveKit, ingress, and egress images use different non-root UIDs. The
-  // dedicated Docker volume is mounted only into those services, so a readable
-  // runtime config is safer than relying on image-specific numeric ownership.
+  // The three images run under different users. Only they mount this volume.
   writeFileSync(resolve(outputDirectory, name), `${JSON.stringify(configuration, null, 2)}\n`, { mode: 0o644 });
 }
-console.log('LiveKit runtime configuration rendered from secret files.');
+console.log('Video server configuration written.');

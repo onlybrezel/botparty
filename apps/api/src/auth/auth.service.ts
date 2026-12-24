@@ -14,6 +14,7 @@ import { hash, verify } from 'argon2';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { isRecord } from '../common/json-value';
+import { inputError } from '../common/input-error';
 type AuthDatabase = { user: Pick<PrismaService['user'], 'create' | 'delete' | 'findFirst' | 'findUnique' | 'update'> };
 interface AuthConfig {
   get(key: string, fallback?: string): string | undefined;
@@ -25,18 +26,19 @@ interface AuthRedis {
   expire(key: string, seconds: number): Promise<number>;
   get(key: string): Promise<string | null>;
   incr(key: string): Promise<number>;
-  multi(): {
-    set(key: string, value: string, mode: 'EX', seconds: number): unknown;
-    del(key: string): unknown;
-    exec(): Promise<unknown>;
-  };
   set(key: string, value: string, ...args: Array<string | number>): Promise<unknown>;
 }
 type AuthMail = Pick<
   MailService,
   'isEnabled' | 'sendAccountLockoutNoticeEmail' | 'sendEmailVerification' | 'sendPasswordResetEmail'
 >;
-import type { JwtPayload, RefreshTokenPayload, ForgotPasswordInput, ResetPasswordInput } from '@botparty/shared';
+import type {
+  ChangePasswordInput,
+  ForgotPasswordInput,
+  JwtPayload,
+  RefreshTokenPayload,
+  ResetPasswordInput,
+} from '@botparty/shared';
 import { registerSchema, loginSchema, forgotPasswordSchema, resetPasswordSchema } from '@botparty/shared';
 import type { z } from 'zod';
 import { RedisService } from '../redis/redis.service';
@@ -92,6 +94,7 @@ export type RefreshTokenResult = {
 };
 
 const REFRESH_TOKEN_GRACE_SEC = 15;
+const VERIFY_EMAIL_SCOPE = 'verify-email';
 
 const ROTATE_REFRESH_LUA = `
 local cur = redis.call('GET', KEYS[1])
@@ -139,9 +142,6 @@ export class AuthService {
     if (requireVerification && !this.mail.isEnabled()) {
       throw new ServiceUnavailableException('Registration is temporarily unavailable.');
     }
-    const verificationToken = randomBytes(32).toString('hex');
-    const verificationTokenHash = this.hashResetToken(verificationToken);
-    const verificationExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
     const user = await this.prisma.user.create({
       data: {
@@ -150,8 +150,6 @@ export class AuthService {
         passwordHash,
         displayName: data.displayName ?? data.username,
         emailVerified: !requireVerification,
-        emailVerificationToken: requireVerification ? verificationTokenHash : null,
-        emailVerificationExpiry: requireVerification ? verificationExpiry : null,
         legalAcceptedAt: new Date(),
         acceptedTermsVersion: data.acceptedTermsVersion,
         acceptedPrivacyVersion: data.acceptedPrivacyVersion,
@@ -160,7 +158,7 @@ export class AuthService {
 
     if (requireVerification) {
       try {
-        await this.mail.sendEmailVerification(user.email, verificationToken);
+        await this.mail.sendEmailVerification(user.email, this.signVerificationToken(user));
       } catch (error) {
         await this.prisma.user.delete({ where: { id: user.id } });
         this.logger.error(`Verification email enqueue failed for user ${user.id}`);
@@ -177,29 +175,23 @@ export class AuthService {
     return this.generateTokens(user);
   }
 
+  /** Every link stays valid for 24 hours, also after a newer one was sent or it was opened twice. */
   async verifyEmail(token: string) {
-    const tokenHash = this.hashResetToken(token);
-    const user = await this.prisma.user.findFirst({
-      where: {
-        emailVerificationToken: tokenHash,
-        emailVerificationExpiry: { gt: new Date() },
-      },
-    });
-
-    if (!user) {
-      throw new BadRequestException('Invalid or expired verification token');
+    const claims = this.readVerificationToken(token);
+    const user = claims
+      ? await this.prisma.user.findUnique({
+          where: { id: claims.sub },
+          select: { id: true, username: true, email: true, emailVerified: true, isActive: true },
+        })
+      : null;
+    if (!user || !user.isActive || user.email !== claims?.email) {
+      throw new BadRequestException('This link is invalid or has expired. Request a new one.');
     }
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: {
-        emailVerified: true,
-        emailVerificationToken: null,
-        emailVerificationExpiry: null,
-      },
-    });
-
-    this.logger.log(`Email verified for user: ${user.username}`);
+    if (!user.emailVerified) {
+      await this.prisma.user.update({ where: { id: user.id }, data: { emailVerified: true } });
+      this.logger.log(`Email verified for user: ${user.username}`);
+    }
     return { message: 'Email verified successfully' };
   }
 
@@ -302,12 +294,13 @@ export class AuthService {
       const incomingHash = this.hashRefreshToken(refreshToken);
 
       // Sign a candidate new refresh token; only stored if we win the rotate CAS.
-      const newRefreshToken = this.signRefreshToken(user);
+      const newRefreshToken = this.signRefreshToken(user, payload.sid);
       const newRefreshHash = this.hashRefreshToken(newRefreshToken);
       const refreshTtlSec = this.refreshTokenTtlSec(newRefreshToken);
 
       const rotated = await this.tryRotateRefreshToken(
         user.id,
+        payload.sid,
         incomingHash,
         newRefreshHash,
         refreshTtlSec,
@@ -325,7 +318,7 @@ export class AuthService {
 
       // CAS failed. Could be a concurrent refresh from another tab — check the
       // grace window to avoid logging the user out on benign races.
-      const prevHash = await this.redis.get(this.refreshTokenPrevKey(user.id));
+      const prevHash = await this.redis.get(this.refreshTokenPrevKey(user.id, payload.sid));
       if (prevHash && prevHash === incomingHash) {
         const accessToken = this.signAccessToken(user);
         return {
@@ -336,8 +329,8 @@ export class AuthService {
         };
       }
 
-      // Genuine reuse of an old/unknown token.
-      await this.revokeRefreshTokens(user.id);
+      // An old or unknown token signs out that one device, not the others.
+      await this.forgetDevice(user.id, payload.sid);
       throw new UnauthorizedException('Refresh token reuse detected');
     } catch (error) {
       if (error instanceof ForbiddenException || error instanceof UnauthorizedException) {
@@ -347,12 +340,49 @@ export class AuthService {
     }
   }
 
+  /** Signs out every device: all issued tokens carry the old version. */
   async revokeRefreshTokens(userId: string) {
     await this.prisma.user.update({
       where: { id: userId },
       data: { tokenVersion: { increment: 1 } },
     });
-    await this.redis.del(this.refreshTokenKey(userId), this.refreshTokenPrevKey(userId));
+  }
+
+  /** Signs out the device this refresh token belongs to. */
+  async signOutDevice(refreshToken: string | null | undefined) {
+    const token = refreshToken?.trim();
+    if (!token) return;
+    let payload: RefreshTokenPayload;
+    try {
+      payload = this.jwt.verify<RefreshTokenPayload>(token, {
+        secret: this.config.getOrThrow('JWT_REFRESH_SECRET'),
+      });
+    } catch {
+      return;
+    }
+    await this.forgetDevice(payload.sub, payload.sid);
+  }
+
+  async changePassword(userId: string, input: ChangePasswordInput): Promise<AuthTokenResult> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { passwordHash: true, isActive: true },
+    });
+    if (!user?.isActive) throw new UnauthorizedException('Sign in again.');
+    if (!(await verify(user.passwordHash, input.currentPassword))) {
+      throw inputError('currentPassword', 'Current password is wrong.');
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash: await hash(input.newPassword, { type: 2 }),
+        tokenVersion: { increment: 1 },
+      },
+    });
+    await this.redis.del(this.passwordResetUserKey(userId));
+    this.logger.log(`Password changed for user ${userId}`);
+    return this.generateTokens(updated);
   }
 
   async resolveValidAccessTokenPayload(accessToken?: string | null): Promise<JwtPayload | null> {
@@ -393,38 +423,6 @@ export class AuthService {
         role: user.role as JwtPayload['role'],
         tokenVersion: user.tokenVersion,
       };
-    } catch {
-      return null;
-    }
-  }
-
-  resolveAccessTokenSubject(accessToken?: string | null) {
-    const token = accessToken?.trim();
-    if (!token) {
-      return null;
-    }
-
-    try {
-      const payload = this.jwt.verify<JwtPayload>(token, {
-        secret: this.config.getOrThrow('JWT_SECRET'),
-      });
-      return typeof payload.sub === 'string' ? payload.sub : null;
-    } catch {
-      return null;
-    }
-  }
-
-  resolveRefreshTokenSubject(refreshToken?: string | null) {
-    const token = refreshToken?.trim();
-    if (!token) {
-      return null;
-    }
-
-    try {
-      const payload = this.jwt.verify<RefreshTokenPayload>(token, {
-        secret: this.config.getOrThrow('JWT_REFRESH_SECRET'),
-      });
-      return typeof payload.sub === 'string' ? payload.sub : null;
     } catch {
       return null;
     }
@@ -531,12 +529,21 @@ export class AuthService {
       throw new BadRequestException('Invalid or expired password reset token');
     }
 
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: { email: true, isActive: true },
+    });
+    if (!user?.isActive || user.email !== payload.email) {
+      throw new BadRequestException('Invalid or expired password reset token');
+    }
+
     const passwordHash = await hash(data.password, { type: 2 });
 
     await this.prisma.user.update({
       where: { id: payload.userId },
       data: {
         passwordHash,
+        emailVerified: true, // the reset link reached this address
         tokenVersion: { increment: 1 },
       },
     });
@@ -563,10 +570,11 @@ export class AuthService {
     return this.jwt.sign(jwtPayload);
   }
 
-  private signRefreshToken(user: { id: string; tokenVersion: number }) {
+  private signRefreshToken(user: { id: string; tokenVersion: number }, sid: string | undefined) {
     const refreshPayload: RefreshTokenPayload = {
       sub: user.id,
       tokenVersion: user.tokenVersion,
+      ...(sid === undefined ? {} : { sid }),
       jti: randomBytes(16).toString('hex'),
     };
     const refreshExpiresIn = this.config.getOrThrow('JWT_REFRESH_EXPIRES_IN');
@@ -587,6 +595,7 @@ export class AuthService {
 
   private async tryRotateRefreshToken(
     userId: string,
+    sid: string | undefined,
     oldHash: string,
     newHash: string,
     refreshTtlSec: number,
@@ -594,8 +603,8 @@ export class AuthService {
     const result = (await this.redis.eval(
       ROTATE_REFRESH_LUA,
       2,
-      this.refreshTokenKey(userId),
-      this.refreshTokenPrevKey(userId),
+      this.refreshTokenKey(userId, sid),
+      this.refreshTokenPrevKey(userId, sid),
       oldHash,
       newHash,
       String(refreshTtlSec),
@@ -614,8 +623,14 @@ export class AuthService {
     createdAt?: Date;
   }): Promise<AuthTokenResult> {
     const accessToken = this.signAccessToken(user);
-    const refreshTokenValue = this.signRefreshToken(user);
-    await this.storeRefreshToken(user.id, refreshTokenValue);
+    const sid = randomBytes(12).toString('hex');
+    const refreshTokenValue = this.signRefreshToken(user, sid);
+    await this.redis.set(
+      this.refreshTokenKey(user.id, sid),
+      this.hashRefreshToken(refreshTokenValue),
+      'EX',
+      this.refreshTokenTtlSec(refreshTokenValue),
+    );
 
     return {
       accessToken,
@@ -657,18 +672,28 @@ export class AuthService {
       return;
     }
 
-    const token = randomBytes(32).toString('hex');
-    const tokenHash = this.hashResetToken(token);
-    const expiry = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        emailVerificationToken: tokenHash,
-        emailVerificationExpiry: expiry,
-      },
-    });
+    await this.mail.sendEmailVerification(email, this.signVerificationToken({ id: userId, email }));
+  }
 
-    await this.mail.sendEmailVerification(email, token);
+  private signVerificationToken(user: { id: string; email: string }) {
+    return this.jwt.sign(
+      { sub: user.id, email: user.email, scope: VERIFY_EMAIL_SCOPE },
+      { secret: this.config.getOrThrow('JWT_SECRET'), expiresIn: '24h' },
+    );
+  }
+
+  private readVerificationToken(token: string) {
+    try {
+      const claims = this.jwt.verify<Record<string, unknown>>(token, {
+        secret: this.config.getOrThrow('JWT_SECRET'),
+      });
+      const { sub, email, scope } = claims;
+      return scope === VERIFY_EMAIL_SCOPE && typeof sub === 'string' && typeof email === 'string'
+        ? { sub, email }
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   private hashResetToken(token: string) {
@@ -687,20 +712,16 @@ export class AuthService {
     return `auth:password-reset:user:${userId}`;
   }
 
-  private refreshTokenKey(userId: string) {
-    return `auth:refresh-token:${userId}`;
+  // Tokens issued before devices had their own record carry no sid and keep the old key.
+  private refreshTokenKey(userId: string, sid: string | undefined) {
+    return sid === undefined ? `auth:refresh-token:${userId}` : `auth:refresh-token:${userId}:${sid}`;
   }
 
-  private refreshTokenPrevKey(userId: string) {
-    return `auth:refresh-token:prev:${userId}`;
+  private refreshTokenPrevKey(userId: string, sid: string | undefined) {
+    return sid === undefined ? `auth:refresh-token:prev:${userId}` : `auth:refresh-token:prev:${userId}:${sid}`;
   }
 
-  private async storeRefreshToken(userId: string, refreshToken: string) {
-    const ttlSec = this.refreshTokenTtlSec(refreshToken);
-    const pipeline = this.redis.multi();
-    pipeline.set(this.refreshTokenKey(userId), this.hashRefreshToken(refreshToken), 'EX', ttlSec);
-    pipeline.del(this.refreshTokenPrevKey(userId));
-    await pipeline.exec();
+  private async forgetDevice(userId: string, sid: string | undefined) {
+    await this.redis.del(this.refreshTokenKey(userId, sid), this.refreshTokenPrevKey(userId, sid));
   }
-
 }

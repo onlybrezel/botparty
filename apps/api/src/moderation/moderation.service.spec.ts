@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ModerationActionType, WS_EVENTS } from '@botparty/shared';
 import { ModerationAuditService } from './moderation-audit.service';
 import { ModerationService } from './moderation.service';
@@ -44,7 +44,7 @@ function buildService() {
   const auditService = new ModerationAuditService(prisma, redis);
   const overviewService = {
     getAdminOverview: jest.fn(),
-    getAdminRuntimeOverview: jest.fn(),
+    setRobotTakenOffline: jest.fn(),
     enqueueStaffRobotAction: jest.fn(),
     getAdminRobotRecordingStatus: jest.fn(),
     startAdminRobotRecording: jest.fn(),
@@ -160,7 +160,7 @@ describe('ModerationService moderation flows', () => {
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('rejects unban requests when the user is not currently banned', async () => {
+  it('rejects lifting a restriction that does not exist', async () => {
     const { service, prisma } = buildService();
     prisma.robot.findUnique.mockResolvedValueOnce({ id: 'robot-1', ownerId: 'owner-1' });
     prisma.user.findUnique
@@ -177,6 +177,62 @@ describe('ModerationService moderation flows', () => {
         'owner-1',
       ),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('lifts a timeout early, for users and guests', async () => {
+    const { service, prisma, redis } = buildService();
+    prisma.robot.findUnique.mockResolvedValue({ id: 'robot-1', ownerId: 'owner-1' });
+    prisma.user.findUnique.mockImplementation(({ where }) =>
+      Promise.resolve({ id: where.id, role: 'USER', username: 'pilot', displayName: null }),
+    );
+    prisma.robotModerationEntry.findFirst.mockResolvedValueOnce({
+      id: 'entry-1',
+      action: ModerationActionType.TIMEOUT,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+
+    await service.moderate('robot-1', { targetUserId: 'target-1', action: ModerationActionType.UNBAN }, 'owner-1');
+    expect(prisma.robotModerationEntry.updateMany).toHaveBeenCalledWith({
+      where: { robotId: 'robot-1', userId: 'target-1', isActive: true },
+      data: { isActive: false },
+    });
+
+    redis.get.mockResolvedValueOnce(
+      JSON.stringify({ action: 'TIMEOUT', expiresAt: new Date(Date.now() + 60_000).toISOString() }),
+    );
+    await service.moderate('robot-1', { targetUserId: 'guest:viewer-1', action: ModerationActionType.UNBAN }, 'owner-1');
+    expect(redis.del).toHaveBeenCalledWith('moderation:guest:restriction:robot-1:guest:viewer-1');
+  });
+
+  it('does not let the owner of a robot lock out site staff', async () => {
+    const { service, prisma } = buildService();
+    prisma.robot.findUnique.mockResolvedValue({ id: 'robot-1', ownerId: 'owner-1' });
+    prisma.user.findUnique.mockImplementation(({ where }) =>
+      Promise.resolve({ id: where.id, role: where.id === 'mod-1' ? 'MOD' : 'USER', username: where.id, displayName: null }),
+    );
+    await expect(
+      service.moderate('robot-1', { targetUserId: 'mod-1', action: ModerationActionType.BAN }, 'owner-1'),
+    ).rejects.toThrow(ForbiddenException);
+    expect(prisma.robotModerationEntry.create).not.toHaveBeenCalled();
+  });
+
+  it('does not let a moderator ban an admin, but another admin can', async () => {
+    const { service, prisma } = buildService();
+    prisma.robot.findUnique.mockResolvedValue({ id: 'robot-1', ownerId: 'owner-1' });
+    prisma.robotModerationEntry.findFirst.mockResolvedValue(null);
+    prisma.robotModerationEntry.create.mockResolvedValue({ id: 'entry-1' });
+    prisma.user.findUnique.mockImplementation(({ where }) =>
+      Promise.resolve({
+        id: where.id,
+        role: where.id === 'mod-1' ? 'MOD' : 'ADMIN',
+        username: where.id,
+        displayName: null,
+      }),
+    );
+    const ban = { targetUserId: 'admin-1', action: ModerationActionType.BAN };
+
+    await expect(service.moderate('robot-1', ban, 'mod-1')).rejects.toThrow(ForbiddenException);
+    await expect(service.moderate('robot-1', ban, 'admin-2')).resolves.toEqual({ id: 'entry-1' });
   });
 
   it('stores guest timeout restrictions in Redis and publishes the moderation event', async () => {

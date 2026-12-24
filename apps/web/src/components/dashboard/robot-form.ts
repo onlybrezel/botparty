@@ -1,0 +1,192 @@
+import { LIMITS } from '@botparty/shared/constants';
+import type { Audience, GoLiveStepId, OwnerRobot, RobotUpdate } from '@/lib/api/owner';
+
+export type EntryChoice = 'EVERYONE' | 'LINK' | 'PASSWORD' | 'PEOPLE';
+export type Quality = 'LOW' | 'NORMAL' | 'HIGH';
+
+export type RobotForm = {
+  name: string;
+  description: string;
+  entry: EntryChoice;
+  password: string;
+  watch: Audience;
+  driving: boolean;
+  chat: Audience;
+  turnSeconds: string;
+  slug: string;
+  tags: string;
+  queueMode: 'FIRST_COME' | 'VOTING' | 'DISABLED';
+  quality: Quality;
+};
+
+export type FormErrors = Partial<Record<keyof RobotForm, string>>;
+
+export const ENTRY_LABELS: Record<EntryChoice, string> = {
+  EVERYONE: 'Everyone',
+  LINK: 'People with the link',
+  PASSWORD: 'Password',
+  PEOPLE: 'Only me and people I add',
+};
+
+export const GO_LIVE_STEPS: ReadonlyArray<{ id: GoLiveStepId; label: string; missing: string }> = [
+  { id: 'connected', label: 'Connected', missing: 'connection' },
+  { id: 'camera', label: 'Camera', missing: 'camera' },
+  { id: 'command', label: 'Drive it once', missing: 'first drive' },
+  { id: 'emergencyStopTested', label: 'Emergency stop tested', missing: 'emergency stop' },
+];
+
+export const ADVANCED_FIELDS: ReadonlyArray<keyof RobotForm> = ['slug', 'tags', 'queueMode', 'quality'];
+
+const QUALITY_KBPS: Record<Quality, number> = { LOW: 500, NORMAL: 1200, HIGH: 2500 };
+const MIN_TURN_SECONDS = LIMITS.MIN_TURN_TIME_MS / 1000;
+const MAX_TURN_SECONDS = LIMITS.MAX_TURN_TIME_MS / 1000;
+
+const API_FIELDS: Record<string, keyof RobotForm> = {
+  name: 'name',
+  description: 'description',
+  slug: 'slug',
+  tags: 'tags',
+  visibility: 'entry',
+  accessMode: 'entry',
+  accessPassword: 'password',
+  queueMode: 'queueMode',
+  maxTurnTime: 'turnSeconds',
+  'acl.video': 'watch',
+  'acl.control': 'driving',
+  'acl.chat': 'chat',
+  stream: 'quality',
+};
+
+export function formFieldFromApi(field: string | null): keyof RobotForm | null {
+  if (!field) return null;
+  return API_FIELDS[field] ?? API_FIELDS[field.split('.')[0] ?? ''] ?? null;
+}
+
+export function entryChoice(robot: Pick<OwnerRobot, 'visibility' | 'accessMode'>): EntryChoice {
+  if (robot.visibility === 'PRIVATE' || robot.accessMode === 'ALLOWED_USERS') return 'PEOPLE';
+  if (robot.accessMode === 'PASSWORD') return 'PASSWORD';
+  if (robot.accessMode === 'LINK_ONLY' || robot.visibility === 'UNLISTED') return 'LINK';
+  return 'EVERYONE';
+}
+
+export function entryFields(
+  choice: EntryChoice,
+  peopleCount: number,
+): Required<Pick<RobotUpdate, 'visibility' | 'accessMode'>> {
+  switch (choice) {
+    case 'EVERYONE':
+      return { visibility: 'PUBLIC', accessMode: 'OPEN' };
+    case 'LINK':
+      return { visibility: 'UNLISTED', accessMode: 'LINK_ONLY' };
+    case 'PASSWORD':
+      return { visibility: 'PUBLIC', accessMode: 'PASSWORD' };
+    case 'PEOPLE':
+      return peopleCount > 0
+        ? { visibility: 'UNLISTED', accessMode: 'ALLOWED_USERS' }
+        : { visibility: 'PRIVATE', accessMode: 'OPEN' };
+  }
+}
+
+function savedBitrate(robot: OwnerRobot) {
+  return robot.metadata?.stream?.targetBitrateKbps;
+}
+
+function qualityOf(robot: OwnerRobot): Quality {
+  const kbps = savedBitrate(robot) ?? QUALITY_KBPS.NORMAL;
+  if (kbps < 800) return 'LOW';
+  return kbps <= 1800 ? 'NORMAL' : 'HIGH';
+}
+
+export function formFromRobot(robot: OwnerRobot): RobotForm {
+  const access = robot.metadata?.access;
+  return {
+    name: robot.name,
+    description: robot.description ?? '',
+    entry: entryChoice(robot),
+    password: '',
+    watch: access?.video ?? 'AUTHENTICATED',
+    driving: access?.control !== 'DISABLED',
+    chat: access?.chat ?? 'AUTHENTICATED',
+    turnSeconds: String(robot.maxTurnTime / 1000),
+    slug: robot.slug,
+    tags: robot.tags.join(', '),
+    queueMode: robot.queueMode,
+    quality: qualityOf(robot),
+  };
+}
+
+export function validateForm(form: RobotForm, robot: OwnerRobot): FormErrors {
+  const errors: FormErrors = {};
+  if (!form.name.trim()) errors.name = 'Enter a name.';
+  if (!form.slug.trim()) errors.slug = 'Enter a web address.';
+
+  const turn = Number(form.turnSeconds);
+  if (!form.turnSeconds.trim() || !(turn >= MIN_TURN_SECONDS && turn <= MAX_TURN_SECONDS)) {
+    errors.turnSeconds = `Enter ${MIN_TURN_SECONDS} to ${MAX_TURN_SECONDS} seconds.`;
+  }
+
+  if (form.entry === 'PASSWORD') {
+    const password = form.password.trim();
+    if (!password && robot.accessMode !== 'PASSWORD') errors.password = 'Enter a password.';
+    else if (password && password.length < 4) errors.password = 'Use at least 4 characters.';
+  }
+  return errors;
+}
+
+export function updateFromForm(form: RobotForm, robot: OwnerRobot, peopleCount: number): RobotUpdate {
+  const control = robot.metadata?.access?.control;
+  const openControl = control === undefined || control === 'DISABLED' ? 'AUTHENTICATED' : control;
+  const bitrate =
+    form.quality === qualityOf(robot) ? savedBitrate(robot) : QUALITY_KBPS[form.quality];
+  const entry =
+    form.entry === entryChoice(robot)
+      ? { visibility: robot.visibility, accessMode: robot.accessMode }
+      : entryFields(form.entry, peopleCount);
+
+  return {
+    name: form.name.trim(),
+    slug: form.slug.trim(),
+    description: form.description.trim(),
+    ...entry,
+    ...(form.entry === 'PASSWORD' && form.password.trim()
+      ? { accessPassword: form.password.trim() }
+      : {}),
+    queueMode: form.queueMode,
+    maxTurnTime: Math.round(Number(form.turnSeconds) * 1000),
+    tags: form.tags
+      .split(',')
+      .map((tag) => tag.trim())
+      .filter(Boolean),
+    acl: {
+      video: form.watch,
+      control: form.driving ? openControl : 'DISABLED',
+      chat: form.chat,
+    },
+    stream: bitrate === undefined ? {} : { targetBitrateKbps: bitrate },
+  };
+}
+
+export function missingStepsText(steps: readonly GoLiveStepId[]) {
+  const names = GO_LIVE_STEPS.filter((step) => steps.includes(step.id)).map((step) => step.missing);
+  return `Not public yet. Still missing: ${names.join(', ')}.`;
+}
+
+export function isLive(robot: Pick<OwnerRobot, 'status'>) {
+  return robot.status === 'ONLINE' || robot.status === 'BUSY';
+}
+
+export function statusLabel(robot: Pick<OwnerRobot, 'status' | 'takenOffline'>) {
+  if (robot.takenOffline) return 'Taken offline by staff';
+  if (robot.status === 'BUSY') return 'In use';
+  if (robot.status === 'MAINTENANCE') return 'Maintenance';
+  return robot.status === 'ONLINE' ? 'Online' : 'Offline';
+}
+
+export function roomHref(
+  robot: Pick<OwnerRobot, 'owner' | 'slug' | 'accessMode' | 'inviteCode'>,
+) {
+  const path = `/robot/${robot.owner.username}/${robot.slug}`;
+  return robot.accessMode === 'LINK_ONLY' && robot.inviteCode
+    ? `${path}?invite=${encodeURIComponent(robot.inviteCode)}`
+    : path;
+}

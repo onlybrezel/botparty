@@ -16,7 +16,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { JwtPayload, CreateRobotInput, UpdateRobotInput } from '@botparty/shared';
+import { Throttle } from '@nestjs/throttler';
+import type { JwtPayload } from '@botparty/shared';
 import { Role } from '@botparty/shared';
 import type { FastifyReply } from 'fastify';
 import { extractBearerToken, getAccessCookieName, parseCookie } from '../auth/auth.cookies';
@@ -42,6 +43,8 @@ export class RobotsController {
     private readonly configService: ConfigService,
   ) {}
 
+  // The web server asks for every visitor from one address.
+  @Throttle({ default: { limit: 1200, ttl: 60_000 } })
   @Get()
   @ApiOperation({ summary: 'List all public robots' })
   async findAll(
@@ -60,18 +63,6 @@ export class RobotsController {
       ...(limit === undefined ? {} : { limit }),
       ...(offset === undefined ? {} : { offset }),
     });
-  }
-
-  @Get('featured')
-  @ApiOperation({ summary: 'Get featured robots' })
-  async getFeatured() {
-    return this.robotsService.getFeatured();
-  }
-
-  @Get('overview')
-  @ApiOperation({ summary: 'Get public robot overview for discovery surfaces' })
-  async getOverview() {
-    return this.robotsService.getPublicOverview();
   }
 
   @Get('my')
@@ -102,14 +93,8 @@ export class RobotsController {
     return this.robotsService.findPrivateByUsernameAndSlugForUser(username, slug, user.sub);
   }
 
-  @Get(':id/onboarding')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Get the server-verified host go-live checklist' })
-  getOnboardingStatus(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
-    return this.robotsService.getOnboardingStatus(id, user.sub);
-  }
-
+  // The web server asks for every visitor from one address.
+  @Throttle({ default: { limit: 1200, ttl: 60_000 } })
   @Get(':slug')
   @ApiOperation({ summary: 'Get robot by slug (legacy route)' })
   async findBySlug(@Param('slug') slug: string) {
@@ -120,7 +105,7 @@ export class RobotsController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Create a new robot' })
-  async create(@CurrentUser() user: JwtPayload, @Body() body: CreateRobotInput) {
+  async create(@CurrentUser() user: JwtPayload, @Body() body: unknown) {
     return this.robotsService.create(user.sub, body);
   }
 
@@ -131,9 +116,18 @@ export class RobotsController {
   async update(
     @Param('id') id: string,
     @CurrentUser() user: JwtPayload,
-    @Body() body: UpdateRobotInput,
+    @Body() body: unknown,
   ) {
     return this.robotsService.update(id, user.sub, body);
+  }
+
+  @Post(':id/emergency-stop-tested')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Confirm that the emergency stop was tested (owner only)' })
+  async confirmEmergencyStopTested(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.robotsService.confirmEmergencyStopTested(id, user.sub);
   }
 
   @Put('admin/:id')
@@ -141,7 +135,7 @@ export class RobotsController {
   @Roles(Role.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Update robot settings as staff' })
-  async updateAsStaff(@Param('id') id: string, @Body() body: UpdateRobotInput) {
+  async updateAsStaff(@Param('id') id: string, @Body() body: unknown) {
     return this.robotsService.updateByStaff(id, body);
   }
 
@@ -279,6 +273,8 @@ export class RobotsController {
     });
   }
 
+  // The web server asks for every visitor from one address.
+  @Throttle({ default: { limit: 1200, ttl: 60_000 } })
   @Get(':username/:slug')
   @ApiOperation({ summary: 'Get robot by owner username + slug' })
   async findByUsernameAndSlug(@Param('username') username: string, @Param('slug') slug: string) {

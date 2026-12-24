@@ -18,8 +18,7 @@ export default function GlobalError({ error, reset }: ErrorProps) {
       <p className="text-5xl font-black text-[var(--destructive)]">Error</p>
       <h1 className="mt-4 text-2xl font-bold">Something went wrong</h1>
       <p className="mt-2 max-w-sm text-[var(--muted-foreground)]">
-        An unexpected error occurred. If this keeps happening, please refresh the page or contact
-        support.
+        Try again or reload the page.
       </p>
       {error.digest && (
         <p className="mt-1 text-xs text-[var(--muted-foreground)]">Error ID: {error.digest}</p>

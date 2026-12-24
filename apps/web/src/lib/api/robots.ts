@@ -1,13 +1,11 @@
-import type { PublicRobotOverview, RobotOnboardingStatus, RobotPublic } from '@botparty/shared';
+import type { RobotPublic } from '@botparty/shared';
 import type {
   AllowedUserRecord,
+  RobotActionType,
   RobotChatHistoryPage,
   RobotCameraIngress,
-  RobotWebhookCreateResponse,
   RobotWebhookRecord,
   RobotManaged,
-  RobotMutationInput,
-  RobotTelemetryPoint,
   RoomAccessGrant,
 } from '../api-types';
 import type { RequestFn } from './types';
@@ -26,55 +24,12 @@ function buildQueryString(params?: Record<string, string | number | boolean | nu
 export class RobotsApi {
   constructor(private readonly req: RequestFn) {}
 
-  async getRobots(params?: { status?: string; tag?: string; q?: string; sort?: string }) {
-    return this.req<RobotPublic[]>(`/robots${buildQueryString(params)}`);
-  }
-
-  async getRobot(username: string, slug: string) {
-    return this.req<RobotPublic>(
-      `/robots/${encodeURIComponent(username)}/${encodeURIComponent(slug)}`,
-    );
-  }
-
-  async getRobotBySlug(slug: string) {
-    return this.req<RobotPublic>(`/robots/${encodeURIComponent(slug)}`);
-  }
-
-  async getFeaturedRobots() {
-    return this.req<RobotPublic[]>('/robots/featured');
-  }
-
-  async getRobotsOverview() {
-    return this.req<PublicRobotOverview>('/robots/overview');
-  }
-
   async getMyRobots() {
     return this.req<RobotManaged[]>('/robots/my');
   }
 
-  async getOnboardingStatus(robotId: string) {
-    return this.req<RobotOnboardingStatus>(`/robots/${robotId}/onboarding`);
-  }
-
-  async createRobot(data: RobotMutationInput) {
-    return this.req<RobotManaged>('/robots', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async updateRobot(id: string, data: RobotMutationInput) {
-    return this.req<RobotManaged>(`/robots/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    });
-  }
-
-  async updateRobotAsStaff(id: string, data: RobotMutationInput) {
-    return this.req<RobotManaged>(`/robots/admin/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-    });
+  async report(data: { robotId?: string; userId?: string; reason: string; details?: string }) {
+    return this.req<{ id: string }>('/reports', { method: 'POST', body: JSON.stringify(data) });
   }
 
   async deleteRobot(id: string) {
@@ -83,16 +38,6 @@ export class RobotsApi {
 
   async listRobotWebhooks(robotId: string) {
     return this.req<RobotWebhookRecord[]>(`/robots/${robotId}/webhooks`);
-  }
-
-  async createRobotWebhook(
-    robotId: string,
-    payload: { url: string; events: string[]; isActive?: boolean },
-  ) {
-    return this.req<RobotWebhookCreateResponse>(`/robots/${robotId}/webhooks`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
   }
 
   async deleteRobotWebhook(robotId: string, webhookId: string) {
@@ -238,22 +183,10 @@ export class RobotsApi {
     );
   }
 
-  async getPendingRobotActions(robotId: string) {
-    return this.req<{
-      robotId: string;
-      actions: Array<{ id: string; type: string; createdAt: number }>;
-    }>(`/robots/${robotId}/actions/pending`);
-  }
-
   async enqueueRobotAction(
     robotId: string,
     data: {
-      type:
-        | 'restart_video'
-        | 'restart_control'
-        | 'restart_chat'
-        | 'update_client'
-        | 'set_log_stream';
+      type: RobotActionType;
       durationSec?: number;
     },
   ) {
@@ -268,11 +201,5 @@ export class RobotsApi {
 
   async getRobotLogs(robotId: string) {
     return this.req<{ logs: Array<{ ts: number; line: string }> }>(`/robots/${robotId}/logs`);
-  }
-
-  async getRobotTelemetry(robotId: string) {
-    return this.req<{ latest: RobotTelemetryPoint | null; history: RobotTelemetryPoint[] }>(
-      `/robots/${robotId}/telemetry`,
-    );
   }
 }

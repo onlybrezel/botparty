@@ -1,0 +1,314 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { RobotAccessMode, RobotStatus, type RobotPublic } from '@botparty/shared';
+import { ApiError } from '@/lib/api';
+import { createRobotPublic } from '@/test/robot-fixtures';
+import RobotView from './robot-view';
+
+type Player = { onPlaying: () => void; onStreamStalled: () => void; onOpenElsewhere: () => void };
+
+const mocks = vi.hoisted(() => ({
+  auth: {
+    accessToken: 'token' as string | null,
+    userId: 'me' as string | null,
+    username: 'me',
+    displayName: null,
+    role: 'USER',
+    hasHydrated: true,
+  },
+  search: '',
+  push: vi.fn(),
+  player: null as Player | null,
+  api: {
+    setToken: vi.fn(),
+    analytics: { event: vi.fn() },
+    controls: { getControls: vi.fn() },
+    queue: { getQueue: vi.fn(), joinQueue: vi.fn(), leaveQueue: vi.fn(), voteQueue: vi.fn() },
+    robots: {
+      getViewerToken: vi.fn(),
+      getPublicViewerToken: vi.fn(),
+      verifyRobotAccess: vi.fn(),
+      enqueueRobotAction: vi.fn(),
+      report: vi.fn(),
+    },
+    moderation: { moderateRobotUser: vi.fn(), enqueueStaffRobotAction: vi.fn() },
+  },
+}));
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mocks.push }),
+  useSearchParams: () => new URLSearchParams(mocks.search),
+}));
+vi.mock('next/dynamic', () => ({
+  default: () => (props: Player) => {
+    mocks.player = props;
+    return <div data-testid="player" />;
+  },
+}));
+vi.mock('@/lib/store', () => ({ useAuth: () => mocks.auth }));
+vi.mock('@/lib/api', () => ({
+  api: mocks.api,
+  ApiError: class extends Error {
+    constructor(
+      message: string,
+      public status: number,
+    ) {
+      super(message);
+    }
+  },
+}));
+
+class FakeSocket {
+  static last: FakeSocket;
+  static readonly OPEN = 1;
+  readyState = 0;
+  sent: Array<{ event: string; data: Record<string, unknown> }> = [];
+  onopen: (() => void) | null = null;
+  onclose: ((event: { code: number }) => void) | null = null;
+  onmessage: ((event: { data: string }) => void) | null = null;
+  constructor() {
+    FakeSocket.last = this;
+  }
+  send(text: string) {
+    this.sent.push(JSON.parse(text));
+  }
+  close() {
+    this.readyState = 3;
+  }
+  open(state: Record<string, unknown> = {}) {
+    act(() => {
+      this.readyState = 1;
+      this.onopen?.();
+      this.onmessage?.({
+        data: JSON.stringify({
+          event: 'room:join',
+          data: { ok: true, emergencyStop: null, recording: false, turn: null, ...state },
+        }),
+      });
+    });
+  }
+  receive(event: string, data: Record<string, unknown>) {
+    act(() => this.onmessage?.({ data: JSON.stringify({ event, data }) }));
+  }
+  commands() {
+    return this.sent.filter((entry) => entry.event === 'control:command').map((entry) => entry.data['command']);
+  }
+}
+
+const robot: RobotPublic = {
+  ...createRobotPublic({ name: 'Rover One', slug: 'rover-one', status: RobotStatus.ONLINE }),
+  metadata: { access: { video: 'ALL', control: 'AUTHENTICATED', chat: 'AUTHENTICATED' } },
+} as RobotPublic;
+const myTurn = { sessionId: 's', userId: 'me', username: 'me', expiresAt: Date.now() + 60_000 };
+const status = () => screen.getByTestId('room-status');
+
+async function openRoom(shown: RobotPublic = robot, joinState: Record<string, unknown> = {}) {
+  const view = render(<RobotView robot={shown} />);
+  await screen.findByTestId('player');
+  FakeSocket.last.open(joinState);
+  await waitFor(() => expect(mocks.api.queue.getQueue).toHaveBeenCalled());
+  return view;
+}
+
+describe('RobotView', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
+    Object.assign(mocks.auth, { accessToken: 'token', userId: 'me', role: 'USER' });
+    mocks.search = '';
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    mocks.api.analytics.event.mockResolvedValue(undefined);
+    mocks.api.controls.getControls.mockResolvedValue([]);
+    mocks.api.queue.getQueue.mockResolvedValue([]);
+    mocks.api.queue.joinQueue.mockResolvedValue({});
+    mocks.api.queue.leaveQueue.mockResolvedValue({});
+    mocks.api.robots.getViewerToken.mockResolvedValue({ token: 't', livekitUrl: 'wss://live' });
+    mocks.api.robots.getPublicViewerToken.mockResolvedValue({ token: 'g', livekitUrl: 'wss://live' });
+    mocks.api.robots.enqueueRobotAction.mockResolvedValue({});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('lets guests watch and brings them back to the robot after signing in', async () => {
+    Object.assign(mocks.auth, { accessToken: null, userId: null });
+    await openRoom();
+    expect(mocks.api.robots.getPublicViewerToken).toHaveBeenCalled();
+    expect(status()).toHaveTextContent('Sign in to drive this robot.');
+    const here = `/robot/${robot.owner.username}/rover-one`;
+    expect(screen.getByRole('link', { name: 'Sign in to drive' })).toHaveAttribute(
+      'href',
+      `/login?next=${encodeURIComponent(`${here}?drive=1`)}`,
+    );
+    expect(screen.queryByRole('button', { name: 'Stop the robot' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
+  });
+
+  it('joins the queue once by itself after signing in to drive', async () => {
+    mocks.search = 'drive=1';
+    await openRoom();
+    await waitFor(() => expect(mocks.api.queue.joinQueue).toHaveBeenCalledWith(robot.id, null));
+    FakeSocket.last.receive('presence:update', { viewers: [] });
+    expect(mocks.api.queue.joinQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the controls during the own turn, holds an arrow and ends clearly', async () => {
+    await openRoom();
+    expect(status()).toHaveTextContent('Nobody is driving.');
+    expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
+
+    FakeSocket.last.receive('queue:turn-start', myTurn);
+    expect(status()).toHaveTextContent(/Your turn · (1:00|0:59) left/);
+    const arrow = within(screen.getByRole('group', { name: 'Drive' })).getByRole('button', { name: 'Forward' });
+    fireEvent.pointerDown(arrow);
+    fireEvent.pointerUp(arrow);
+    expect(FakeSocket.last.commands()).toEqual(['forward', 'stop']);
+
+    FakeSocket.last.receive('queue:turn-end', { userId: 'me' });
+    expect(status()).toHaveTextContent('Your turn is over.');
+    expect(screen.getByRole('button', { name: 'Drive again' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the running turn after a reload', async () => {
+    await openRoom(robot, { turn: myTurn });
+    expect(status()).toHaveTextContent('Your turn');
+    expect(await screen.findByRole('group', { name: 'Drive' })).toBeInTheDocument();
+  });
+
+  it('shows who stopped the robot and lets only the owner allow driving again', async () => {
+    const view = await openRoom(robot, { turn: myTurn });
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop the robot' }));
+    expect(FakeSocket.last.sent.at(-1)?.event).toBe('control:emergency-stop');
+    FakeSocket.last.receive('robot:emergency-stopped', { robotId: robot.id, by: 'me', at: Date.now() });
+    expect(status()).toHaveTextContent('You stopped the robot.');
+    expect(screen.queryByRole('button', { name: 'Allow driving again' })).not.toBeInTheDocument();
+    view.unmount();
+
+    mocks.auth.userId = robot.owner.id;
+    await openRoom(robot, { emergencyStop: { by: 'alice', at: Date.now() } });
+    fireEvent.click(screen.getByRole('button', { name: 'Allow driving again' }));
+    await waitFor(() =>
+      expect(mocks.api.robots.enqueueRobotAction).toHaveBeenCalledWith(robot.id, { type: 'reset_safety' }),
+    );
+    FakeSocket.last.receive('robot:emergency-reset', { robotId: robot.id });
+    expect(status()).toHaveTextContent('Nobody is driving.');
+  });
+
+  it('hides the controls when the connection is lost', async () => {
+    await openRoom(robot, { turn: myTurn });
+    expect(await screen.findByRole('group', { name: 'Drive' })).toBeInTheDocument();
+    act(() => FakeSocket.last.onclose?.({ code: 1006 }));
+    expect(status()).toHaveTextContent('Connection lost. Reconnecting…');
+    expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stop the robot' })).not.toBeInTheDocument();
+  });
+
+  it('asks for the password first and loads the video and the controls afterwards', async () => {
+    const locked = { ...robot, accessMode: RobotAccessMode.PASSWORD };
+    mocks.api.robots.verifyRobotAccess
+      .mockRejectedValueOnce(new ApiError('Invalid room password', 403))
+      .mockResolvedValueOnce({ token: 'grant' });
+    render(<RobotView robot={locked} />);
+    const field = await screen.findByLabelText('Room password');
+    expect(mocks.api.controls.getControls).not.toHaveBeenCalled();
+    expect(mocks.api.robots.getViewerToken).not.toHaveBeenCalled();
+
+    fireEvent.change(field, { target: { value: 'nope' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Wrong password.');
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    await waitFor(() => expect(mocks.api.controls.getControls).toHaveBeenCalledTimes(1));
+    expect(screen.queryByLabelText('Room password')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('player')).toBeInTheDocument();
+  });
+
+  it('finishes the check for invited people', async () => {
+    mocks.api.robots.verifyRobotAccess.mockResolvedValue({ token: 'grant' });
+    const invited = { ...robot, accessMode: RobotAccessMode.ALLOWED_USERS };
+    const view = await openRoom(invited);
+    expect(status()).toHaveTextContent('Nobody is driving.');
+    expect(mocks.api.robots.verifyRobotAccess).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    window.sessionStorage.clear();
+    mocks.api.robots.verifyRobotAccess.mockRejectedValue(new ApiError('Not on the list', 403));
+    render(<RobotView robot={invited} />);
+    await waitFor(() => expect(status()).toHaveTextContent('Only invited people can enter this room.'));
+  });
+
+  it('keeps retrying the video and does not fight with a second tab', async () => {
+    vi.useFakeTimers();
+    const pass = async (seconds: number) => {
+      for (let step = 0; step < seconds * 2; step += 1) {
+        await act(() => vi.advanceTimersByTimeAsync(500));
+      }
+    };
+    try {
+      mocks.api.robots.getViewerToken.mockRejectedValue(new Error('down'));
+      mocks.api.robots.getPublicViewerToken.mockRejectedValue(new Error('down'));
+      render(<RobotView robot={robot} />);
+      await pass(10);
+      expect(mocks.api.robots.getPublicViewerToken.mock.calls.length).toBeGreaterThanOrEqual(3);
+      expect(screen.getByText('No video from the robot. Retrying…')).toBeInTheDocument();
+
+      mocks.api.robots.getViewerToken.mockResolvedValue({ token: 't', livekitUrl: 'wss://live' });
+      await pass(30);
+      act(() => mocks.player?.onPlaying());
+      expect(screen.queryByText('No video from the robot. Retrying…')).not.toBeInTheDocument();
+
+      const calls = mocks.api.robots.getViewerToken.mock.calls.length;
+      act(() => mocks.player?.onOpenElsewhere());
+      await pass(60);
+      expect(mocks.api.robots.getViewerToken).toHaveBeenCalledTimes(calls);
+      fireEvent.click(screen.getByRole('button', { name: 'Watch here' }));
+      await pass(1);
+      expect(mocks.api.robots.getViewerToken).toHaveBeenCalledTimes(calls + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tells everyone when the session is recorded', async () => {
+    await openRoom();
+    expect(screen.queryByText(/This session is recorded/)).not.toBeInTheDocument();
+    FakeSocket.last.receive('robot:recording', { robotId: robot.id, active: true });
+    expect(screen.getByText('REC · This session is recorded.')).toBeInTheDocument();
+  });
+
+  it('asks before banning and reports a chat message with its text', async () => {
+    mocks.auth.role = 'MOD';
+    mocks.api.moderation.moderateRobotUser.mockResolvedValue({});
+    mocks.api.robots.report.mockResolvedValue({ id: 'r1' });
+    await openRoom();
+    FakeSocket.last.receive('chat:message', { userId: 'u9', username: 'mallory', content: 'rude', timestamp: 1 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Options for mallory' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ban…' }));
+    expect(mocks.api.moderation.moderateRobotUser).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Ban' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mocks.api.moderation.moderateRobotUser).toHaveBeenCalledWith(
+      robot.id,
+      expect.objectContaining({ targetUserId: 'u9', action: 'BAN' }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Options for mallory' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Report' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Spam' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send report' }));
+    expect(await screen.findByText('Thank you. We will look at it.')).toBeInTheDocument();
+    expect(mocks.api.robots.report).toHaveBeenCalledWith({
+      robotId: robot.id,
+      userId: 'u9',
+      reason: 'Spam',
+      details: 'mallory: "rude"',
+    });
+  });
+});

@@ -46,12 +46,12 @@ async function resolveSafeWebhookHostname(
     normalized === 'localhost' ||
     BLOCKED_HOST_SUFFIXES.some((suffix) => normalized.endsWith(suffix))
   ) {
-    throw new Error('Webhook URL must not target localhost or a local-network hostname.');
+    throw new Error('The URL must be reachable from the internet.');
   }
 
   if (isIP(normalized) !== 0) {
     if (isPrivateAddress(normalized)) {
-      throw new Error('Webhook URL must not target loopback, private, or link-local IP ranges.');
+      throw new Error('The URL must be reachable from the internet.');
     }
     return [{ address: normalized, family: isIP(normalized) as 4 | 6 }];
   }
@@ -69,7 +69,7 @@ async function resolveSafeWebhookHostname(
 
   for (const record of records) {
     if (isPrivateAddress(record.address)) {
-      throw new Error('Webhook URL resolved to a loopback, private, or link-local address.');
+      throw new Error('The URL must be reachable from the internet.');
     }
   }
 

@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { JOBS_QUEUE_WEBHOOK, type WebhookJobData } from '../jobs/jobs.constants';
 import { assertSafeWebhookTarget } from '../common/webhook-target';
 import { readNonNegativeIntegerEnv } from '../common/config-number';
+import { inputError } from '../common/input-error';
 import { AeadCipher } from '../common/aead-cipher';
 import { Prisma } from '@botparty/prisma';
 type RobotWebhookDatabase = {
@@ -68,7 +69,6 @@ export class RobotWebhookService {
       id: hook.id,
       url: hook.url,
       events: hook.events,
-      isActive: hook.isActive,
       lastTriggeredAt: hook.lastTriggeredAt?.toISOString() ?? null,
       lastStatusCode: hook.lastStatusCode,
       createdAt: hook.createdAt.toISOString(),
@@ -79,14 +79,14 @@ export class RobotWebhookService {
   async createForOwner(
     robotId: string,
     ownerId: string,
-    input: { url: string; events: RobotWebhookEvent[]; isActive?: boolean },
+    input: { url: string; events: RobotWebhookEvent[] },
   ) {
     await this.assertOwner(robotId, ownerId);
     let target: URL;
     try {
       target = await assertSafeWebhookTarget(input.url);
     } catch (error) {
-      throw new BadRequestException((error as Error).message);
+      throw inputError('url', (error as Error).message);
     }
     const id = randomUUID();
     const plainSecret = randomBytes(32).toString('hex');
@@ -106,7 +106,6 @@ export class RobotWebhookService {
           robotId,
           url: target.toString(),
           events: Array.from(new Set(input.events)),
-          isActive: input.isActive ?? true,
           secret: this.encryptWebhookSecret(id, plainSecret),
         },
       });
@@ -116,7 +115,6 @@ export class RobotWebhookService {
       id: hook.id,
       url: hook.url,
       events: hook.events,
-      isActive: hook.isActive,
       lastTriggeredAt: null,
       lastStatusCode: null,
       secretPreview: `${plainSecret.slice(0, 8)}...`,
@@ -211,7 +209,6 @@ export class RobotWebhookService {
     const hooks = await this.prisma.robotWebhook.findMany({
       where: {
         robotId,
-        isActive: true,
         events: { has: event },
       },
       select: { id: true },

@@ -92,6 +92,18 @@ describe('robot catch-all route', () => {
     expect(result.props.username).toBeNull();
   });
 
+  it('does not call a robot missing when the service fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(createResponse({}, 502))),
+    );
+
+    const { default: RobotPage } = await import('./page');
+    await expect(
+      RobotPage({ params: Promise.resolve({ parts: ['julien', 'mars-rover'] }) }),
+    ).rejects.toThrow('Robot lookup failed: 502');
+  });
+
   it('uses the lightweight room view while a public robot is offline', async () => {
     vi.stubGlobal(
       'fetch',

@@ -95,15 +95,6 @@ export class ControlsService implements OnModuleInit, OnModuleDestroy {
     if (this.cacheSubscriber) await this.cacheSubscriber.quit();
   }
 
-  /** Returns all enabled buttons for a robot, sorted by position. */
-  async getPublicButtons(robotId: string) {
-    return this.getVisibleButtons(robotId, {
-      userId: null,
-      role: null,
-      hasRoomAccess: false,
-    });
-  }
-
   async getVisibleButtons(robotId: string, requester: VisibleControlsRequester) {
     const robot = await this.prisma.robot.findUnique({
       where: { id: robotId },

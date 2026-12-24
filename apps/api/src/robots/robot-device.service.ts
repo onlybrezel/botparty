@@ -60,6 +60,9 @@ export class RobotDeviceService {
       return null;
     }
 
+    // Only a token that no robot uses yet expires. A connected robot keeps working.
+    if (this.readBoundDeviceHash(robot.metadata)) return robot;
+
     const maxAgeDays = Number(this.configService.get('ROBOT_CLAIM_TOKEN_MAX_AGE_DAYS', '90'));
     if (!Number.isFinite(maxAgeDays) || maxAgeDays <= 0) {
       return robot;
@@ -78,9 +81,9 @@ export class RobotDeviceService {
   async validateRobotAuth(robotId: string, deviceHash: string, tokenVersion: number) {
     const robot = await this.prisma.robot.findUnique({
       where: { id: robotId },
-      select: { id: true, metadata: true, deviceTokenVersion: true },
+      select: { id: true, metadata: true, deviceTokenVersion: true, takenOffline: true },
     });
-    if (!robot || robot.deviceTokenVersion !== tokenVersion) return false;
+    if (!robot || robot.takenOffline || robot.deviceTokenVersion !== tokenVersion) return false;
     return this.readBoundDeviceHash(robot.metadata) === deviceHash;
   }
 

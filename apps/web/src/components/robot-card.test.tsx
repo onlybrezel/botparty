@@ -1,7 +1,8 @@
 import { createElement } from 'react';
 import type { AnchorHTMLAttributes, ImgHTMLAttributes } from 'react';
 import { render, screen } from '@testing-library/react';
-import { QueueMode, RobotAccessMode, RobotStatus, RobotVisibility } from '@botparty/shared';
+import { RobotAccessMode } from '@botparty/shared';
+import { createRobotPublic } from '@/test/robot-fixtures';
 import RobotCard from './robot-card';
 
 vi.mock('next/link', () => ({
@@ -19,39 +20,23 @@ vi.mock('next/image', () => ({
 }));
 
 describe('RobotCard', () => {
-  it('renders key room details and room link', () => {
-    render(
-      <RobotCard
-        robot={{
-          id: 'robot-1',
-          name: 'Mars Rover',
-          slug: 'mars-rover',
-          description: 'Explore rocks with a queue-based rover.',
-          thumbnailUrl: null,
-          status: RobotStatus.ONLINE,
-          visibility: RobotVisibility.PUBLIC,
-          accessMode: RobotAccessMode.OPEN,
-          queueMode: QueueMode.FIRST_COME,
-          maxTurnTime: 60000,
-          maxViewers: 100,
-          maxControllers: 10,
-          metadata: null,
-          tags: ['rover', 'camera'],
-          viewerCount: 42,
-          owner: {
-            id: 'user-1',
-            username: 'julien',
-            displayName: 'Julien',
-            avatarUrl: null,
-          },
-          createdAt: new Date().toISOString(),
-        }}
-      />,
-    );
+  it('shows the picture, the viewers and only access limits that matter', () => {
+    const robot = createRobotPublic({
+      name: 'Mars Rover',
+      slug: 'mars-rover',
+      thumbnailUrl: '/api/v1/files/rover.webp',
+      viewerCount: 42,
+      owner: { id: 'user-1', username: 'julien', displayName: 'Julien', avatarUrl: null },
+    });
+    const { rerender } = render(<RobotCard robot={robot} />);
 
     expect(screen.getByText('Mars Rover')).toBeInTheDocument();
     expect(screen.getByText('42 watching')).toBeInTheDocument();
-    expect(screen.getByText('Turn queue')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Mars Rover' })).toBeInTheDocument();
     expect(screen.getByRole('link')).toHaveAttribute('href', '/robot/julien/mars-rover');
+    expect(screen.queryByText(/queue|open room/i)).not.toBeInTheDocument();
+
+    rerender(<RobotCard robot={{ ...robot, accessMode: RobotAccessMode.PASSWORD }} />);
+    expect(screen.getByText('Password')).toBeInTheDocument();
   });
 });

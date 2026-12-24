@@ -6,48 +6,49 @@ test('robot owners can create, edit, open, and delete a robot through visible co
 }) => {
   await signIn(page, 'owner');
   await page.goto('/dashboard');
-  await expect(
-    page.getByRole('button', { name: 'Open dashboard for Owner Test Robot' }),
-  ).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Owner Test Robot', level: 1 })).toBeVisible();
 
-  await page.getByRole('button', { name: 'Add robot' }).click();
-  await expect(page.getByRole('heading', { name: 'Add a robot' })).toBeVisible();
+  await page.getByRole('link', { name: 'Add robot' }).click();
+  await expect(page.getByRole('heading', { name: 'Add robot' })).toBeVisible();
 
   const suffix = `${test.info().project.name}-${Date.now().toString(36)}`;
   const robotName = `QA Rover ${suffix}`;
   const editedName = `QA Rover Updated ${suffix}`;
-  const slug = `qa-rover-${suffix}`.toLowerCase();
-  await page.getByPlaceholder('Robot name').fill(robotName);
-  await page.getByPlaceholder('custom-slug (optional)').fill(slug);
-  await page.getByPlaceholder('Description').fill('Mobile-ready rover – hello 🚗');
-  await page.getByPlaceholder('Tags (comma separated)').fill('qa, responsive, unicode-ready');
+  await page.getByLabel('Name', { exact: true }).fill(robotName);
   await page.getByRole('button', { name: 'Create robot' }).dblclick();
+  await expect(page.getByText('This code is shown only once.')).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
 
-  await expect(
-    page.getByText('Robot created. You can now copy the claim token into your client config.'),
-  ).toBeVisible();
-  await expect(page.getByLabel('Robot Name')).toHaveValue(robotName);
-  await page.getByLabel('Robot Name').fill(editedName);
-  await page
-    .getByPlaceholder('Describe your robot and how viewers should use it')
-    .fill('Updated through the browser UI.');
+  await page.getByLabel('Name', { exact: true }).fill(editedName);
+  await page.getByLabel('Description').fill('Mobile-ready rover – hello 🚗');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByText('Robot settings saved.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: editedName, level: 1 })).toBeVisible();
 
-  const roomPagePromise = page.context().waitForEvent('page');
-  await page.getByRole('link', { name: 'Open', exact: true }).click();
-  const roomPage = await roomPagePromise;
-  await roomPage.waitForLoadState('domcontentloaded');
-  await expect(roomPage.getByRole('heading', { name: editedName })).toBeVisible();
-  await roomPage.close();
+  // An emptied description stays empty.
+  await page.getByLabel('Description').fill('');
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === 'PUT' && response.url().includes('/robots/'),
+  );
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  expect((await saved).status()).toBe(200);
+  await page.reload();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(editedName);
+  await expect(page.getByLabel('Description')).toHaveValue('');
 
+  await page.getByRole('link', { name: 'Open room', exact: true }).click();
+  await expect(page).toHaveURL(/\/robot\/e2e_owner\//);
+  await expect(page.getByRole('heading', { name: editedName })).toBeVisible();
+
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'Robots', level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: robotName, exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: editedName, exact: true }).click();
+  await page.getByRole('tab', { name: 'Advanced' }).click();
   page.once('dialog', async (dialog) => {
-    expect(dialog.message()).toContain(`Delete robot ${editedName}?`);
+    expect(dialog.message()).toContain(`Delete ${editedName}?`);
     await dialog.accept();
   });
-  await page.locator('aside').getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(page.getByText('Robot deleted.')).toBeVisible();
-  await expect(page.getByRole('button', { name: `Open dashboard for ${editedName}` })).toHaveCount(
-    0,
-  );
+  await page.getByRole('button', { name: 'Delete robot' }).click();
+  await expect(page.getByText(`${editedName} was deleted.`)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Owner Test Robot', level: 1 })).toBeVisible();
 });

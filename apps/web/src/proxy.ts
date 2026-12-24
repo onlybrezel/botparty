@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { isRobotPublic } from './lib/api-response-guards';
 import { buildRobotLookupUrl, canonicalRobotPath } from './lib/robot-route';
 import { getServerApiUrl } from './lib/server-api-url';
+import { paymentsEnabled, releaseFeatures } from './lib/release-features';
+
 function parseOrigins(raw: string | undefined): string[] {
   const origins = new Set<string>();
   for (const value of raw?.split(',') ?? []) {
@@ -34,7 +36,7 @@ function buildCsp(nonce: string, pathname: string): string {
   return [
     "default-src 'self'",
     "base-uri 'self'",
-    pathname.startsWith('/embed/') ? 'frame-ancestors https:' : "frame-ancestors 'none'",
+    pathname.startsWith('/embed/') ? 'frame-ancestors https: http:' : "frame-ancestors 'none'",
     "object-src 'none'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${devScript.join(' ')}`.trim(),
     "style-src 'self' 'unsafe-inline'",
@@ -80,15 +82,22 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(canonical, 308);
   }
 
-  if (request.nextUrl.pathname === '/explore') {
-    const hasSearchFilters = ['q', 'status', 'sort', 'tag', 'limit', 'offset'].some((key) =>
-      request.nextUrl.searchParams.has(key),
-    );
-    if (hasSearchFilters) {
-      const filtered = request.nextUrl.clone();
-      filtered.pathname = '/explore/search';
-      return NextResponse.redirect(filtered, 308);
+  if (/^\/(explore|explore\/search|leaderboard)\/?$/.test(request.nextUrl.pathname)) {
+    const home = request.nextUrl.clone();
+    home.pathname = '/';
+    home.search = '';
+    for (const key of ['q', 'tag']) {
+      const value = request.nextUrl.searchParams.get(key);
+      if (value) home.searchParams.set(key, value);
     }
+    return NextResponse.redirect(home, 308);
+  }
+
+  if (
+    (request.nextUrl.pathname === '/pricing' && !releaseFeatures.billing)
+    || (request.nextUrl.pathname === '/wallet' && !paymentsEnabled)
+  ) {
+    return NextResponse.redirect(new URL('/', request.url), 307);
   }
 
   const nonce = btoa(crypto.randomUUID());

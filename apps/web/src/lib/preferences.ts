@@ -10,7 +10,6 @@ type AppPreferences = {
   dashboardMaskToken: boolean;
   queuePositionNotifications: boolean;
   queueTurnNotifications: boolean;
-  robotRoomOnboardingSeen: boolean;
   productAnalyticsEnabled: boolean;
 };
 
@@ -26,7 +25,6 @@ const DEFAULT_PREFERENCES: AppPreferences = {
   dashboardMaskToken: true,
   queuePositionNotifications: true,
   queueTurnNotifications: true,
-  robotRoomOnboardingSeen: false,
   productAnalyticsEnabled: false,
 };
 
@@ -47,7 +45,6 @@ export const usePreferences = create<PreferencesState>()(
         dashboardMaskToken: state.dashboardMaskToken,
         queuePositionNotifications: state.queuePositionNotifications,
         queueTurnNotifications: state.queueTurnNotifications,
-        robotRoomOnboardingSeen: state.robotRoomOnboardingSeen,
         productAnalyticsEnabled: state.productAnalyticsEnabled,
       }),
       onRehydrateStorage: () => (state) => {

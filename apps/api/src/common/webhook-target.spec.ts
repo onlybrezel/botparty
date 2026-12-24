@@ -13,7 +13,7 @@ describe('assertSafeWebhookTarget', () => {
 
   it('rejects localhost hostnames', async () => {
     await expect(webhookTarget.assertSafeWebhookTarget('http://localhost:4000/hook')).rejects.toThrow(
-      'Webhook URL must not target localhost or a local-network hostname.',
+      'The URL must be reachable from the internet.',
     );
   });
 
@@ -21,7 +21,7 @@ describe('assertSafeWebhookTarget', () => {
     jest.spyOn(webhookTarget.webhookDns, 'lookupHostname').mockResolvedValue([{ address: '10.0.0.8', family: 4 }]);
 
     await expect(webhookTarget.assertSafeWebhookTarget('https://hooks.example.com/hook')).rejects.toThrow(
-      'Webhook URL resolved to a loopback, private, or link-local address.',
+      'The URL must be reachable from the internet.',
     );
   });
 
@@ -32,7 +32,7 @@ describe('assertSafeWebhookTarget', () => {
 
     await expect(
       webhookTarget.postWebhookSafely('https://hooks.example.com/hook', '{}', {}),
-    ).rejects.toThrow('Webhook URL resolved to a loopback, private, or link-local address.');
+    ).rejects.toThrow('The URL must be reachable from the internet.');
     expect(lookup).toHaveBeenCalledTimes(1);
   });
 
@@ -46,6 +46,6 @@ describe('assertSafeWebhookTarget', () => {
 
     await expect(
       webhookTarget.postWebhookSafely('https://public.example.com/hook', '{}', {}),
-    ).rejects.toThrow('Webhook URL resolved to a loopback, private, or link-local address.');
+    ).rejects.toThrow('The URL must be reachable from the internet.');
   });
 });
