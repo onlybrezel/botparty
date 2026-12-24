@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import type { RobotPublic } from '@botparty/shared';
 import { buttonVariants } from '@/components/ui/button';
 import { loginPath } from '@/lib/next-path';
-import { releaseFeatures } from '@/lib/release-features';
+import { recordingEnabled, releaseFeatures } from '@/lib/release-features';
 import { canonicalRobotPath } from '@/lib/robot-route';
 import { RobotChatPanel } from './chat-panel';
 import { ChatUserDialog } from './chat-user-dialog';
@@ -212,7 +212,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                 </button>
               )}
             </div>
-            {state.isAdmin && (
+            {recordingEnabled && state.isAdmin && (
               <RoomRecording robotId={robot.id} robotStatus={state.robotStatus} accessToken={state.accessToken} />
             )}
           </div>

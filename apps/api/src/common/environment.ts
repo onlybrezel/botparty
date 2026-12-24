@@ -40,6 +40,7 @@ const environmentSchema = z
     FEATURE_DONATIONS_ENABLED: booleanString.default(false),
     FEATURE_PAYOUTS_ENABLED: booleanString.default(false),
     FEATURE_PAID_CONTROLS_ENABLED: booleanString.default(false),
+    FEATURE_RECORDING_ENABLED: booleanString.default(false),
     STRIPE_SECRET_KEY: z.string().optional(),
     STRIPE_WEBHOOK_SECRET: z.string().optional(),
     PAYPAL_CLIENT_ID: z.string().optional(),

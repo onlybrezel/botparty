@@ -91,12 +91,6 @@ export class ClaimRobotDto {
   @IsOptional()
   @IsString()
   deviceKey?: string;
-
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  @MaxLength(64, { each: true })
-  publishCameraIds?: string[];
 }
 
 export class IngestRobotLogsDto {

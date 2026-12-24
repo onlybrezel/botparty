@@ -329,7 +329,7 @@ export class BotGateway
   async disconnectRobot(robotId: string, reason: string) {
     const robotClient = this.runtime.getOpenRobotClient(robotId);
     const ended = this.turnHandler.end(robotId, 'clear');
-    this.runtime.sendRobotStop(robotId, 'Robot disconnected by the server');
+    this.runtime.sendRobotStop(robotId, reason);
     this.runtime.robotClients.delete(robotId);
     robotClient?.close(1008, 'Robot access changed');
     await Promise.all([ended, this.markRobotOffline(robotId), this.livekitService.removeRobot(robotId)]);

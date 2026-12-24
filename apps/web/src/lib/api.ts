@@ -19,7 +19,6 @@ export type {
   AdminRobotRecordingStatus,
   AllowedUserRecord,
   ControlButtonRecord,
-  ModRuntimeOverview,
   PlatformStats,
   RobotWebhookCreateResponse,
   RobotWebhookRecord,

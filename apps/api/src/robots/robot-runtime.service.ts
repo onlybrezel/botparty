@@ -63,24 +63,13 @@ export class RobotRuntimeService {
     );
 
     const token = await this.livekitService.generateRobotToken(robot.id, robot.name);
-    const publishCameraIds = Array.isArray(body.publishCameraIds)
-      ? body.publishCameraIds
-          .map((entry) => (typeof entry === 'string' ? entry.trim() : ''))
-          .filter(Boolean)
-      : [];
-    const publishTokens = publishCameraIds.length
-      ? await this.livekitService.generateRobotPublisherTokens(robot.id, robot.name, publishCameraIds)
-      : {};
     const stream = await this.robotsService.getStreamPolicy(robot.id);
-    const ingress = await this.livekitService.ensureRobotWhipIngress(robot.id, robot.name);
 
     return {
       robotId: robot.id,
       token,
       robotAuthToken,
-      publishTokens,
       livekitUrl: this.livekitService.getLivekitUrl(),
-      ingress,
       stream,
     };
   }
