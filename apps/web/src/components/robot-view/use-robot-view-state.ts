@@ -241,6 +241,7 @@ export function useRobotViewState(robot: RobotPublic) {
               robotId: robot.id,
               protocolVersion: WS_PROTOCOL_VERSION,
               ...(roomAccessToken ? { roomAccessToken } : {}),
+              guestSessionId,
             },
           }),
         );
@@ -283,7 +284,7 @@ export function useRobotViewState(robot: RobotPublic) {
       window.clearInterval(ping);
       wsRef.current?.close();
     };
-  }, [inRoom, robot.id, roomAccessToken, viewerId]);
+  }, [guestSessionId, inRoom, robot.id, roomAccessToken, viewerId]);
 
   const sendToRoom = useCallback((event: string, data: Record<string, unknown>) => {
     if (wsRef.current?.readyState !== WebSocket.OPEN) return;

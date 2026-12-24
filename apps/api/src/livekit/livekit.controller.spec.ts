@@ -78,7 +78,7 @@ describe('LivekitController access policy', () => {
         });
         expect(livekit.generateViewerToken).toHaveBeenCalledWith(
           'robot-1',
-          expect.stringMatching(/^guest-/),
+          expect.stringMatching(/^guest:/),
           'Guest',
         );
       } else {
@@ -120,7 +120,7 @@ describe('LivekitController access policy', () => {
       });
       expect(livekit.generateViewerToken).toHaveBeenCalledWith(
         'robot-1',
-        'guest-grant-holder',
+        'guest:grant-holder',
         'Guest',
       );
     },

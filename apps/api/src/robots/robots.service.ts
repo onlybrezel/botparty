@@ -9,6 +9,7 @@ import {
   type UpdateRobotInput,
 } from '@botparty/shared';
 import { Prisma } from '@botparty/prisma';
+import { normalizeRobotMetadata } from './robot-metadata.schema';
 import { RobotTelemetryService } from './robot-telemetry.service';
 import { RobotThumbnailService } from './robot-thumbnail.service';
 import { RobotAccessService } from './robot-access.service';
@@ -54,6 +55,18 @@ const GO_LIVE_STEPS: Array<[RobotGoLiveStep, string]> = [
   ['command', 'a driving command'],
   ['emergencyStopTested', 'emergency stop test'],
 ];
+
+/** Who may enter the room and see the video */
+function accessRules(robot: {
+  visibility: string;
+  accessMode: string;
+  accessPassword: string | null;
+  inviteCode: string | null;
+  metadata: unknown;
+}) {
+  const video = normalizeRobotMetadata(robot.metadata).access?.video;
+  return JSON.stringify([robot.visibility, robot.accessMode, robot.accessPassword, robot.inviteCode, video]);
+}
 
 type PublicRobot = ReturnType<typeof toPublicRobot>;
 
@@ -144,7 +157,7 @@ export class RobotsService {
       'consumeActionsByRobotId' | 'enqueueAction' | 'enqueueActionForRobot' | 'getPendingActions'
     >,
     @Inject(LiveRobots)
-    private readonly connections: Pick<LiveRobots, 'disconnectRobot'>,
+    private readonly connections: Pick<LiveRobots, 'accessChanged' | 'disconnectRobot'>,
     @Inject(PlatformUserService)
     private readonly platformUser: Pick<PlatformUserService, 'getPlatformUserId'>,
     @Inject(NotificationsService)
@@ -390,6 +403,7 @@ export class RobotsService {
     await this.assertReadyToGoLive(robot, data);
     const updated = await this.writeHelper.applyRobotUpdate(robot, data);
     await this.robotChanged(robot.id);
+    if (accessRules(updated) !== accessRules(robot)) await this.connections.accessChanged(robot.id);
     return this.managedRobot(updated);
   }
 
@@ -435,6 +449,7 @@ export class RobotsService {
     await this.robotChanged(id);
     if (takenOffline) {
       await this.connections.disconnectRobot(id, 'A moderator took this robot offline.');
+      await this.connections.accessChanged(id);
     }
     return robot;
   }
@@ -533,7 +548,9 @@ export class RobotsService {
       throw inputError('accessMode', 'Invite links are only used for “People with the link”.');
     }
 
-    return this.writeHelper.regenerateInviteCode(robot.id);
+    const result = await this.writeHelper.regenerateInviteCode(robot.id);
+    await this.connections.accessChanged(id);
+    return result;
   }
 
   async ensureInviteCode(id: string, ownerId: string) {
@@ -594,7 +611,9 @@ export class RobotsService {
   }
 
   async removeAllowedUser(robotId: string, ownerId: string, userId: string) {
-    return this.access.removeAllowedUser(robotId, ownerId, userId);
+    const result = await this.access.removeAllowedUser(robotId, ownerId, userId);
+    await this.connections.accessChanged(robotId);
+    return result;
   }
 
   async updateStatus(id: string, status: 'ONLINE' | 'OFFLINE' | 'BUSY' | 'MAINTENANCE') {
