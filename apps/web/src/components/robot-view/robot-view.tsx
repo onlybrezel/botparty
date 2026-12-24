@@ -13,7 +13,7 @@ import { ChatUserDialog } from './chat-user-dialog';
 import { DonationDialog } from './donation-dialog';
 import { ReportDialog, type ReportTarget } from './report-dialog';
 import { RoomAbout } from './room-about';
-import { RoomControls } from './room-controls';
+import { Arrows, ExtraButtons, OverlayControls, StopButton } from './room-controls';
 import { RoomHeader } from './room-header';
 import { RoomPassword } from './room-password';
 import { RoomQueue } from './room-queue';
@@ -29,16 +29,15 @@ const LiveKitPlayer = dynamic(
   { ssr: false },
 );
 
-const CARD = 'rounded-xl border border-[var(--border)] bg-[var(--card)] p-4';
-
 export default function RobotView({ robot }: { robot: RobotPublic }) {
   const router = useRouter();
   const state = useRobotViewState(robot);
-  const [tab, setTab] = useState<'drive' | 'chat'>('drive');
+  // Only for phones held sideways: there the video covers the chat.
+  const [chatInFront, setChatInFront] = useState(false);
   const [openMessage, setOpenMessage] = useState<ChatMsg | null>(null);
   const [report, setReport] = useState<ReportTarget | null>(null);
   const [donateOpen, setDonateOpen] = useState(false);
-  const stage = useRoomStage(tab === 'drive' && state.room.access === 'open');
+  const stage = useRoomStage(!chatInFront && state.room.access === 'open');
   const { overlay } = stage;
 
   const here = canonicalRobotPath(robot);
@@ -53,8 +52,8 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
 
   const { scrollToEnd } = state.chat;
   useEffect(() => {
-    if (tab === 'chat') scrollToEnd();
-  }, [scrollToEnd, tab]);
+    if (!overlay) scrollToEnd();
+  }, [overlay, scrollToEnd]);
 
   const runAction = (action: Exclude<RoomAction, 'sign-in' | 'other-robots'>) => {
     if (action === 'join') void state.joinQueue();
@@ -84,6 +83,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
       status={state.status}
       busy={state.busyAction}
       signInHref={hrefWithQuery(true)}
+      turnMs={robot.maxTurnTime}
       onAction={runAction}
     />
   );
@@ -99,29 +99,45 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
     />
   ) : null;
 
-  return (
-    <div className="mx-auto flex min-h-[calc(100svh-3.5rem)] w-full max-w-7xl flex-col px-4 pb-4 pt-3 lg:block lg:min-h-0 lg:pb-6 lg:pt-5">
-      <RoomHeader
-        robot={robot}
-        isOnline={state.isOnline}
-        watching={state.viewers.length}
-        recording={state.recording}
-      />
+  const steering = state.isDriver && state.controlsLoaded;
+  const chatSwitch = stage.isLandscape && !stage.isFullscreen && state.room.access === 'open' && (
+    <button
+      type="button"
+      onClick={() => setChatInFront(!chatInFront)}
+      className={buttonVariants({
+        variant: 'secondary',
+        className: `h-11 ${overlay ? 'fixed right-2 top-2 z-[61]' : 'shrink-0'}`,
+      })}
+    >
+      {chatInFront ? 'Drive' : 'Chat'}
+    </button>
+  );
 
-      <div className="lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)] lg:items-start lg:gap-5">
-        <div className="max-lg:contents lg:min-w-0">
-          {/* On phones the video stays in view while scrolling, so it must not sit inside a short box. */}
-          <div
-            ref={stage.stageRef}
-            className={overlay ? 'fixed inset-0 z-[60] bg-black' : 'max-lg:contents'}
-          >
-            <div
-              className={
-                overlay
-                  ? 'absolute inset-0'
-                  : 'sticky top-14 z-30 -mx-4 aspect-video overflow-hidden bg-black sm:mx-0 sm:rounded-xl lg:relative lg:top-auto lg:z-auto'
-              }
-            >
+  return (
+    <>
+      {/* On phones everything is one column that fills the screen. The order classes sort it. */}
+      <div className="flex min-h-[100svh] flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="max-lg:contents lg:px-7">
+          {/* On large screens the video is only as wide as the height for it and the controls allows. */}
+          <div className="max-lg:contents lg:mx-auto lg:max-w-[max(30rem,calc((100svh-17rem)*16/9))]">
+            <div className="order-1 px-4 lg:px-0">
+              <RoomHeader
+                robot={robot}
+                isOnline={state.isOnline}
+                watching={state.viewers.length}
+                recording={state.recording}
+              >
+                {overlay ? null : chatSwitch}
+              </RoomHeader>
+            </div>
+            <div ref={stage.stageRef} className={overlay ? 'fixed inset-0 z-[60] bg-black' : 'max-lg:contents'}>
+              <div
+                className={
+                  overlay
+                    ? 'absolute inset-0'
+                    : 'sticky top-0 z-30 order-2 aspect-video w-full shrink-0 overflow-hidden bg-black max-lg:landscape:max-h-[45svh] lg:relative lg:z-auto lg:rounded-[10px]'
+                }
+              >
               {state.video.credentials && !state.video.openElsewhere && (
                 <LiveKitPlayer
                   key={state.video.credentials.id}
@@ -163,17 +179,18 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
 
             {overlay ? (
               <>
-                <div className="absolute left-2 top-2 z-20 max-w-[70%] rounded-xl bg-[var(--card)]/90 px-3 py-1.5">
+                <div className="absolute left-2 top-2 z-20 min-w-64 max-w-[70%] rounded-lg bg-[var(--card)] px-3 py-1.5">
                   {statusLine}
                 </div>
-                <RoomControls state={state} overlay />
+                <OverlayControls state={state} />
               </>
             ) : (
-              <div className="mt-3 space-y-4">
-                <div className={CARD}>
+              <div className="max-lg:contents lg:mt-5 lg:flex lg:items-center lg:gap-7">
+                <div className="max-lg:contents lg:order-2 lg:flex lg:min-w-0 lg:flex-1 lg:flex-wrap lg:items-center lg:gap-x-7 lg:gap-y-4">
+                <div className="order-3 px-4 pt-3.5 lg:order-none lg:flex-1 lg:basis-52 lg:p-0">
                   {statusLine}
                   {state.recording && (
-                    <p className="mt-1 text-sm text-[var(--muted-foreground)]">REC · This session is recorded.</p>
+                    <p className="mt-1 text-sm text-[var(--muted-foreground)]">This session is recorded.</p>
                   )}
                   {state.room.access === 'password' && state.isOnline && (
                     <RoomPassword
@@ -183,16 +200,28 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                     />
                   )}
                 </div>
-                <div className={tab === 'chat' ? 'max-lg:hidden' : ''}>
-                  <RoomControls state={state} overlay={false} />
+                <div className="order-4 px-4 pt-3 empty:hidden lg:order-none lg:max-w-64 lg:p-0 2xl:max-w-80">
+                  <ExtraButtons state={state} />
+                </div>
+                </div>
+                <div className="order-6 flex items-end justify-between gap-4 px-4 pb-4 empty:hidden lg:contents">
+                  {steering && (
+                    <div className="lg:order-1">
+                      <Arrows state={state} />
+                    </div>
+                  )}
+                  <StopButton
+                    state={state}
+                    className={`lg:order-3 lg:h-[114px] lg:w-32 lg:shrink-0 ${steering ? 'h-[134px] w-32 max-w-[40%]' : 'h-14 w-full'}`}
+                  />
                 </div>
               </div>
             )}
           </div>
 
-          {queue && <div className={`mt-3 empty:hidden lg:hidden ${tab === 'chat' ? 'hidden' : ''}`}>{queue}</div>}
+          {queue && <div className="order-7 border-t border-[var(--border)] px-4 py-4 empty:hidden lg:hidden">{queue}</div>}
 
-          <div className={`my-6 space-y-3 ${tab === 'chat' ? 'max-lg:hidden' : ''}`}>
+          <div className="order-8 space-y-3 border-t border-[var(--border)] px-4 py-5 lg:mt-6 lg:px-0">
             <RoomAbout robot={robot} />
             <div className="flex flex-wrap items-center gap-x-4">
               {!state.isOwner && (
@@ -218,14 +247,13 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
               <RoomRecording robotId={robot.id} robotStatus={state.robotStatus} accessToken={state.accessToken} />
             )}
           </div>
+          </div>
         </div>
 
-        <aside
-          className={`mb-4 mt-3 flex flex-col gap-3 lg:sticky lg:top-20 lg:my-0 lg:h-[calc(100svh-6.5rem)] lg:max-h-[46rem] ${
-            tab === 'chat' ? 'h-[max(15rem,calc(100svh-56.25vw-22rem))]' : 'max-lg:hidden'
-          }`}
-        >
-          {queue && <div className="empty:hidden max-lg:hidden">{queue}</div>}
+        <aside className="relative order-5 min-h-56 flex-1 lg:order-none lg:min-h-0 lg:border-l lg:border-[var(--border)]">
+          {/* Fills the space that is left and scrolls inside, instead of making the page longer. */}
+          <div className="flex flex-col px-4 py-3 max-lg:absolute max-lg:inset-0 lg:sticky lg:top-0 lg:h-svh lg:gap-4 lg:px-[18px] lg:py-5">
+            {queue && <div className="empty:hidden max-lg:hidden">{queue}</div>}
           <RobotChatPanel
             messages={state.chat.messages}
             viewerId={state.viewerId}
@@ -240,32 +268,10 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
             onOpenUser={(message) => (state.canModerate ? setOpenMessage(message) : reportMessage(message))}
             userAction={state.canModerate ? 'Options for' : 'Report'}
           />
+          </div>
         </aside>
       </div>
-
-      <div
-        role="group"
-        aria-label="View"
-        className={`flex gap-1 rounded-xl border border-[var(--border)] bg-[var(--background)] p-1 shadow-lg lg:hidden ${
-          overlay
-            ? `fixed right-2 top-2 z-[61] ${stage.isFullscreen ? 'hidden' : ''}`
-            : 'safe-bottom sticky z-40 mx-auto mt-auto w-56'
-        }`}
-      >
-        {(['drive', 'chat'] as const).map((entry) => (
-          <button
-            key={entry}
-            type="button"
-            aria-pressed={tab === entry}
-            onClick={() => setTab(entry)}
-            className={`flex-1 rounded-lg px-4 text-sm font-semibold ${
-              tab === entry ? 'bg-[var(--primary)] text-white' : 'text-[var(--foreground)]'
-            }`}
-          >
-            {entry === 'drive' ? 'Drive' : 'Chat'}
-          </button>
-        ))}
-      </div>
+      {overlay ? chatSwitch : null}
 
       {openMessage && (
         <ChatUserDialog
@@ -285,6 +291,6 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
           onClose={() => setDonateOpen(false)}
         />
       )}
-    </div>
+    </>
   );
 }

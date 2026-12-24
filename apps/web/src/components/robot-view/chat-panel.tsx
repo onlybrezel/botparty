@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { useState, type RefObject } from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal, SendHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { ChatMsg } from './types';
@@ -45,17 +45,18 @@ export function RobotChatPanel({
   return (
     <section
       aria-label="Chat"
-      className="flex min-h-0 flex-1 flex-col rounded-xl border border-[var(--border)] bg-[var(--card)] p-3"
+      className="flex min-h-0 flex-1 flex-col"
     >
+      <h2 className="mb-2 text-[17px] font-bold max-lg:sr-only">Chat</h2>
       <div
         ref={scrollRef}
         role="log"
         aria-label="Messages"
         tabIndex={0}
         onScroll={onScroll}
-        className="min-h-0 flex-1 overflow-y-auto text-sm"
+        className="min-h-0 flex-1 overflow-y-auto text-[15px]"
       >
-        <div className="flex min-h-full flex-col justify-end gap-1">
+        <div className="flex min-h-full flex-col justify-end">
           {(hasOlderMessages || historyLoading) && (
             <button
               type="button"
@@ -70,29 +71,25 @@ export function RobotChatPanel({
             message.isSystem ? (
               <p
                 key={`system-${message.timestamp}-${message.content}`}
-                className="py-1 text-xs text-[var(--muted-foreground)]"
+                className="py-1 text-sm text-[var(--muted-foreground)]"
               >
                 {message.content}
               </p>
             ) : (
               <div
                 key={message.clientMessageId ?? `${message.userId}-${message.timestamp}-${message.content}`}
-                className="flex items-start gap-1"
+                className="group flex items-start gap-1"
               >
-                <p className="min-w-0 flex-1 whitespace-pre-wrap break-words py-1">
-                  <span className="font-semibold text-[var(--link)]">
+                <p
+                  className="min-w-0 flex-1 whitespace-pre-wrap break-words py-1 leading-snug"
+                  title={formatTime(message.timestamp)}
+                >
+                  <span className={`font-semibold ${message.userId === viewerId ? 'text-[var(--link)]' : ''}`}>
                     {message.userId === viewerId ? 'You' : message.username}
                   </span>{' '}
-                  <time
-                    dateTime={new Date(message.timestamp).toISOString()}
-                    className="text-xs text-[var(--muted-foreground)]"
-                  >
-                    {formatTime(message.timestamp)}
-                  </time>
-                  <br />
                   {message.content}
                   {message.delivery === 'failed' && (
-                    <span className="block text-xs font-medium text-red-400">Not sent</span>
+                    <span className="block text-sm font-medium text-red-700 dark:text-red-300">Not sent</span>
                   )}
                 </p>
                 {message.userId !== viewerId && (
@@ -101,7 +98,7 @@ export function RobotChatPanel({
                     aria-label={`${userAction} ${message.username}`}
                     title={`${userAction} ${message.username}`}
                     onClick={() => onOpenUser(message)}
-                    className="inline-flex w-8 flex-shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    className="-my-2 inline-flex w-9 shrink-0 items-center justify-center rounded text-[var(--muted-foreground)] hover:text-[var(--foreground)] focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0"
                   >
                     <MoreHorizontal className="h-4 w-4" />
                   </button>
@@ -140,10 +137,17 @@ export function RobotChatPanel({
             onChange={(event) => setText(event.target.value)}
             maxLength={300}
             autoComplete="off"
-            className="h-11 min-w-0 flex-1 scroll-mb-24 text-base sm:text-sm"
+            className="min-w-0 flex-1"
           />
-          <Button type="submit" className="h-11" disabled={!text.trim()}>
-            Send
+          <Button
+            type="submit"
+            variant="secondary"
+            className="h-11 w-11 shrink-0 px-0"
+            aria-label="Send"
+            title="Send"
+            disabled={!text.trim()}
+          >
+            <SendHorizontal className="h-[18px] w-[18px]" aria-hidden="true" />
           </Button>
         </form>
       )}

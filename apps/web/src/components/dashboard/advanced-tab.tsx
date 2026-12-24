@@ -49,7 +49,6 @@ export function AdvancedFields({ form, errors, onChange }: FormProps) {
           />
         )}
       </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Who drives next" error={errors.queueMode}>
           {(props) => (
             <Select
@@ -78,7 +77,6 @@ export function AdvancedFields({ form, errors, onChange }: FormProps) {
             </Select>
           )}
         </Field>
-      </div>
     </>
   );
 }

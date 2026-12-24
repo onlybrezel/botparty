@@ -1,21 +1,20 @@
 export function RobotRoomSkeleton() {
   return (
     <div
-      className="mx-auto w-full max-w-7xl px-4 pb-6 pt-3 lg:pt-5"
+      className="min-h-[100svh] lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]"
       role="status"
       aria-busy="true"
       aria-label="Loading robot room"
     >
-      <div className="mb-3 flex h-11 items-center">
-        <div className="h-6 w-44 animate-pulse rounded bg-[var(--border)]" />
-      </div>
-      <div className="lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)] lg:gap-5">
-        <div>
-          <div className="-mx-4 aspect-video bg-black sm:mx-0 sm:rounded-xl" />
-          <div className="mt-3 h-[4.75rem] animate-pulse rounded-xl border border-[var(--border)] bg-[var(--card)]" />
+      <div className="lg:px-7">
+        <div className="lg:mx-auto lg:max-w-[max(30rem,calc((100svh-17rem)*16/9))]">
+          <div className="flex h-14 items-center px-4 lg:h-[68px] lg:px-0">
+            <div className="h-6 w-44 animate-pulse rounded bg-[var(--muted)]" />
+          </div>
+          <div className="aspect-video bg-black lg:rounded-[10px]" />
         </div>
-        <div className="hidden animate-pulse rounded-xl border border-[var(--border)] bg-[var(--card)] lg:block" />
       </div>
+      <div className="hidden border-l border-[var(--border)] lg:block" />
     </div>
   );
 }

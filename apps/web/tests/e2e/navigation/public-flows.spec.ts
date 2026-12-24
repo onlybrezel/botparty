@@ -11,7 +11,7 @@ test('hosting a robot asks guests to create an account', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
 
   await page.goBack();
-  await expect(page.getByRole('heading', { name: 'Watch and drive real robots.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Robots', level: 1 })).toBeVisible();
 });
 
 test('search, clear and room navigation are usable', async ({ page }) => {
@@ -27,7 +27,7 @@ test('search, clear and room navigation are usable', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Test Robot' })).toBeVisible();
 
   await page.goBack();
-  await page.getByRole('link', { name: 'Show all robots' }).click();
+  await page.getByRole('navigation', { name: 'Tags' }).getByRole('link', { name: 'All' }).click();
   await expect(page).toHaveURL(/\/$/);
 });
 

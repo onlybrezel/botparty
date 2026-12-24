@@ -66,7 +66,7 @@ export function Picture({
 
   return (
     <Section title="Picture">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:max-lg:grid-cols-2">
         <div className="flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-[var(--muted)] text-sm text-[var(--muted-foreground)]">
           {robot.thumbnailUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -350,7 +350,7 @@ export function GeneralFields({
             {...props}
             rows={3}
             maxLength={LIMITS.MAX_ROBOT_DESCRIPTION_LENGTH}
-            className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
+            className="block w-full rounded-lg border border-[var(--control-border)] bg-[var(--card)] px-3 py-2 text-base sm:text-[15px]"
             value={form.description}
             onChange={(event) => onChange({ description: event.target.value })}
           />
@@ -393,7 +393,6 @@ export function GeneralFields({
       {form.entry === 'PEOPLE' ? (
         <People robot={robot} people={people} onPeople={onPeople} onLetIn={onLetIn} />
       ) : null}
-      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Who can watch" error={errors.watch}>
           {(props) => (
             <AudienceSelect
@@ -414,9 +413,9 @@ export function GeneralFields({
             />
           )}
         </Field>
-      </div>
       <Switch
         label="Driving"
+        description="When off, visitors can only watch."
         checked={form.driving}
         onChange={(event) => onChange({ driving: event.target.checked })}
       />

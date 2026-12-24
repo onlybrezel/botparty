@@ -1,38 +1,38 @@
 import Link from 'next/link';
 import { buttonVariants } from '@/components/ui/button';
+import { formatCountdown } from './controls';
 import type { RoomAction, RoomStatus } from './room-status';
 
 type Props = {
   status: RoomStatus;
   busy?: boolean;
   signInHref?: string;
+  /** Length of a whole turn, for the bar under the time. */
+  turnMs?: number;
   onAction?: (action: Exclude<RoomAction, 'sign-in' | 'other-robots'>) => void;
 };
 
-export function RoomStatusLine({ status, busy = false, signInHref = '/login', onAction }: Props) {
-  const { action } = status;
+export function RoomStatusLine({ status, busy = false, signInHref = '/login', turnMs = 0, onAction }: Props) {
+  const { action, turnLeftMs } = status;
   const quiet = action?.type === 'leave' || action?.type === 'end-turn' || action?.type === 'other-robots';
-  const buttonClass = buttonVariants({
-    variant: quiet ? 'secondary' : 'default',
-    className: 'h-11 flex-shrink-0 max-sm:grow',
-  });
+  const buttonClass = buttonVariants({ variant: quiet ? 'secondary' : 'default', className: 'h-11 shrink-0' });
 
   return (
     <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      {/* The countdown changes every second, so it is not announced. */}
-      <p className="min-w-0 text-base" data-testid="room-status">
-        {status.strong && <strong role="status">{status.strong}</strong>}
-        <span {...(status.strong || /\d:\d\d/.test(status.text) ? {} : { role: 'status' })}>{status.text}</span>
-        {status.hint && (
-          <span className="hidden text-sm text-[var(--muted-foreground)] lg:inline">{status.hint}</span>
+      <div className="min-w-0 flex-1 basis-28" data-testid="room-status">
+        <p role="status" className={turnLeftMs === undefined ? 'text-[17px] font-semibold leading-snug' : 'text-[15px]'}>
+          {status.text}
+        </p>
+        {/* The countdown changes every second, so it is not announced. */}
+        {turnLeftMs === undefined ? null : (
+          <p className="text-[30px] font-bold leading-tight tabular-nums">{formatCountdown(turnLeftMs)}</p>
         )}
-      </p>
+        {status.detail ? (
+          <p className="text-[15px] tabular-nums text-[var(--muted-foreground)]">{status.detail}</p>
+        ) : null}
+      </div>
       {action?.type === 'sign-in' || action?.type === 'other-robots' ? (
-        <Link
-          href={action.type === 'sign-in' ? signInHref : '/'}
-          prefetch={false}
-          className={buttonClass}
-        >
+        <Link href={action.type === 'sign-in' ? signInHref : '/'} prefetch={false} className={buttonClass}>
           {action.label}
         </Link>
       ) : action ? (
@@ -46,6 +46,17 @@ export function RoomStatusLine({ status, busy = false, signInHref = '/login', on
         >
           {action.label}
         </button>
+      ) : null}
+      {turnLeftMs !== undefined && turnMs > 0 ? (
+        <div aria-hidden="true" className="h-1 basis-full overflow-hidden rounded-full bg-[var(--border)]">
+          <div
+            className="h-full rounded-full bg-[var(--primary)] transition-[width] duration-500 ease-linear"
+            style={{ width: `${Math.min(100, (turnLeftMs / turnMs) * 100)}%` }}
+          />
+        </div>
+      ) : null}
+      {status.hint ? (
+        <p className="hidden basis-full text-sm text-[var(--muted-foreground)] lg:block">{status.hint}</p>
       ) : null}
     </div>
   );

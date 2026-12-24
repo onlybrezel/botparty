@@ -16,7 +16,7 @@ import { useVisibilityPolling } from '@/lib/use-visibility-polling';
 const ADD_HASH = '#new-robot';
 
 const linkClass =
-  'inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+  'inline-flex min-h-11 items-center gap-1.5 text-[15px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -89,8 +89,8 @@ export default function DashboardPage() {
 
   if (!robots) {
     return (
-      <div className="mx-auto max-w-5xl space-y-4 px-4 py-8" aria-busy={error ? undefined : true}>
-        <h1 className="text-2xl font-black sm:text-3xl">Robots</h1>
+      <div className="mx-auto max-w-[70rem] space-y-4 px-4 py-8" aria-busy={error ? undefined : true}>
+        <h1 className="text-[22px] font-bold leading-tight">Robots</h1>
         {error ? (
           <div role="alert" className="space-y-3">
             <p>{error}</p>
@@ -112,7 +112,7 @@ export default function DashboardPage() {
     const code = codes[robot.id] ?? null;
     const onCode = (next: string) => keepCode(robot.id, next);
     return (
-      <div className="mx-auto max-w-5xl space-y-4 px-4 py-6 sm:py-8">
+      <div className="mx-auto max-w-[70rem] space-y-4 px-4 pb-12 pt-4 sm:px-7 sm:pt-5">
         <nav aria-label="Robots" className="flex items-center justify-between gap-3">
           {robots.length > 1 ? (
             <Link href="/dashboard" className={linkClass}>
@@ -129,7 +129,7 @@ export default function DashboardPage() {
         </nav>
         {startingId === robot.id ? (
           <>
-            <h1 className="text-2xl font-black sm:text-3xl">{robot.name}</h1>
+            <h1 className="text-[22px] font-bold leading-tight">{robot.name}</h1>
             <StartRobot
               robot={robot}
               code={code}
@@ -153,9 +153,9 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 px-4 py-6 sm:py-8">
+    <div className="mx-auto max-w-[70rem] space-y-4 px-4 pb-12 pt-4 sm:px-7 sm:pt-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-black sm:text-3xl">{adding ? 'Add robot' : 'Robots'}</h1>
+        <h1 className="text-[22px] font-bold leading-tight">{adding ? 'Add robot' : 'Robots'}</h1>
         {adding ? (
           robots.length > 0 && (
             <Button type="button" variant="ghost" onClick={() => goTo('/dashboard')}>
@@ -172,7 +172,7 @@ export default function DashboardPage() {
       {adding ? (
         <NameRobot onCreated={created} />
       ) : robots.length === 0 ? (
-        <div className="flex flex-col items-center gap-4 rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-16 text-center">
+        <div className="flex flex-col items-center gap-4 border-t border-[var(--border)] px-4 py-16 text-center">
           <p>No robots yet.</p>
           <a href={ADD_HASH} className={buttonVariants()}>
             Add robot

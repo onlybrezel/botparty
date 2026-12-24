@@ -16,9 +16,9 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 sm:p-6">
-      <h2 className="text-lg font-bold">{title}</h2>
-      <div className="mt-3 space-y-3 text-sm leading-7 text-[var(--muted-foreground)]">{children}</div>
+    <section className="border-t border-[var(--border)] py-6">
+      <h2 className="text-[17px] font-bold">{title}</h2>
+      <div className="mt-3 space-y-3 text-[15px] leading-7">{children}</div>
     </section>
   );
 }
@@ -27,16 +27,15 @@ export default function TermsPage() {
   const legal = getLegalConfig();
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
+    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="mb-8">
-        <p className="text-xs uppercase tracking-[0.22em] text-violet-700 dark:text-violet-300">Legal</p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight">Terms of Service</h1>
-        <p className="mt-3 max-w-2xl text-sm text-[var(--muted-foreground)]">
+        <h1 className="text-2xl font-bold">Terms of Service</h1>
+        <p className="mt-2 text-[15px] text-[var(--muted-foreground)]">
           These terms describe the basic rules for using BotParty, hosting robots, and participating in live shared-control sessions.
         </p>
       </div>
 
-      <div className="space-y-5">
+      <div>
         <Section title="Use of the service">
           <p>BotParty provides live robot video, queueing, chat, moderation, and remote control features. You may only use the service in ways that are lawful, safe, and consistent with the platform rules.</p>
           <p>You are responsible for activity performed through your account and for any robot you host on the platform.</p>

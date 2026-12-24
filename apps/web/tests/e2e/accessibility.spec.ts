@@ -32,8 +32,8 @@ async function expectNoWcagViolations(page: Page, context: string) {
           const styles = window.getComputedStyle(root);
           const expectedColors =
             theme === 'light'
-              ? { foreground: '#0f172a', mutedForeground: '#5b6476' }
-              : { foreground: '#f4f4f5', mutedForeground: '#9092a8' };
+              ? { foreground: '#1e1c27', mutedForeground: '#615e6e' }
+              : { foreground: '#efeef4', mutedForeground: '#aaa7b8' };
 
           return (
             (theme === 'light' || theme === 'dark') &&

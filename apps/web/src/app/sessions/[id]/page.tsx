@@ -51,7 +51,7 @@ export default function RecordingPage() {
         <>
           <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">{session.robot.name}</h1>
+              <h1 className="text-2xl font-bold">{session.robot.name}</h1>
               <p className="mt-1 text-sm text-[var(--muted-foreground)]">
                 {new Date(session.startedAt).toLocaleString()}
               </p>

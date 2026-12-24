@@ -6,7 +6,15 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 
 ### For viewers
 
+- New look for the whole site, light and dark. The room has no menu bar any more, so the video is as large as the screen allows, with the line and the chat next to it.
+- On phones, the video, the controls and the chat are on one page instead of behind tabs.
+- The start page shows how many people are waiting, and when an offline robot was last online.
 - Robots with two cameras show both: one large, one in the corner. A click on the small one swaps them, and the button next to the camera names hides it.
+- If one of two cameras shows nothing, the other stays usable and the missing one is requested again.
+
+### For robot owners
+
+- Robot settings are one simple list. Unsaved changes are shown and can be discarded.
 
 ### For server operators
 

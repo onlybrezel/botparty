@@ -6,7 +6,7 @@ import { RoomStatusLine } from './room-status-line';
 
 export function OfflineRobotView({ robot }: { robot: RobotPublic }) {
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 pb-10 pt-3 lg:pt-5">
+    <div className="mx-auto w-full max-w-4xl px-4 pb-10">
       <OfflineRobotRefresh />
       <RoomHeader robot={robot} isOnline={false} watching={0} />
       {robot.thumbnailUrl && (
@@ -14,10 +14,10 @@ export function OfflineRobotView({ robot }: { robot: RobotPublic }) {
         <img
           src={robot.thumbnailUrl}
           alt=""
-          className="mb-3 aspect-video w-full rounded-xl object-cover opacity-60 grayscale"
+          className="mb-4 aspect-video w-full rounded-[10px] object-cover opacity-60 grayscale"
         />
       )}
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
+      <div>
         <RoomStatusLine
           status={{
             text: `${robot.name} is offline.`,
@@ -25,7 +25,7 @@ export function OfflineRobotView({ robot }: { robot: RobotPublic }) {
           }}
         />
       </div>
-      <div className="mt-6">
+      <div className="mt-6 border-t border-[var(--border)] pt-5">
         <RoomAbout robot={robot} />
       </div>
     </div>

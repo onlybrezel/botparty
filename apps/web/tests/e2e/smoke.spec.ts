@@ -2,7 +2,7 @@ import { test, expect } from './support/fixtures';
 
 test('home page lists robots and finds them by name', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Watch and drive real robots.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Robots', level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: /Test Robot by Administrator/ })).toBeVisible();
 });
 

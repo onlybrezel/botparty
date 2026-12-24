@@ -50,7 +50,7 @@ export default function ModPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 px-4 py-6 sm:py-8">
-      <h1 className="text-2xl font-black sm:text-3xl">Moderation</h1>
+      <h1 className="text-2xl font-bold">Moderation</h1>
       {error ? <p role="alert">{error}</p> : null}
       {!role && !error ? <p className="text-[var(--muted-foreground)]">Loading...</p> : null}
       {role ? (

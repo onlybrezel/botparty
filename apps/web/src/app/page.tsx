@@ -2,8 +2,10 @@ import type { Metadata } from 'next';
 import type { RobotPublic } from '@botparty/shared';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
-import RobotCard from '@/components/robot-card';
+import RobotCard, { OfflineRobotRow } from '@/components/robot-card';
 import { isRobotPublic, parseJsonArray } from '@/lib/api-response-guards';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { loginPath } from '@/lib/next-path';
 import { getServerApiUrl } from '@/lib/server-api-url';
 
@@ -25,20 +27,6 @@ async function getRobots({ q, tag }: HomeParams): Promise<RobotPublic[] | null> 
 
 const isLive = (robot: RobotPublic) => robot.status === 'ONLINE' || robot.status === 'BUSY';
 
-function RobotGrid({ title, robots }: { title: string; robots: RobotPublic[] }) {
-  if (robots.length === 0) return null;
-  return (
-    <section className="mt-8">
-      <h2 className="text-lg font-bold">{title}</h2>
-      <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {robots.map((robot) => (
-          <RobotCard key={robot.id} robot={robot} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
 export default async function HomePage({
   searchParams,
 }: {
@@ -51,89 +39,108 @@ export default async function HomePage({
   const filtered = Boolean(q || tag);
   const live = robots?.filter(isLive) ?? [];
   const offline = robots?.filter((robot) => !isLive(robot)) ?? [];
-  const tags = [...new Set(robots?.flatMap((robot) => robot.tags) ?? [])].slice(0, 8);
+  const tags = [...new Set([...(tag ? [tag] : []), ...(robots?.flatMap((robot) => robot.tags) ?? [])])].slice(0, 8);
+
+  const heading = filtered ? `Robots for “${q || tag}”` : live.length > 0 ? 'Live now' : 'Robots';
+  const chip = (active: boolean) =>
+    `inline-flex min-h-11 items-center rounded-lg px-3.5 font-medium transition-colors ${
+      active
+        ? 'bg-[var(--secondary)] text-[var(--secondary-foreground)]'
+        : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
+    }`;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
-      <h1 className="max-w-3xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
-        Watch and drive real robots.
-      </h1>
-      <p className="mt-3 max-w-2xl text-base text-[var(--muted-foreground)] sm:text-lg">
-        Pick a robot, wait for your turn and drive it from your browser.
-      </p>
-
-      <form action="/" method="get" className="mt-6 flex max-w-xl gap-2">
-        <div className="relative flex-1">
-          <Search aria-hidden className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
-          <input
-            type="search"
-            name="q"
-            defaultValue={q}
-            aria-label="Search robots"
-            placeholder="Search robots"
-            className="h-11 w-full rounded-lg border border-[var(--border)] bg-[var(--card)] pl-10 pr-3 text-base outline-none transition-colors focus:border-[var(--primary)] sm:text-sm"
-          />
+    <div className="mx-auto w-full max-w-[90rem] px-4 pb-14 pt-6 sm:px-7 sm:pt-7">
+      <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+        <div>
+          <h1 className="text-[22px] font-bold leading-tight">{heading}</h1>
+          <p className="mt-0.5 text-[15px] text-[var(--muted-foreground)]">
+            Pick a robot, wait for your turn and drive it from your browser.
+          </p>
         </div>
-        <button
-          type="submit"
-          className="h-11 rounded-lg border border-[var(--border)] bg-[var(--card)] px-4 text-sm font-semibold transition hover:border-[var(--muted-foreground)]"
-        >
-          Search
-        </button>
-      </form>
+        <form action="/" method="get" className="flex w-full gap-2 sm:w-auto">
+          <div className="relative flex-1 sm:w-72">
+            <Search aria-hidden className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]" />
+            <Input
+              type="search"
+              name="q"
+              defaultValue={q}
+              aria-label="Search robots"
+              placeholder="Search robots"
+              className="pl-9"
+            />
+          </div>
+          <Button type="submit" variant="secondary" className="h-11">
+            Search
+          </Button>
+        </form>
+      </div>
 
-      {filtered ? (
-        <p className="mt-4 text-sm text-[var(--muted-foreground)]">
-          {robots ? `${robots.length} ${robots.length === 1 ? 'robot' : 'robots'} for “${q || tag}”` : null}{' '}
-          <Link href="/" prefetch={false} className="font-medium text-[var(--link)] underline">
-            Show all robots
+      {filtered || tags.length > 0 ? (
+        <nav aria-label="Tags" className="-ml-1 mt-3 flex flex-wrap gap-1 text-[15px]">
+          <Link href="/" prefetch={false} aria-current={filtered ? undefined : 'page'} className={chip(!filtered)}>
+            All
           </Link>
-        </p>
-      ) : tags.length > 0 ? (
-        <div className="mt-4 flex flex-wrap gap-2">
           {tags.map((entry) => (
             <Link
               key={entry}
               href={`/?tag=${encodeURIComponent(entry)}`}
               prefetch={false}
-              className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm text-[var(--muted-foreground)] transition hover:text-[var(--foreground)]"
+              aria-current={entry === tag ? 'page' : undefined}
+              className={chip(entry === tag)}
             >
               {entry}
             </Link>
           ))}
-        </div>
+        </nav>
       ) : null}
 
       {robots === null ? (
-        <div role="alert" className="mt-8 rounded-lg border border-[var(--border)] bg-[var(--card)] p-6">
+        <div role="alert" className="mt-8">
           <p className="font-semibold">Robots could not be loaded.</p>
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">Reload the page in a moment.</p>
+          <p className="mt-1 text-[15px] text-[var(--muted-foreground)]">Reload the page in a moment.</p>
         </div>
       ) : robots.length === 0 ? (
-        <p className="mt-8 rounded-lg border border-dashed border-[var(--border)] p-8 text-center text-[var(--muted-foreground)]">
+        <p className="mt-8 text-[var(--muted-foreground)]">
           {filtered ? 'No robots found.' : 'No robots yet. Be the first to host one.'}
         </p>
       ) : (
         <>
-          <RobotGrid title="Live now" robots={live} />
-          {live.length === 0 && !filtered ? (
-            <p className="mt-8 text-[var(--muted-foreground)]">No robot is live right now.</p>
+          {live.length > 0 ? (
+            <div className="mt-5 grid grid-cols-1 gap-x-6 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+              {live.map((robot) => (
+                <RobotCard key={robot.id} robot={robot} />
+              ))}
+            </div>
+          ) : filtered ? null : (
+            <p className="mt-6 text-[var(--muted-foreground)]">No robot is live right now.</p>
+          )}
+          {offline.length > 0 ? (
+            <section className="mt-9">
+              <h2 className="text-[17px] font-bold">Offline</h2>
+              <ul className="mt-2.5 divide-y divide-[var(--border)] border-t border-[var(--border)]">
+                {offline.map((robot) => (
+                  <li key={robot.id}>
+                    <OfflineRobotRow robot={robot} />
+                  </li>
+                ))}
+              </ul>
+            </section>
           ) : null}
-          <RobotGrid title="Offline" robots={offline} />
         </>
       )}
 
-      <section className="mt-12 flex flex-col gap-4 rounded-lg border border-[var(--border)] bg-[var(--card)] p-6 sm:flex-row sm:items-center sm:justify-between">
+      <section className="mt-12 flex flex-col gap-4 border-t border-[var(--border)] pt-7 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-bold">Host your own robot</h2>
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+          <h2 className="text-[17px] font-bold">Host your own robot</h2>
+          <p className="text-[15px] text-[var(--muted-foreground)]">
             Connect a Raspberry Pi with a camera and let others drive.
           </p>
         </div>
         <Link
           href={loginPath('/dashboard#new-robot', 'register')}
           prefetch={false}
-          className="rounded-lg bg-[var(--primary)] px-5 py-3 text-center text-sm font-semibold text-white transition-colors hover:bg-[var(--primary-hover)]"
+          className={buttonVariants({ variant: 'secondary', className: 'h-11' })}
         >
           Host a robot
         </Link>

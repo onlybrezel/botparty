@@ -34,6 +34,7 @@ export const PUBLIC_ROBOT_SELECT = {
   owner: {
     select: { id: true, username: true, displayName: true, avatarUrl: true },
   },
+  _count: { select: { queueEntries: true } },
 } satisfies Prisma.RobotSelect;
 
 const TELEMETRY_FRESH_MS = 180_000;
@@ -210,6 +211,7 @@ export function toPublicRobot<
     maxTurnTime: number;
     tags: string[];
     createdAt: Date;
+    _count?: { queueEntries: number };
     owner: {
       id: string;
       username: string;
@@ -218,6 +220,9 @@ export function toPublicRobot<
     };
   },
 >(robot: T) {
+  const state = publicState(robot);
+  // Whoever drives keeps the first place in the queue until the turn ends.
+  const drivers = state.status === 'BUSY' ? 1 : 0;
   return {
     id: robot.id,
     name: robot.name,
@@ -230,7 +235,14 @@ export function toPublicRobot<
     queueMode: robot.queueMode,
     maxTurnTime: robot.maxTurnTime,
     tags: robot.tags,
-    ...publicState(robot),
+    ...state,
+    ...(robot._count
+      ? {
+          waitingCount:
+            state.status === 'OFFLINE' ? 0 : Math.max(0, robot._count.queueEntries - drivers),
+        }
+      : {}),
+    lastOnlineAt: robot.lastOnlineAt?.toISOString() ?? null,
     owner: {
       id: robot.owner.id,
       username: robot.owner.username,

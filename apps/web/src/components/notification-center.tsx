@@ -87,11 +87,11 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
         aria-expanded={open}
         aria-controls="notification-panel"
         onClick={() => setOpen((value) => !value)}
-        className="relative inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--card)]"
+        className="relative inline-flex h-11 w-11 items-center justify-center rounded-lg transition hover:bg-[var(--muted)]"
       >
-        <Bell className="h-4 w-4" />
+        <Bell className="h-[18px] w-[18px]" />
         {unread > 0 ? (
-          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-600 px-1 text-center text-[10px] font-bold text-white">
+          <span className="absolute right-0.5 top-0.5 min-w-4 rounded-full bg-[var(--destructive)] px-1 text-center text-[10px] font-bold text-white">
             {Math.min(unread, 99)}
           </span>
         ) : null}
@@ -101,7 +101,7 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
           id="notification-panel"
           role="dialog"
           aria-label="Notifications"
-          className="absolute -right-12 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] lg:right-0 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl"
+          className="absolute -right-12 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] lg:right-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-lg shadow-black/15"
         >
           <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-2">
             <span className="text-sm font-semibold">Notifications</span>
@@ -128,7 +128,7 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
                 key={item.id}
                 href={item.actionUrl ?? '/'}
                 onClick={() => void markRead(item)}
-                className={`block border-b border-[var(--border)] px-4 py-3 last:border-0 ${item.readAt ? '' : 'bg-violet-500/10'}`}
+                className={`block border-b border-[var(--border)] px-4 py-3 last:border-0 ${item.readAt ? '' : 'bg-[var(--secondary)]'}`}
               >
                 <p className="text-sm font-semibold">{item.title}</p>
                 <p className="mt-1 text-xs text-[var(--muted-foreground)]">{item.body}</p>

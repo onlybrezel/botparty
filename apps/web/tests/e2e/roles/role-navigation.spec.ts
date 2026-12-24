@@ -73,7 +73,7 @@ test('regular users and moderators receive clean handling for forbidden staff de
   await page.goto('/mod/analytics');
   await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByRole('heading', { name: 'Watch and drive real robots.' }),
+    page.getByRole('heading', { name: 'Robots', level: 1 }),
   ).toBeVisible();
 });
 

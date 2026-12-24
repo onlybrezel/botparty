@@ -164,7 +164,7 @@ describe('RobotView', () => {
     expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
 
     FakeSocket.last.receive('queue:turn-start', myTurn);
-    expect(status()).toHaveTextContent(/Your turn · (1:00|0:59) left/);
+    expect(status()).toHaveTextContent(/Your turn(1:00|0:59)/);
     const arrow = within(screen.getByRole('group', { name: 'Drive' })).getByRole('button', { name: 'Forward' });
     fireEvent.pointerDown(arrow);
     fireEvent.pointerUp(arrow);
@@ -279,7 +279,7 @@ describe('RobotView', () => {
     await openRoom();
     expect(screen.queryByText(/This session is recorded/)).not.toBeInTheDocument();
     FakeSocket.last.receive('robot:recording', { robotId: robot.id, active: true });
-    expect(screen.getByText('REC · This session is recorded.')).toBeInTheDocument();
+    expect(screen.getByText('This session is recorded.')).toBeInTheDocument();
   });
 
   it('asks before banning and reports a chat message with its text', async () => {

@@ -17,29 +17,33 @@ export function RoomQueue({ waiting, turn, viewerId, canVote, votingForUserId, o
     entry.userId === viewerId ? 'You' : entry.username;
 
   return (
-    <section aria-label="Queue" className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-sm">
+    <section aria-label="Line" className="border-b border-[var(--border)] pb-4 text-[15px] max-lg:border-0 max-lg:pb-0">
       {turn && (
         <p className="truncate">
-          <span className="text-[var(--muted-foreground)]">Driving now:</span> {nameOf(turn)}
+          <span className="text-[var(--muted-foreground)]">Driving now:</span>{' '}
+          <span className="font-semibold">{nameOf(turn)}</span>
         </p>
       )}
-      {waiting.length > 0 &&
-        (canVote ? (
-          <ol className="mt-1 divide-y divide-[var(--border)]">
+      {waiting.length > 0 && (
+        <>
+          <h2 className="mt-3 text-[17px] font-bold">Next in line</h2>
+          <ol className="mt-1">
             {waiting.slice(0, SHOWN).map((entry, index) => (
-              <li key={entry.userId} className="flex min-h-11 items-center gap-2">
-                <span className="text-[var(--muted-foreground)]">{index + 1}.</span>
+              <li key={entry.userId} className={`flex items-center gap-2 ${canVote ? 'min-h-11' : 'min-h-7'}`}>
+                <span className="tabular-nums text-[var(--muted-foreground)]">{index + 1}.</span>
                 <span className="min-w-0 flex-1 truncate">{nameOf(entry)}</span>
-                <span className="text-xs text-[var(--muted-foreground)]">
-                  {entry.votes ?? 0} {entry.votes === 1 ? 'vote' : 'votes'}
-                </span>
-                {entry.userId !== viewerId && (
+                {canVote && (
+                  <span className="text-sm text-[var(--muted-foreground)]">
+                    {entry.votes ?? 0} {entry.votes === 1 ? 'vote' : 'votes'}
+                  </span>
+                )}
+                {canVote && entry.userId !== viewerId && (
                   <button
                     type="button"
                     aria-label={`Vote for ${entry.username}`}
                     disabled={votingForUserId !== null}
                     onClick={() => onVote(entry.userId)}
-                    className="rounded-lg border border-[var(--border)] px-3 text-xs font-semibold hover:border-[var(--primary)] disabled:opacity-60"
+                    className="rounded-lg px-3 text-sm font-semibold text-[var(--link)] hover:bg-[var(--muted)] disabled:opacity-60"
                   >
                     Vote
                   </button>
@@ -47,14 +51,10 @@ export function RoomQueue({ waiting, turn, viewerId, canVote, votingForUserId, o
               </li>
             ))}
           </ol>
-        ) : (
-          <p className="truncate">
-            <span className="text-[var(--muted-foreground)]">Next:</span>{' '}
-            {waiting.slice(0, SHOWN).map(nameOf).join(', ')}
-          </p>
-        ))}
+        </>
+      )}
       {waiting.length > SHOWN && (
-        <p className="text-xs text-[var(--muted-foreground)]">and {waiting.length - SHOWN} more</p>
+        <p className="text-sm text-[var(--muted-foreground)]">and {waiting.length - SHOWN} more</p>
       )}
     </section>
   );

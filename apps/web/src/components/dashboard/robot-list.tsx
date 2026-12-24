@@ -21,9 +21,9 @@ export function sortLiveFirst<T extends Pick<OwnerRobot, 'status' | 'name'>>(rob
 
 export function RobotList({ robots }: { robots: OwnerRobot[] }) {
   return (
-    <ul className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--card)]">
+    <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
       {sortLiveFirst(robots).map((robot) => (
-        <li key={robot.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+        <li key={robot.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5">
           <div className="min-w-0 flex-1 basis-48">
             <Link
               href={`/dashboard?robot=${robot.id}`}
