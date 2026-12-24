@@ -1,8 +1,8 @@
 import { ForbiddenException, Injectable, StreamableFile } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RecordingAdminService } from './recording-admin.service';
-import { RuntimeTelemetryService } from './runtime-telemetry.service';
 import { RobotsService } from '../robots/robots.service';
+import { PUBLIC_ROBOT_SELECT, toPublicRobot } from '../robots/robots.service.helpers';
 import type { RobotActionPayload } from '../robots/robots.types';
 import { isStaffRole } from '../common/robot-access';
 
@@ -12,7 +12,6 @@ export class ModerationOverviewService {
     private readonly prisma: PrismaService,
     private readonly robotsService: RobotsService,
     private readonly recordingAdmin: RecordingAdminService,
-    private readonly runtimeTelemetry: RuntimeTelemetryService,
   ) {}
 
   async getAdminOverview(requesterId: string, robotId?: string) {
@@ -52,33 +51,14 @@ export class ModerationOverviewService {
         ...(robotId ? { where: { id: robotId } } : {}),
         orderBy: { createdAt: 'desc' },
         take: 100,
-        select: {
-          id: true,
-          name: true,
-          slug: true,
-          status: true,
-          description: true,
-          thumbnailUrl: true,
-          visibility: true,
-          accessMode: true,
-          queueMode: true,
-          scheduleStart: true,
-          scheduleEnd: true,
-          timezone: true,
-          maxTurnTime: true,
-          maxViewers: true,
-          maxControllers: true,
-          metadata: true,
-          tags: true,
-          owner: { select: { id: true, username: true, displayName: true } },
-        },
+        select: PUBLIC_ROBOT_SELECT,
       }),
     ]);
 
     return {
       recentActions,
       activeRestrictions,
-      robots,
+      robots: robots.map((robot) => toPublicRobot(robot)),
       counts: {
         bans: activeRestrictions.filter((entry: { action: string }) => entry.action === 'BAN').length,
         timeouts: activeRestrictions.filter((entry: { action: string }) => entry.action === 'TIMEOUT').length,
@@ -87,8 +67,18 @@ export class ModerationOverviewService {
     };
   }
 
-  async getAdminRuntimeOverview(requesterId: string) {
-    return this.runtimeTelemetry.getAdminRuntimeOverview(requesterId);
+  /** Staff hide and disconnect a robot, or allow it again. */
+  async setRobotTakenOffline(robotId: string, takenOffline: boolean, requesterId: string) {
+    const robot = await this.robotsService.setTakenOffline(robotId, takenOffline);
+    await this.prisma.adminAuditLog.create({
+      data: {
+        actorId: requesterId,
+        action: takenOffline ? 'take_robot_offline' : 'allow_robot_again',
+        targetType: 'robot',
+        targetId: robotId,
+      },
+    });
+    return robot;
   }
 
   async enqueueStaffRobotAction(

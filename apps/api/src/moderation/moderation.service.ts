@@ -28,8 +28,8 @@ export class ModerationService {
       | 'enqueueStaffRobotAction'
       | 'getAdminOverview'
       | 'getAdminRobotRecordingStatus'
-      | 'getAdminRuntimeOverview'
       | 'listAdminRecordings'
+      | 'setRobotTakenOffline'
       | 'startAdminRobotRecording'
       | 'stopAdminRobotRecording'
       | 'streamAdminRecording'
@@ -54,8 +54,8 @@ export class ModerationService {
       throw new NotFoundException('Robot not found');
     }
 
-    if (!isGuestTarget && target && target.role === 'ADMIN' && !isSiteStaff) {
-      throw new ForbiddenException('Cannot moderate a site admin');
+    if (target?.role === 'ADMIN' && moderator.role !== 'ADMIN') {
+      throw new ForbiddenException('Only an admin can do this to another admin');
     }
 
     if (isGuestTarget) {
@@ -95,28 +95,12 @@ export class ModerationService {
     }
 
     if (dto.action === ModerationActionType.UNBAN) {
-      const activeBan = await this.prisma.robotModerationEntry.findFirst({
-        where: {
-          robotId,
-          userId: dto.targetUserId,
-          isActive: true,
-          action: ModerationActionType.BAN,
-          OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-        },
-        orderBy: { createdAt: 'desc' },
-      });
-
-      if (!activeBan) {
-        throw new BadRequestException('User is not currently banned');
+      if (!activeRestriction) {
+        throw new BadRequestException('This person has no timeout or ban');
       }
 
       await this.prisma.robotModerationEntry.updateMany({
-        where: {
-          robotId,
-          userId: dto.targetUserId,
-          isActive: true,
-          action: ModerationActionType.BAN,
-        },
+        where: { robotId, userId: dto.targetUserId, isActive: true },
         data: { isActive: false },
       });
       const targetLabel = this._getTargetLabel(dto.targetUserId, target);
@@ -206,11 +190,9 @@ export class ModerationService {
   containsForbiddenSymbols(content: string) { return this.auditService.containsForbiddenSymbols(content); }
   maskProfanity(content: string) { return this.auditService.maskProfanity(content); }
   async recordProfanityEvent(input: { robotId: string; userId: string; username: string; content: string; }) { return this.auditService.recordProfanityEvent(input); }
-  async getProfanityOverview(requesterId: string, robotId: string) { return this.auditService.getProfanityOverview(requesterId, robotId); }
   async getGlobalProfanityOverview(requesterId: string) { return this.auditService.getGlobalProfanityOverview(requesterId); }
-  async getLog(robotId: string, requesterId: string) { return this.auditService.getLog(robotId, requesterId); }
   async getAdminOverview(requesterId: string, robotId?: string) { return this.overviewService.getAdminOverview(requesterId, robotId); }
-  async getAdminRuntimeOverview(requesterId: string) { return this.overviewService.getAdminRuntimeOverview(requesterId); }
+  async setRobotTakenOffline(robotId: string, takenOffline: boolean, requesterId: string) { return this.overviewService.setRobotTakenOffline(robotId, takenOffline, requesterId); }
   async enqueueStaffRobotAction(robotId: string, requesterId: string, payload: RobotActionPayload) { return this.overviewService.enqueueStaffRobotAction(robotId, requesterId, payload); }
   async getAdminRobotRecordingStatus(robotId: string, requesterId: string) { return this.overviewService.getAdminRobotRecordingStatus(robotId, requesterId); }
   async startAdminRobotRecording(robotId: string, requesterId: string) { return this.overviewService.startAdminRobotRecording(robotId, requesterId); }
@@ -238,8 +220,8 @@ export class ModerationService {
     }
 
     if (dto.action === ModerationActionType.UNBAN) {
-      if (!existing || existing['action'] !== ModerationActionType.BAN) {
-        throw new BadRequestException('User is not currently banned');
+      if (!existing) {
+        throw new BadRequestException('This person has no timeout or ban');
       }
 
       await this.redis.del(key);
@@ -357,7 +339,7 @@ export class ModerationService {
     action: ModerationActionType,
     moderatorId: string,
   ) {
-    if (action === ModerationActionType.WARN) {
+    if (action === ModerationActionType.WARN || action === ModerationActionType.UNBAN) {
       return;
     }
 
