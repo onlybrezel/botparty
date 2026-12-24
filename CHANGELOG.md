@@ -6,15 +6,17 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 
 ### For server operators
 
-- Updating from 0.1.3: run `git pull && ./ops.sh update` once. The old `.env` keeps working; `./ops.sh setup` shortens it and saves a copy.
+- Updating from 0.1.3: see [Running a server](docs/runbook.md#from-013-or-older). The old `.env` keeps working; `./ops.sh setup` shortens it and saves a copy.
 - Setup asks eight questions instead of twenty. Running it again keeps all passwords and keys.
 - `./ops.sh` has seven commands: `setup`, `start`, `stop`, `update`, `backup`, `restore`, `check`.
 - `restore` really restores a server, also into an empty installation. Backups now contain `.env` and the secrets, encrypted.
 - `update` builds on the server and saves a backup before the database changes.
 - BotParty comes back after a reboot, and starts on servers with fewer than four CPU cores.
 - Certificates are requested and renewed without stopping the website.
-- Recording, OBS cameras and monitoring are optional and off for new installations.
-- LiveKit 1.14.1. The video address no longer needs `/rtc`; the old address keeps working.
+- Recording, OBS cameras and monitoring are optional. Recording is off until you switch it on.
+- LiveKit 1.14.1 with a single UDP port (50000) for all viewers. Needs Docker Engine 28.1.
+- The addresses in `.env` have no path any more; the update corrects them.
+- OBS can use `https://DOMAIN/whip` directly.
 - Settings that had no effect are gone, the retention periods now work.
 - Pictures and recordings are always kept on the server; other S3 storage is no longer supported.
 

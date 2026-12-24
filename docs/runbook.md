@@ -8,7 +8,8 @@
 | Memory | 4 GB | 8 GB |
 | Free disk space | 20 GB | 40 GB, more for long recordings |
 
-Also a domain, a mail account that can send (SMTP), Git and Docker Engine with the Compose plugin.
+Also a domain, a mail account that can send (SMTP), Git and Docker Engine 28.1 or newer
+with the Compose plugin.
 Video is passed on, not converted: every viewer needs the bandwidth of the robot's stream, about
 2 Mbit/s for 720p.
 
@@ -55,7 +56,7 @@ Logs: `docker compose logs --tail 100 api` (or `web`, `nginx`, `livekit`, `postg
 List them in `.env` and run `./ops.sh start`, for example `COMPOSE_PROFILES=letsencrypt,recording`.
 
 - `letsencrypt`: certificate that renews itself
-- `recording`: record robot sessions
+- `recording`: record robot sessions. The buttons for it appear on the website after the start.
 - `obs`: use OBS as a camera
 - `monitoring`: Prometheus with alerts. Put the address that should receive them into
   `docker/secrets/alertmanager_webhook_url`. Prometheus answers on the server at
@@ -68,17 +69,45 @@ List them in `.env` and run `./ops.sh start`, for example `COMPOSE_PROFILES=lets
 `./ops.sh update` saves a backup first. If the new version does not start, the previous one is
 started again.
 
-Coming from 0.1.3 or older, run this once:
+### From 0.1.3 or older
 
-```bash
-git pull
-./ops.sh update
-```
+1. Check that `docker version` shows Engine 28.1 or newer, and note what
+   `docker-compose.override.yml` contains if you have one.
+2. In `.env`, remove `NGINX_CONF` if it names a file of your own. If another web server provides
+   HTTPS, set `NGINX_CONF=./docker/nginx/nginx.conf` instead.
+3. Run:
 
-The old `.env` keeps working. `./ops.sh setup` shortens it and saves a copy. Recording and OBS stay
-on until you remove them from `COMPOSE_PROFILES`. If you had changed `docker/nginx/nginx.ssl.conf`
-yourself, move it away before `git pull`. Log volumes of the removed Loki service can be deleted with
-`docker volume rm`.
+   ```bash
+   git pull
+   ./ops.sh update
+   ./ops.sh check
+   ```
+
+4. In the firewall, open 50000/udp and close 50001-50100/udp.
+5. When everything works, run `./ops.sh setup`. It shortens `.env` and keeps your values.
+
+What the update does by itself:
+
+- **Addresses** in `.env` lose their path: `NEXT_PUBLIC_API_URL=https://DOMAIN` and
+  `LIVEKIT_PUBLIC_URL=wss://DOMAIN`. The old file is kept as `.env.bak-...`.
+- **LiveKit** goes from 1.8 to 1.14.1, OBS (ingress) to 1.6.0. All video uses one UDP port.
+  Rooms are interrupted for about a minute; robots and browsers reconnect.
+- **Recording is off.** The old `livekit-egress` container is stopped and removed. Existing
+  recordings stay. To record again, add `recording` to `COMPOSE_PROFILES` and run `./ops.sh start`.
+- **OBS cameras** stay on where they were running.
+- **One API process.** `API_WORKERS`, `*_CPU_LIMIT` and `*_MEMORY_LIMIT` no longer do anything.
+
+These lines in `.env` have no effect any more, setup removes them: `LIVEKIT_UDP_HOST_PORT_RANGE`
+(now `LIVEKIT_UDP_HOST_PORT`), `NEXT_PUBLIC_LIVEKIT_URL` (now `LIVEKIT_PUBLIC_URL`),
+`IMAGE_REGISTRY`, `IMAGE_NAMESPACE`, `THUMBNAIL_*`, `LIVEKIT_RECORDINGS_*`, `*_REVIEW_REFERENCE`,
+`FEATURE_SUBSCRIPTIONS_ENABLED`, `SUBSCRIPTION_*`, `ROBOT_STREAM_KEY_MAX_AGE_DAYS`, `CADVISOR_URL`.
+
+In `docker-compose.override.yml` you can drop `restart`, CPU limits, the `media0` network settings, a
+profile for `livekit-egress`, a `mailpit` you no longer use and an own `render-livekit-config.mjs`: all of that is built in now.
+Keep additions such as `extra_hosts`. A systemd unit that runs `docker compose up` at boot is no
+longer needed either. Run `./ops.sh start` after a change.
+
+The volume of the removed Loki service can be deleted with `docker volume rm`.
 
 An installation that still runs PostgreSQL 16 needs `./scripts/upgrade-postgres-16-to-18.sh` after
 `git pull` and before the update. It copies the database into a new volume, compares the row counts
@@ -124,6 +153,9 @@ BotParty. Set in `.env`:
 NGINX_CONF=./docker/nginx/nginx.conf
 HTTP_HOST_PORT=8080
 ```
+
+It must send the headers `Host`, `X-Real-IP` with the address of the visitor and
+`X-Forwarded-Proto: https`, and reach BotParty from a private address.
 
 **Home network.** Set `LIVEKIT_NODE_IP` to the address of the server, otherwise it announces the
 public address for video.
