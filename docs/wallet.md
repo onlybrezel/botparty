@@ -1,4 +1,4 @@
-# ADR-0007: Wallet, Billing, and Creator Payouts Architecture
+# Credits, donations and payouts
 
 - Date: 2026-05-08
 - Status: Accepted

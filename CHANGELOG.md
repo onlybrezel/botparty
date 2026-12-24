@@ -4,6 +4,30 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 
 ## Unreleased
 
+### For server operators
+
+- Updating from 0.1.3: run `git pull && ./ops.sh update` once. The old `.env` keeps working; `./ops.sh setup` shortens it and saves a copy.
+- Setup asks eight questions instead of twenty. Running it again keeps all passwords and keys.
+- `./ops.sh` has seven commands: `setup`, `start`, `stop`, `update`, `backup`, `restore`, `check`.
+- `restore` really restores a server, also into an empty installation. Backups now contain `.env` and the secrets, encrypted.
+- `update` builds on the server and saves a backup before the database changes.
+- BotParty comes back after a reboot, and starts on servers with fewer than four CPU cores.
+- Certificates are requested and renewed without stopping the website.
+- Recording, OBS cameras and monitoring are optional and off for new installations.
+- LiveKit 1.14.1. The video address no longer needs `/rtc`; the old address keeps working.
+- Settings that had no effect are gone, the retention periods now work.
+- Pictures and recordings are always kept on the server; other S3 storage is no longer supported.
+
+### Removed
+
+- Several API processes, `API_WORKERS` and the performance test matrix.
+- Loki, Promtail and the Grafana dashboard.
+- The approval references in `.env` and the preflight command.
+
+### For developers
+
+- `./check.sh` replaces the GitHub workflows and the PowerShell runner.
+
 ### Added
 
 - MIT license and standard contribution, support, conduct, issue, and pull request files.
@@ -12,10 +36,9 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - Consent-gated first-party product analytics, funnel dashboard, immediate withdrawal deletion, and retention enforcement.
 - Host go-live checklist covering robot connection, video, control, emergency-stop verification, schedule, access policy, and moderation readiness.
 - Full account export, wallet reconciliation views, filters, and CSV export.
-- Prometheus/Alertmanager configuration, dependency-aware readiness, restore drill reporting, queue benchmark, web bundle budgets, and Lighthouse gates.
+- Prometheus/Alertmanager configuration, dependency-aware readiness, web bundle budgets, and Lighthouse gates.
 - Consent-gated field Web Vitals with p75 reporting, route request budgets, and visibility-aware polling limits.
-- A public-production preflight for TLS, pinned image versions, host secret files, external review references, Compose rendering, and high-risk feature activation.
-- Cross-browser functional, accessibility, responsive, visual-regression, and active API-failover coverage for the complete frontend route set.
+- Cross-browser functional, accessibility, responsive, and visual-regression coverage for the complete frontend route set.
 
 ### Changed
 
@@ -36,13 +59,11 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
   runtime and container telemetry refreshes.
 - Account deletion anonymizes identity while preserving required financial records.
 - Navigation, dashboard, staff, settings, session, wallet, room, form, error, empty, mobile, and zoom layouts now use clearer hierarchy and responsive action grouping without removing functions.
-- Release publishing accepts only SemVer tags reachable from `main`, repeats quality and migration gates, and waits on the `production-release` environment.
 
 ### Security
 
 - Global CSRF enforcement, database-backed access-token validation, redirect-safe webhook delivery, login lockout isolation, strict CSP, and payment-only raw-body capture.
 - Production startup now validates required secrets, legal operator data, SMTP, public HTTPS/WSS URLs, provider groups, and feature flags.
-- Public operational starts now require recorded legal, privacy, restore, and alerting acceptance; live billing, payouts, and paid controls require capability-specific evidence.
 - Authentication mutations are never transmitted without a successfully parsed CSRF token, including
   when a canonical page redirect interrupts the initial session bootstrap.
 - Valid CSRF cookies remain stable across browser tabs, malformed values are replaced, and local
