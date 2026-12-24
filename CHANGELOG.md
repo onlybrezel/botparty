@@ -8,6 +8,8 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 
 - New look for the whole site, light and dark. The room has no menu bar any more, so the video is as large as the screen allows, with the line and the chat next to it.
 - On phones, the video, the controls and the chat are on one page instead of behind tabs.
+- Robot football at `/arena`: three against three, live in the browser, without an account. Computer players fill the free places.
+- On phones, the driving controls are directly below the video and no longer cut off at the bottom.
 - The start page shows how many people are waiting, and when an offline robot was last online.
 - Robots with two cameras show both: one large, one in the corner. A click on the small one swaps them, and the button next to the camera names hides it.
 - If one of two cameras shows nothing, the other stays usable and the missing one is requested again.
@@ -19,6 +21,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 ### For server operators
 
 - Updating from 0.1.3: see [Running a server](docs/runbook.md#from-013-or-older). The old `.env` keeps working; `./ops.sh setup` shortens it and saves a copy.
+- New container `arena` for the robot football. It needs about 200 MB of memory and nothing to set up.
 - Setup asks eight questions instead of twenty. Running it again keeps all passwords and keys.
 - `./ops.sh` has seven commands: `setup`, `start`, `stop`, `update`, `backup`, `restore`, `check`.
 - `restore` really restores a server, also into an empty installation. Backups now contain `.env` and the secrets, encrypted.

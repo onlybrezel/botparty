@@ -74,6 +74,12 @@ services:
       - '127.0.0.1:${WEB_HOST_PORT:-3000}:3000'
     command: ['pnpm', '--filter', '@botparty/web', 'dev']
 
+  arena:
+    environment:
+      ARENA_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+    ports:
+      - '127.0.0.1:4177:4177'
+
   # Not needed here: web and API answer directly.
   nginx:
     profiles: ['proxy']

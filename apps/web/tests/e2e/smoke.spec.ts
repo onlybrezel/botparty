@@ -33,3 +33,29 @@ test('settings page is accessible', async ({ page }) => {
   await expect(page).toHaveURL(/\/login/);
   await expect(page.getByLabel('Email')).toBeVisible();
 });
+
+// Without a graphics card the 3D view is far too slow here, so only the connection is tested.
+test('robot football is linked and gives a visitor a robot', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Go to the arena' })).toHaveAttribute('href', '/arena');
+
+  const answer = await page.evaluate(
+    () =>
+      new Promise<{ seat: number; picture: boolean }>((resolve, reject) => {
+        const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/arena/ws`);
+        socket.binaryType = 'arraybuffer';
+        let picture = false;
+        let seat: number | null = null;
+        socket.onerror = () => reject(new Error('no connection to the game'));
+        socket.onopen = () => socket.send(JSON.stringify({ t: 'join' }));
+        socket.onmessage = ({ data }) => {
+          if (typeof data !== 'string') picture = true;
+          else seat = (JSON.parse(data) as { seat?: number | null }).seat ?? seat;
+          if (seat === null || !picture) return;
+          socket.close();
+          resolve({ seat, picture });
+        };
+      }),
+  );
+  expect(answer.seat).toBeGreaterThanOrEqual(0);
+});

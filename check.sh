@@ -181,7 +181,7 @@ if [[ "$FULL" == true && ${#FAILED[@]} == 0 ]]; then
     in_background development ./scripts/smoke-dev-compose.sh
     wait_for_all
   fi
-  docker image rm "botparty-api:$APP_VERSION" "botparty-web:$APP_VERSION" "botparty-web-builder:$APP_VERSION" >/dev/null 2>&1
+  docker image rm "botparty-api:$APP_VERSION" "botparty-web:$APP_VERSION" "botparty-arena:$APP_VERSION" "botparty-web-builder:$APP_VERSION" >/dev/null 2>&1
 fi
 
 finish

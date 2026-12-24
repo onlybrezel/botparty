@@ -490,6 +490,34 @@ services:
         limits:
           memory: 1024M
 
+  # Robot football at /arena. Keeps no data and cannot reach the robots.
+  arena:
+    logging: *default-logging
+    build:
+      context: .
+      dockerfile: docker/arena/Dockerfile
+    image: botparty-arena:${APP_VERSION:-local}
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    environment:
+      ARENA_ORIGINS: ${APP_URL:-https://${DOMAIN:-localhost}}
+    networks:
+      - arena
+    healthcheck:
+      test: ['CMD-SHELL', 'wget --spider -q http://127.0.0.1:4177/health 2>/dev/null || exit 1']
+      interval: 10s
+      timeout: 2s
+      start_period: 10s
+      start_interval: 1s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
   nginx:
     logging: *default-logging
     image: nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
@@ -518,8 +546,13 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
+      # The website also works without the game.
+      arena:
+        condition: service_started
     networks:
-      - frontend
+      frontend:
+        gw_priority: 1
+      arena:
     healthcheck:
       test: ['CMD-SHELL', 'wget --spider -q http://127.0.0.1/api/v1/health/live 2>/dev/null || exit 1']
       interval: 10s
@@ -693,4 +726,7 @@ networks:
     driver: bridge
     internal: true
   frontend:
+    driver: bridge
+  # Only nginx and the game.
+  arena:
     driver: bridge

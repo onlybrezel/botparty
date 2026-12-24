@@ -1,0 +1,30 @@
+{
+  "name": "@botparty/arena",
+  "version": "0.1.3",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build": "pnpm --filter @botparty/shared build && rm -rf dist tsconfig.tsbuildinfo && tsc -p tsconfig.json",
+    "dev": "tsx watch src/main.ts",
+    "start": "node dist/main.js",
+    "lint": "eslint \"src/**/*.ts\" --max-warnings=0",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/*.test.ts",
+    "clean": "rm -rf dist .turbo tsconfig.tsbuildinfo"
+  },
+  "dependencies": {
+    "@botparty/shared": "workspace:*",
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@botparty/eslint-config": "workspace:*",
+    "@botparty/tsconfig": "workspace:*",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "eslint": "^10.17.0",
+    "tsx": "^4.23.0",
+    "typescript": "~6.0.3"
+  }
+}

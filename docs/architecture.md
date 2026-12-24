@@ -15,4 +15,8 @@
   current turn are kept in its memory. Redis holds what must survive a restart, such as an active
   emergency stop, and therefore runs with persistence and `noeviction`.
 
+- **The game runs on its own.** `apps/arena` calculates the robot football, browsers only draw it. It
+  has its own container and network, keeps no data and cannot reach the API, the database or a robot.
+  If it stops, only `/arena` is affected. Matches end when it is restarted.
+
 Credits and payments are switched off by default and described in [wallet.md](wallet.md).
