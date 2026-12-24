@@ -21,11 +21,11 @@ test('rate-limited sign-in shows a useful error without leaving the form', async
   await waitForLoginForm(page);
   await page.getByLabel('Email').fill('viewer@botparty.test');
   await page.getByLabel('Password').fill('E2eDemoPassword!2026');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).click();
 
   await expect(page.locator('form').getByRole('alert')).toContainText('Too many sign-in attempts');
   await expect(page.getByLabel('Email')).toHaveValue('viewer@botparty.test');
-  await expect(page.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled();
 });
 
 test('temporary dashboard failure ends loading and exposes the server message', async ({
@@ -47,7 +47,7 @@ test('temporary dashboard failure ends loading and exposes the server message', 
 
   await page.goto('/dashboard');
   await expect(page.getByText('Robot service is temporarily unavailable.')).toBeVisible();
-  await expect(page.getByText('Loading robots...')).toHaveCount(0);
+  await expect(page.getByText('Loading...')).toHaveCount(0);
 });
 
 test('a failed profile save keeps the entered value and allows a retry', async ({
@@ -56,7 +56,7 @@ test('a failed profile save keeps the entered value and allows a retry', async (
 }) => {
   await signIn(page, 'viewer');
   await page.goto('/settings');
-  const displayName = page.getByLabel('Display Name');
+  const displayName = page.getByLabel('Name', { exact: true });
   await displayName.fill('Unsaved QA Name');
 
   browserIssues.allowHttpError(503, /\/api\/v1\/users\/me$/);
@@ -81,14 +81,14 @@ test('a failed profile save keeps the entered value and allows a retry', async (
     await route.continue();
   });
 
-  await page.getByRole('button', { name: 'Save Profile' }).click();
+  await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByText('Profile service is temporarily unavailable.')).toBeVisible();
   await expect(displayName).toHaveValue('Unsaved QA Name');
-  await page.getByRole('button', { name: 'Save Profile' }).click();
+  await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByText('Profile updated.')).toBeVisible();
 
   await displayName.fill('Vera Viewer');
-  await page.getByRole('button', { name: 'Save Profile' }).click();
+  await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByText('Profile updated.')).toBeVisible();
 });
 
@@ -120,14 +120,17 @@ test('server and gateway failures end dashboard loading with a useful visible me
     if (index === 0) {
       await page.goto('/dashboard');
     } else {
-      await page.getByRole('link', { name: 'Explore', exact: true }).click();
-      await expect(page).toHaveURL(/\/explore$/);
+      await page
+        .getByRole('navigation', { name: 'Main' })
+        .getByRole('link', { name: 'Robots', exact: true })
+        .click();
+      await expect(page).toHaveURL(/\/$/);
       await page.getByRole('button', { name: /open user menu/i }).click();
-      await page.getByRole('link', { name: 'Robots', exact: true }).click();
+      await page.getByRole('link', { name: 'My robots', exact: true }).click();
       await expect(page).toHaveURL(/\/dashboard$/);
     }
     await expect(page.getByText(failure.message)).toBeVisible();
-    await expect(page.getByText('Loading robots...')).toHaveCount(0);
+    await expect(page.getByText('Loading...')).toHaveCount(0);
     await page.waitForLoadState('networkidle');
   }
 });
@@ -138,7 +141,7 @@ test('conflict and validation responses preserve profile edits for correction an
 }) => {
   await signIn(page, 'viewer');
   await page.goto('/settings');
-  const displayName = page.getByLabel('Display Name');
+  const displayName = page.getByLabel('Name', { exact: true });
   await displayName.fill('Profile edit in progress');
 
   browserIssues.allowHttpError(409, /\/api\/v1\/users\/me$/);
@@ -167,13 +170,13 @@ test('conflict and validation responses preserve profile edits for correction an
   });
 
   for (const failure of failures) {
-    await page.getByRole('button', { name: 'Save Profile' }).click();
+    await page.getByRole('button', { name: 'Save name' }).click();
     await expect(page.getByRole('alert').filter({ hasText: failure.message })).toBeVisible();
     await expect(displayName).toHaveValue('Profile edit in progress');
   }
 
   await displayName.fill('Vera Viewer');
-  await page.getByRole('button', { name: 'Save Profile' }).click();
+  await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByText('Profile updated.')).toBeVisible();
 });
 
@@ -184,7 +187,7 @@ test('an offline save keeps profile input and succeeds after the browser reconne
 }) => {
   await signIn(page, 'viewer');
   await page.goto('/settings');
-  const displayName = page.getByLabel('Display Name');
+  const displayName = page.getByLabel('Name', { exact: true });
   await displayName.fill('Offline profile edit');
   await page.waitForLoadState('networkidle');
 
@@ -193,7 +196,7 @@ test('an offline save keeps profile input and succeeds after the browser reconne
   browserIssues.allowRequestFailure(/\/api\/v1\/users\/me$/, offlineErrors);
   browserIssues.allowConsoleError(offlineErrors);
   await context.setOffline(true);
-  await page.getByRole('button', { name: 'Save Profile' }).click();
+  await page.getByRole('button', { name: 'Save name' }).click();
   await expect(
     page.getByRole('alert').filter({
       hasText: 'Cannot reach the service. Check your connection and try again.',
@@ -203,6 +206,6 @@ test('an offline save keeps profile input and succeeds after the browser reconne
 
   await context.setOffline(false);
   await displayName.fill('Vera Viewer');
-  await page.getByRole('button', { name: 'Save Profile' }).click();
+  await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByText('Profile updated.')).toBeVisible();
 });

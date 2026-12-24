@@ -6,7 +6,7 @@ import {
   Logger,
   Inject,
 } from '@nestjs/common';
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { hash, verify } from 'argon2';
 import { PrismaService } from '../prisma/prisma.service';
 type RobotAccessDatabase = {
@@ -37,7 +37,6 @@ const DEFAULT_ACCESS_POLICY: RobotAccessPolicy = {
   video: 'AUTHENTICATED',
   control: 'AUTHENTICATED',
   chat: 'AUTHENTICATED',
-  estop: 'AUTHENTICATED',
 };
 
 const DEFAULT_STREAM_POLICY: RobotStreamPolicy = {
@@ -161,7 +160,7 @@ export class RobotAccessService implements OnModuleDestroy {
       Boolean(input.requesterUserId) &&
       (isOwner || isStaff || robot.allowedUsers.some((entry) => entry.userId === input.requesterUserId));
 
-    if (robot.visibility === 'PRIVATE' && !isOwner && !isStaff) {
+    if ((robot.visibility === 'PRIVATE' || robot.takenOffline) && !isOwner && !isStaff) {
       throw new NotFoundException('Robot not found');
     }
 
@@ -173,11 +172,12 @@ export class RobotAccessService implements OnModuleDestroy {
       const password = input.password?.trim() ?? '';
       if (!password) throw new ForbiddenException('Password required');
 
-      const matches = robot.accessPassword
+      const verified = robot.accessPassword
         ? await this._verifyStoredPassword(robot.id, password, robot.accessPassword)
-        : false;
+        : null;
 
-      if (!matches) throw new ForbiddenException('Invalid room password');
+      if (!verified) throw new ForbiddenException('Wrong password');
+      robot.accessPassword = verified;
     }
 
     if (robot.accessMode === 'LINK_ONLY' && !isOwner && !isStaff) {
@@ -193,7 +193,7 @@ export class RobotAccessService implements OnModuleDestroy {
 
     await this.redis.set(
       this._roomAccessKey(token),
-      JSON.stringify({ robotId: robot.id, actorId }),
+      JSON.stringify({ robotId: robot.id, actorId, key: this._accessKeyHash(robot) }),
       'EX',
       60 * 60,
     );
@@ -217,31 +217,31 @@ export class RobotAccessService implements OnModuleDestroy {
       Boolean(requesterUserId) &&
       (isOwner || isStaff || robot.allowedUsers.some((entry) => entry.userId === requesterUserId));
 
-    if (robot.visibility === 'PRIVATE') return isOwner || isStaff;
-    if (robot.accessMode === 'ALLOWED_USERS' && isAllowedUser) return true;
-    if (robot.accessMode === 'LINK_ONLY' && (isOwner || isStaff)) return true;
-    if (robot.accessMode === 'PASSWORD' && (isOwner || isStaff)) return true;
+    if (isOwner || isStaff) return true;
+    if (robot.visibility === 'PRIVATE' || robot.takenOffline) return false;
+    if (robot.accessMode === 'ALLOWED_USERS') return isAllowedUser;
+    if (robot.accessMode !== 'PASSWORD' && robot.accessMode !== 'LINK_ONLY') return true;
 
-    const requiresGrant =
-      robot.accessMode === 'PASSWORD' ||
-      robot.accessMode === 'ALLOWED_USERS' ||
-      robot.accessMode === 'LINK_ONLY';
+    const grant = await this._readGrant(input.robotId, input.roomAccessToken);
+    // A new password or invite link ends the access given out with the old one.
+    if (!grant || grant.key !== this._accessKeyHash(robot)) return false;
 
-    if (!requiresGrant) return true;
-    const grant = await this.resolveRoomAccessActorId(input.robotId, input.roomAccessToken);
-    if (!grant) return false;
-
-    if (grant === input.actorId) {
+    if (grant.actorId === input.actorId) {
       return true;
     }
 
     // For guests, treat a valid room access grant as authoritative identity.
-    const requesterIsGuest = input.actorId.startsWith('guest:');
-    const grantIsGuest = grant.startsWith('guest:');
-    return requesterIsGuest && grantIsGuest;
+    return input.actorId.startsWith('guest:') && grant.actorId.startsWith('guest:');
   }
 
   async resolveRoomAccessActorId(robotId: string, roomAccessToken?: string): Promise<string | null> {
+    return (await this._readGrant(robotId, roomAccessToken))?.actorId ?? null;
+  }
+
+  private async _readGrant(
+    robotId: string,
+    roomAccessToken?: string,
+  ): Promise<{ actorId: string; key: unknown } | null> {
     if (!roomAccessToken) {
       return null;
     }
@@ -259,7 +259,7 @@ export class RobotAccessService implements OnModuleDestroy {
       ) {
         return null;
       }
-      return parsed['actorId'];
+      return { actorId: parsed['actorId'], key: parsed['key'] };
     } catch {
       return null;
     }
@@ -299,6 +299,7 @@ export class RobotAccessService implements OnModuleDestroy {
           id: true,
           ownerId: true,
           visibility: true,
+          takenOffline: true,
           accessMode: true,
           accessPassword: true,
           inviteCode: true,
@@ -319,6 +320,7 @@ export class RobotAccessService implements OnModuleDestroy {
         id: true,
         ownerId: true,
         visibility: true,
+        takenOffline: true,
         accessMode: true,
         accessPassword: true,
         inviteCode: true,
@@ -346,7 +348,6 @@ export class RobotAccessService implements OnModuleDestroy {
       video: this._readAccessValue(access.video),
       control: this._readAccessValue(access.control),
       chat: this._readAccessValue(access.chat),
-      estop: this._readAccessValue(access.estop),
     };
   }
 
@@ -385,18 +386,30 @@ export class RobotAccessService implements OnModuleDestroy {
     return 'AUTHENTICATED';
   }
 
-  private async _verifyStoredPassword(robotId: string, password: string, stored: string): Promise<boolean> {
+  /** Returns the stored hash when the password is right. */
+  private async _verifyStoredPassword(
+    robotId: string,
+    password: string,
+    stored: string,
+  ): Promise<string | null> {
     try {
-      return await verify(stored, password);
+      return (await verify(stored, password)) ? stored : null;
     } catch {
-      if (stored !== password) return false;
-      await this.prisma.robot.update({
-        where: { id: robotId },
-        data: { accessPassword: await hash(password, { type: 2 }) },
-      });
+      if (stored !== password) return null;
+      const accessPassword = await hash(password, { type: 2 });
+      await this.prisma.robot.update({ where: { id: robotId }, data: { accessPassword } });
       this.logger.warn(`Migrated legacy plaintext room password for robot ${robotId}`);
-      return true;
+      return accessPassword;
     }
+  }
+
+  private _accessKeyHash(robot: {
+    accessMode: string;
+    accessPassword: string | null;
+    inviteCode: string | null;
+  }): string {
+    const secret = robot.accessMode === 'PASSWORD' ? robot.accessPassword : robot.inviteCode;
+    return createHash('sha256').update(`${robot.accessMode}:${secret ?? ''}`).digest('hex');
   }
 
   private _roomAccessKey(token: string): string {

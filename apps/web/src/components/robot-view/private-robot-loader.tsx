@@ -1,102 +1,67 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { RobotPublic } from '@botparty/shared';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
+import { loginPath } from '@/lib/next-path';
+import { canonicalRobotPath } from '@/lib/robot-route';
 import { useAuth } from '@/lib/store';
-import { OfflineRobotView } from '@/components/robot-view/offline-robot-view';
-import { OnlineRobotViewLoader } from '@/components/robot-view/online-robot-view-loader';
-import { RobotRoomSkeleton } from '@/components/robot-view/robot-room-skeleton';
-
-function canonicalRobotPath(robot: RobotPublic): string {
-  return `/robot/${robot.owner.username}/${robot.slug}`;
-}
+import { OfflineRobotView } from './offline-robot-view';
+import { OnlineRobotViewLoader } from './online-robot-view-loader';
+import { RobotRoomSkeleton } from './robot-room-skeleton';
+import { RoomMessage } from './room-message';
 
 type Props = {
   slug: string;
   username?: string | null;
 };
 
+/** For robots the public lookup does not show: private ones, and names that do not exist. */
 export function PrivateRobotLoader({ slug, username = null }: Props) {
   const router = useRouter();
   const { accessToken, hasHydrated } = useAuth();
   const [robot, setRobot] = useState<RobotPublic | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!hasHydrated) {
-      return;
-    }
-
-    if (!accessToken) {
-      setLoading(false);
-      setError('Sign in to access this private robot.');
-      return;
-    }
+    if (!hasHydrated || !accessToken) return;
 
     let active = true;
     api.setToken(accessToken);
-
     const request = username
       ? api.robots.getPrivateRobot(username, slug)
       : api.robots.getPrivateRobotBySlug(slug);
-
     request
       .then((result) => {
         if (!active) return;
         setRobot(result);
         setError(null);
-
-        const target = canonicalRobotPath(result);
         if (username !== result.owner.username || slug !== result.slug) {
-          router.replace(target);
+          router.replace(canonicalRobotPath(result));
         }
       })
-      .catch((err) => {
+      .catch((caught: unknown) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'Private robot could not be loaded.');
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
+        const notFound =
+          caught instanceof ApiError && caught.status >= 400 && caught.status < 500 && caught.status !== 429;
+        setError(notFound ? 'Robot not found or private.' : 'The robot could not be loaded. Reload the page.');
       });
-
     return () => {
       active = false;
     };
   }, [accessToken, hasHydrated, router, slug, username]);
 
-  if (loading) {
-    return <RobotRoomSkeleton />;
+  if (hasHydrated && !accessToken) {
+    const path = [username, slug].filter(Boolean).map((part) => encodeURIComponent(part ?? '')).join('/');
+    return <RoomMessage text="Robot not found or private." signInHref={loginPath(`/robot/${path}`)} />;
   }
-
-  if (!robot) {
-    return (
-      <div className="mx-auto min-h-[calc(100svh-4rem)] max-w-3xl px-4 py-10">
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-6">
-          <h1 className="text-xl font-bold">Private robot</h1>
-          <p className="mt-2 text-sm text-[var(--muted-foreground)]">
-            {error ?? 'This robot is not available.'}
-          </p>
-          {!accessToken && (
-            <Link
-              href="/login"
-              prefetch={false}
-              className="mt-4 inline-flex rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white"
-            >
-              Sign in
-            </Link>
-          )}
-        </div>
-      </div>
+  if (robot) {
+    return robot.status === 'ONLINE' || robot.status === 'BUSY' ? (
+      <OnlineRobotViewLoader robot={robot} />
+    ) : (
+      <OfflineRobotView robot={robot} />
     );
   }
-
-  return robot.status === 'ONLINE' || robot.status === 'BUSY'
-    ? <OnlineRobotViewLoader robot={robot} />
-    : <OfflineRobotView robot={robot} />;
+  return error ? <RoomMessage text={error} /> : <RobotRoomSkeleton />;
 }

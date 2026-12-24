@@ -1,27 +1,12 @@
-import { BadRequestException, Injectable, PipeTransform } from '@nestjs/common';
-import type { ZodIssue, ZodTypeAny } from 'zod';
-
-function formatIssues(issues: ZodIssue[]) {
-  return issues.map((issue) => ({
-    path: issue.path.join('.'),
-    message: issue.message,
-    code: issue.code,
-  }));
-}
+import { Injectable, PipeTransform } from '@nestjs/common';
+import type { ZodType } from 'zod';
+import { parseInput } from './input-error';
 
 @Injectable()
-export class ZodValidationPipe<TSchema extends ZodTypeAny> implements PipeTransform {
-  constructor(private readonly schema: TSchema) {}
+export class ZodValidationPipe<T> implements PipeTransform {
+  constructor(private readonly schema: ZodType<T>) {}
 
-  transform(value: unknown) {
-    const parsed = this.schema.safeParse(value);
-    if (parsed.success) {
-      return parsed.data;
-    }
-
-    throw new BadRequestException({
-      message: 'Validation failed',
-      errors: formatIssues(parsed.error.issues),
-    });
+  transform(value: unknown): T {
+    return parseInput(this.schema, value);
   }
 }

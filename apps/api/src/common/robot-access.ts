@@ -18,17 +18,3 @@ export function assertRobotOwner(
   if (!robot) throw new NotFoundException('Robot not found');
   if (robot.ownerId !== userId) throw new NotFoundException('Robot not found');
 }
-
-/**
- * Conceals foreign robots unless the user is the owner or site staff.
- */
-export function assertStaffOrRobotOwner(
-  robot: { id: string; ownerId: string } | null | undefined,
-  user: { id: string; role: string } | null | undefined,
-) {
-  if (!robot) throw new NotFoundException('Robot not found');
-  if (!user) throw new NotFoundException('User not found');
-  if (robot.ownerId !== user.id && !isStaffRole(user.role)) {
-    throw new NotFoundException('Robot not found');
-  }
-}

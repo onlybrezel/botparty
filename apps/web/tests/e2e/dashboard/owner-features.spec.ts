@@ -1,90 +1,63 @@
 import { signIn } from '../support/auth';
 import { expect, test } from '../support/fixtures';
 
-test('robot owners can operate controls, access rules, media, ingress, and webhooks through the dashboard', async ({
+test('robot owners can manage people, buttons, the picture, cameras, webhooks and the connection code', async ({
   page,
 }) => {
+  const project = test.info().project.name;
   await signIn(page, 'owner');
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: 'Open dashboard for Owner Test Robot' }).click();
-  await expect(page.getByLabel('Robot Name')).toHaveValue('Owner Test Robot');
+  const panel = page.getByRole('tabpanel');
+  await expect(panel.getByLabel('Name', { exact: true })).toHaveValue('Owner Test Robot');
 
-  await page.getByRole('button', { name: 'Open OBS connection help' }).click();
-  const obsDialog = page.getByRole('dialog', { name: 'OBS low-latency setup' });
-  await expect(obsDialog).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(obsDialog).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Open OBS connection help' })).toBeFocused();
+  await panel.getByLabel('Who can enter').selectOption('PEOPLE');
+  await panel.getByLabel('Add a person').fill('e2e_viewer');
+  await panel.getByRole('button', { name: 'Add', exact: true }).click();
+  await panel.getByRole('button', { name: 'Remove e2e_viewer' }).click();
+  await expect(panel.getByRole('button', { name: 'Remove e2e_viewer' })).toHaveCount(0);
 
-  await page.getByLabel('Room access').selectOption('ALLOWED_USERS');
-  const allowedUsername = page.getByLabel('Username to allow');
-  await allowedUsername.fill('e2e_viewer');
-  await allowedUsername.locator('..').getByRole('button', { name: 'Add' }).click();
-  await expect(page.getByText('@e2e_viewer')).toBeVisible();
-  await page
-    .getByText('@e2e_viewer')
-    .locator('..')
-    .locator('..')
-    .getByRole('button', { name: 'Remove' })
-    .click();
-  await expect(page.getByText('@e2e_viewer')).toHaveCount(0);
-  await page.getByLabel('Room access').selectOption('PUBLIC');
+  await panel.getByLabel('Picture file').setInputFiles('public/brand/favicon-32x32.png');
+  const picture = panel.getByRole('img', { name: 'Picture of Owner Test Robot' });
+  await expect(picture).toBeVisible();
+  await panel.getByRole('button', { name: 'Remove picture' }).click();
+  await expect(picture).toHaveCount(0);
 
-  const controlLabel = `QA Horn ${test.info().project.name}`;
-  const updatedControlLabel = `${controlLabel} Updated`;
-  await page.getByLabel('Control label').first().fill(controlLabel);
-  await page.getByLabel('Control command').first().fill('qa_horn');
-  await page.getByRole('button', { name: 'Add control button' }).click();
-  let controlRow = page.getByRole('group', { name: `Control ${controlLabel}` });
-  await expect(controlRow).toContainText('Enabled');
-  await controlRow.getByRole('button', { name: 'Disable' }).click();
-  await expect(controlRow).toContainText('Disabled');
-  await controlRow.getByRole('button', { name: 'Enable' }).click();
-  await controlRow.getByRole('button', { name: 'Edit' }).click();
-  await page.getByLabel('Control label').nth(1).fill(updatedControlLabel);
-  await page.getByRole('button', { name: 'Save control button' }).click();
-  controlRow = page.getByRole('group', { name: `Control ${updatedControlLabel}` });
-  await expect(controlRow).toContainText('qa_horn');
-
+  await page.getByRole('tab', { name: 'Controls' }).click();
+  const label = `QA Horn ${project}`;
+  await panel.getByRole('button', { name: 'Add button' }).click();
+  await panel.getByLabel('Text', { exact: true }).fill(label);
+  await panel.getByLabel('Command', { exact: true }).fill('qa_horn');
+  await panel.getByRole('button', { name: 'Save button' }).click();
+  await panel.getByRole('button', { name: `Move ${label} up` }).click();
+  await expect(panel.getByRole('button', { name: `Move ${label} down` })).toBeEnabled();
+  await panel.getByRole('button', { name: `Edit ${label}` }).click();
+  await panel.getByLabel('Text', { exact: true }).fill(`${label} 2`);
+  await panel.getByRole('button', { name: 'Save button' }).click();
   page.once('dialog', async (dialog) => dialog.accept());
-  await controlRow.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText(updatedControlLabel, { exact: true })).toHaveCount(0);
+  await panel.getByRole('button', { name: `Delete ${label} 2` }).click();
+  await expect(panel.getByText(`${label} 2`, { exact: true })).toHaveCount(0);
 
-  const thumbnailInput = page.locator('input[type="file"][accept*="image/png"]');
-  await thumbnailInput.setInputFiles('public/brand/favicon-32x32.png');
-  await expect(
-    page.locator('[role="status"]').filter({ hasText: 'Thumbnail uploaded.' }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Remove thumbnail for Owner Test Robot' }).click();
-  await expect(
-    page.locator('[role="status"]').filter({ hasText: 'Thumbnail removed.' }),
-  ).toBeVisible();
-
-  await page.getByLabel('Camera ID').fill(`qa-${test.info().project.name}`);
-  await page.getByLabel('Camera display label').fill('QA camera');
-  await page.getByRole('button', { name: 'Add external camera ingress' }).click();
-  const cameraId = `qa-${test.info().project.name}`;
-  await expect(page.getByText(cameraId, { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Advanced' }).click();
+  const camera = `qa-${project}`;
+  await panel.getByLabel('Camera name').fill(camera);
+  await panel.getByRole('button', { name: 'Add camera' }).click();
+  await expect(panel.getByText(camera, { exact: true })).toBeVisible();
   page.once('dialog', async (dialog) => dialog.accept());
-  await page.getByRole('button', { name: `Delete ingress for ${cameraId} camera` }).click();
-  await expect(page.getByText(cameraId, { exact: true })).toHaveCount(0);
+  await panel.getByRole('button', { name: `Delete camera ${camera}` }).click();
+  await expect(panel.getByText(camera, { exact: true })).toHaveCount(0);
 
-  const webhookUrl = `https://example.com/botparty/${test.info().project.name}`;
-  await page.getByLabel('Delivery URL').fill(webhookUrl);
-  await page.getByRole('button', { name: 'Create webhook' }).click();
-  await expect(page.getByText('Copy this signing secret now')).toBeVisible();
-  const webhookHeader = page.getByText(webhookUrl).locator('..').locator('..');
+  const webhookUrl = `https://example.com/botparty/${project}`;
+  await panel.getByLabel('Webhook address').fill(webhookUrl);
+  await panel.getByRole('button', { name: 'Add webhook' }).click();
+  await expect(panel.getByText('This secret is shown only once.')).toBeVisible();
   page.once('dialog', async (dialog) => dialog.accept());
-  await webhookHeader.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText(webhookUrl)).toHaveCount(0);
+  await panel.getByRole('button', { name: `Delete webhook ${webhookUrl}` }).click();
+  await expect(panel.getByText(webhookUrl)).toHaveCount(0);
 
   page.once('dialog', async (dialog) => {
-    expect(dialog.message()).toContain('Generate a new claim token');
+    expect(dialog.message()).toContain('Create a new connection code');
     await dialog.accept();
   });
-  await page.getByRole('button', { name: 'Regenerate token' }).click();
-  await expect(
-    page.getByText('Claim token regenerated. Update config.yaml before restarting the client.'),
-  ).toBeVisible();
-  await expect(page.getByText('Not available')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'New connection code' }).click();
+  await expect(panel.getByText('This code is shown only once.')).toBeVisible();
 });

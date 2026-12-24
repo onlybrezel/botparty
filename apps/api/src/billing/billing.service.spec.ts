@@ -11,8 +11,6 @@ describe('BillingService', () => {
       provider: 'stripe',
       providerRef: 'provider-ref-1',
       providerPaymentRef: null,
-      providerSubscriptionRef: null,
-      providerCustomerRef: null,
       packageId: 'starter',
       amountCents: 499,
       currency: 'EUR',
@@ -32,9 +30,7 @@ describe('BillingService', () => {
       intentId: intent.id,
       providerRef: intent.providerRef,
       paymentRef: null,
-      subscriptionRef: null,
       relatedProviderRef: null,
-      customerRef: null,
       amountCents: intent.amountCents,
       currency: intent.currency,
       rawPayload: { id: 'evt-1' },
@@ -108,12 +104,11 @@ describe('BillingService', () => {
     return { service, tx, prisma, wallet, stripe, paypal, config, features, notifications };
   }
 
-  it('hides packages when billing is disabled and never advertises subscriptions', () => {
+  it('hides packages when billing is disabled', () => {
     const { service, features } = build();
     expect(service.listPackages()).not.toHaveLength(0);
     features.isEnabled.mockReturnValue(false);
     expect(service.listPackages()).toEqual([]);
-    expect(service.listSubscriptionPlans()).toEqual([]);
   });
 
   it('normalizes stored webhook events for staff review', async () => {
@@ -179,11 +174,6 @@ describe('BillingService', () => {
   ])('rejects invalid checkout input %#', async (partial, errorType) => {
     const { service } = build();
     await expect(service.createCheckout({ userId: 'user-1', termsVersion: 'v1', immediateDeliveryConsent: true, ...partial })).rejects.toBeInstanceOf(errorType);
-  });
-
-  it('keeps subscriptions unavailable', async () => {
-    const { service } = build();
-    await expect(service.createSubscriptionCheckout({ userId: 'u', provider: 'stripe', planId: 'p' })).rejects.toThrow('Subscriptions are not available');
   });
 
   it('credits a completed event atomically', async () => {

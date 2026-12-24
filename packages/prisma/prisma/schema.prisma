@@ -50,9 +50,6 @@ enum RobotStatus {
 enum TransactionType {
   DEPOSIT
   WITHDRAWAL
-  PRIORITY_QUEUE
-  FEATURED_ROBOT
-  BATTLE_ENTRY
   REWARD
   BUTTON_SPEND
   BUTTON_PAYOUT
@@ -73,11 +70,6 @@ enum BillingIntentStatus {
   REFUNDED
   CHARGEBACK
   CANCELED
-}
-
-enum BillingPurchaseType {
-  ONE_TIME
-  SUBSCRIPTION
 }
 
 enum PayoutRequestStatus {
@@ -108,8 +100,6 @@ enum PayoutDestinationType {
 enum ControlCommandStatus {
   PENDING
   ACKED
-  NACKED
-  TIMED_OUT
   COMPENSATED
 }
 
@@ -124,6 +114,11 @@ enum ControlButtonAccess {
   QUEUE_TURN // Only the active controller
   MODERATOR
   OWNER
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
 }
 
 enum ModerationActionType {
@@ -153,8 +148,6 @@ model User {
   tokenVersion              Int       @default(0) // For refresh token invalidation
   isActive                  Boolean   @default(true)
   emailVerified             Boolean   @default(false) // existing users are backfilled true in migration; new users default to unverified
-  emailVerificationToken    String?   @unique @db.VarChar(64)
-  emailVerificationExpiry   DateTime?
   lastLoginAt               DateTime?
   deletedAt                 DateTime?
   legalAcceptedAt           DateTime?
@@ -185,6 +178,9 @@ model User {
   controlCommands        ControlCommand[]
   notificationPreference NotificationPreference?
   notifications          Notification[]
+  reportsSent            Report[]                @relation("ReportReporter")
+  reportsReceived        Report[]                @relation("ReportUser")
+  reportsResolved        Report[]                @relation("ReportResolver")
 
   @@index([email])
   @@index([username])
@@ -205,53 +201,35 @@ model Robot {
   status       RobotStatus @default(OFFLINE)
 
   // ─── Access & Visibility ───────────────────────────
-  visibility     RobotVisibility @default(PUBLIC)
+  visibility     RobotVisibility @default(PRIVATE)
   accessMode     RobotAccessMode @default(OPEN)
   accessPassword String?         @db.VarChar(255) // Hashed
   inviteCode     String?         @unique @db.VarChar(32)
+  takenOffline   Boolean         @default(false) // Set by staff; hides and disconnects the robot
 
   // ─── Queue Settings ────────────────────────────────
-  queueMode      QueueMode @default(FIRST_COME)
-  maxTurnTime    Int       @default(60000) // ms
-  maxViewers     Int       @default(1000)
-  maxControllers Int       @default(10)
+  queueMode   QueueMode @default(FIRST_COME)
+  maxTurnTime Int       @default(60000) // ms
 
-  // ─── Streaming ─────────────────────────────────────
-  streamKeyHash      String  @unique @db.VarChar(64)
-  claimTokenHash     String  @unique @db.VarChar(64)
-  deviceTokenVersion Int     @default(0)
-  livekitRoom        String? @db.VarChar(128)
-
-  // ─── Schedule ──────────────────────────────────────
-  scheduleStart DateTime? // Zeitfenster Start
-  scheduleEnd   DateTime? // Zeitfenster Ende
-  timezone      String    @default("UTC") @db.VarChar(64)
-
-  // ─── Features ──────────────────────────────────────
-  isFeatured      Boolean @default(false)
-  recordSessions  Boolean @default(false)
-  aiAssistEnabled Boolean @default(false)
-  ros2Enabled     Boolean @default(false)
-  swarmGroupId    String? @db.Uuid
+  // ─── Device ────────────────────────────────────────
+  claimTokenHash     String @unique @db.VarChar(64)
+  deviceTokenVersion Int    @default(0)
 
   // ─── Stats (denormalized for performance) ──────────
   viewerCount   Int @default(0)
   totalSessions Int @default(0)
-  totalViewers  Int @default(0)
 
   // ─── Meta ──────────────────────────────────────────
-  tags         String[]  @default([])
-  metadata     Json? // Flexible extra config
-  lastOnlineAt DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  tags                  String[]  @default([])
+  metadata              Json? // Flexible extra config
+  lastOnlineAt          DateTime?
+  emergencyStopTestedAt DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 
   // ─── Owner ─────────────────────────────────────────
   ownerId String @db.Uuid
   owner   User   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-
-  // ─── Swarm Group ───────────────────────────────────
-  swarmGroup SwarmGroup? @relation(fields: [swarmGroupId], references: [id])
 
   // Relations
   sessions          Session[]
@@ -264,13 +242,14 @@ model Robot {
   moderationEntries RobotModerationEntry[]
   recordings        Recording[]
   commandExecutions ControlCommand[]
+  reports           Report[]
 
   @@index([ownerId])
   @@index([status])
   @@index([visibility, status])
   @@index([visibility, createdAt(sort: Desc)])
   @@index([visibility, totalSessions(sort: Desc), viewerCount(sort: Desc), createdAt(sort: Desc)])
-  @@index([visibility, isFeatured(sort: Desc), viewerCount(sort: Desc), createdAt(sort: Desc)])
+  @@index([visibility, viewerCount(sort: Desc), createdAt(sort: Desc)])
   @@index([slug])
   @@map("robots")
 }
@@ -332,8 +311,6 @@ model BillingIntent {
   providerRef                String?             @db.VarChar(128) // checkout/session/order/intent id once known
   providerCustomerRef        String?             @db.VarChar(128)
   providerPaymentRef         String?             @db.VarChar(128)
-  providerSubscriptionRef    String?             @db.VarChar(128)
-  purchaseType               BillingPurchaseType @default(ONE_TIME)
   packageId                  String              @db.VarChar(64)
   amountCents                Int
   currency                   String              @db.VarChar(8)
@@ -350,8 +327,7 @@ model BillingIntent {
 
   @@unique([provider, providerRef])
   @@unique([provider, providerPaymentRef])
-  @@unique([provider, providerSubscriptionRef])
-  @@index([userId, purchaseType, status])
+  @@index([userId, status])
   @@index([status, createdAt])
   @@map("billing_intents")
 }
@@ -431,10 +407,8 @@ model Session {
   startedAt     DateTime      @default(now())
   endedAt       DateTime?
   durationMs    Int?
-  recordingUrl  String?       @db.VarChar(512)
   peakViewers   Int           @default(0)
   totalCommands Int           @default(0)
-  avgLatencyMs  Float?
   metadata      Json?
   createdAt     DateTime      @default(now())
   recordings    Recording[]
@@ -556,22 +530,6 @@ model StorageDeletionTask {
 }
 
 // ═════════════════════════════════════════════════════
-// SWARM GROUP (Multi-Robot Control)
-// Reserved for roadmap-capability grouping. See ADR-0005.
-// ═════════════════════════════════════════════════════
-
-model SwarmGroup {
-  id          String   @id @default(uuid()) @db.Uuid
-  name        String   @db.VarChar(64)
-  description String?  @db.VarChar(500)
-  robots      Robot[]
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  @@map("swarm_groups")
-}
-
-// ═════════════════════════════════════════════════════
 // ANALYTICS
 // ═════════════════════════════════════════════════════
 
@@ -651,13 +609,11 @@ model RobotWebhook {
   url             String    @db.VarChar(1024)
   secret          String    @db.VarChar(512)
   events          String[]  @default([])
-  isActive        Boolean   @default(true)
   lastTriggeredAt DateTime?
   lastStatusCode  Int?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  @@index([robotId, isActive])
   @@index([robotId, createdAt])
   @@map("robot_webhooks")
 }
@@ -691,8 +647,8 @@ model ControlButton {
 
 model ControlCommand {
   id             String               @id @db.Uuid
-  robotId        String               @db.Uuid
-  robot          Robot                @relation(fields: [robotId], references: [id], onDelete: Restrict)
+  robotId        String?              @db.Uuid // Kept for the ledger after the robot is deleted
+  robot          Robot?               @relation(fields: [robotId], references: [id], onDelete: SetNull)
   userId         String               @db.Uuid
   user           User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
   buttonId       String?              @db.Uuid
@@ -738,4 +694,28 @@ model RobotModerationEntry {
   @@index([robotId, action, isActive])
   @@index([expiresAt])
   @@map("robot_moderation_entries")
+}
+
+// ═════════════════════════════════════════════════════
+// REPORTS (Sent by viewers, handled by staff)
+// ═════════════════════════════════════════════════════
+
+model Report {
+  id           String       @id @default(uuid()) @db.Uuid
+  reporterId   String?      @db.Uuid
+  reporter     User?        @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  robotId      String?      @db.Uuid
+  robot        Robot?       @relation(fields: [robotId], references: [id], onDelete: SetNull)
+  userId       String?      @db.Uuid
+  user         User?        @relation("ReportUser", fields: [userId], references: [id], onDelete: SetNull)
+  reason       String       @db.VarChar(64)
+  details      String?      @db.VarChar(1000)
+  status       ReportStatus @default(OPEN)
+  resolvedAt   DateTime?
+  resolvedById String?      @db.Uuid
+  resolvedBy   User?        @relation("ReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime     @default(now())
+
+  @@index([status, createdAt])
+  @@map("reports")
 }

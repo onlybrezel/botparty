@@ -49,8 +49,12 @@ export class UsersApi {
     }>('/users/me/export', { method: 'POST', body: JSON.stringify({ password }) });
   }
 
-  async deleteMe() {
-    return this.req('/users/me', { method: 'DELETE', expectNoContent: true });
+  async deleteMe(password: string) {
+    return this.req('/users/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+      expectNoContent: true,
+    });
   }
 
   async getAdminUsers(params?: { q?: string; limit?: number }) {

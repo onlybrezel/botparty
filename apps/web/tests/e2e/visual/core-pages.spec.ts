@@ -13,8 +13,8 @@ test('public desktop pages remain visually stable in light and dark themes', asy
   await expect(page).toHaveScreenshot('reset-password-missing-token-light.png', { fullPage: true });
 
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
-  await page.goto('/explore');
-  await expect(page).toHaveScreenshot('explore-desktop-dark.png', { fullPage: true });
+  await page.goto('/');
+  await expect(page).toHaveScreenshot('home-desktop-dark.png', { fullPage: true });
 });
 
 test('mobile navigation and login remain visually stable', async ({ page }) => {
@@ -33,13 +33,11 @@ test('owner dashboard and admin console remain visually stable', async ({ page }
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await signIn(page, 'owner');
   await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'Owner Test Robot', level: 1 })).toBeVisible();
   await expect(page).toHaveScreenshot('owner-dashboard-desktop-dark.png', { fullPage: true });
-  await page.getByRole('button', { name: 'Open dashboard for Owner Test Robot' }).click();
-  await expect(page.getByLabel('Robot Name')).toBeVisible();
-  await expect(page).toHaveScreenshot('owner-dashboard-selected-desktop-dark.png');
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page).toHaveScreenshot('owner-dashboard-selected-mobile-dark.png');
+  await expect(page).toHaveScreenshot('owner-dashboard-mobile-dark.png');
   await page.setViewportSize({ width: 1440, height: 900 });
 
   await page.goto('/settings');
@@ -48,24 +46,15 @@ test('owner dashboard and admin console remain visually stable', async ({ page }
   await expect(page).toHaveScreenshot('notifications-dialog-desktop-dark.png');
   await page.keyboard.press('Escape');
 
-  await page.goto('/sessions');
-  await expect(page.locator('article').first()).toBeVisible();
-  await expect(page).toHaveScreenshot('owner-sessions-large-desktop-dark.png', { fullPage: true });
-
   await signOut(page);
   await signIn(page, 'admin');
   await page.goto('/mod');
-  // The moderation overview waits for its runtime-health request before it
-  // renders. In the Docker test environment that request can legitimately
-  // consume the API's five-second upstream timeout.
-  await expect(page.getByRole('heading', { name: 'Moderation', level: 1 })).toBeVisible({
-    timeout: 15_000,
-  });
-  await expect(page).toHaveScreenshot('admin-moderation-desktop-dark.png', {
-    fullPage: true,
-    mask: [page.getByText(/^Updated /)],
-    maskColor: '#09090b',
-  });
+  await page
+    .getByRole('navigation', { name: 'Moderation sections' })
+    .getByRole('button', { name: 'Robots' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Edit Owner Test Robot' })).toBeVisible();
+  await expect(page).toHaveScreenshot('admin-moderation-desktop-dark.png', { fullPage: true });
 });
 
 test('empty signed-in dashboard remains visually intentional', async ({ page }) => {
@@ -73,6 +62,7 @@ test('empty signed-in dashboard remains visually intentional', async ({ page }) 
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
   await signIn(page, 'viewer');
   await page.goto('/dashboard');
+  await expect(page.getByText('No robots yet.')).toBeVisible();
   await expect(page).toHaveScreenshot('viewer-dashboard-empty-desktop-dark.png', {
     fullPage: true,
   });

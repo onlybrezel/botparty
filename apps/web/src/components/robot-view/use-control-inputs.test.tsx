@@ -1,13 +1,8 @@
 import { act, fireEvent, renderHook } from '@testing-library/react';
-import { useState } from 'react';
-import {
-  useControlKeyboard,
-  useGamepadControl,
-  useHeldControlRepeater,
-} from './use-control-inputs';
+import { useControlKeyboard, useGamepadControl, useHeldControls } from './use-control-inputs';
 import type { ControlButton } from './types';
 
-const forwardButton: ControlButton = {
+const forward: ControlButton = {
   id: 'button-forward',
   label: 'Forward',
   command: 'forward',
@@ -19,249 +14,201 @@ const forwardButton: ControlButton = {
   position: 0,
   color: null,
 };
+// The owner changed the key; the arrow still has to find it by its command.
+const left: ControlButton = { ...forward, id: 'button-left', command: 'left', hotKey: 'q' };
+const horn: ControlButton = { ...forward, id: 'button-horn', command: 'horn', hotKey: 'h' };
+const BUTTONS = [forward, left, horn];
+const NO_BUTTONS: ControlButton[] = [];
 
-const customButton: ControlButton = {
-  ...forwardButton,
-  id: 'button-horn',
-  label: 'Horn',
-  command: 'horn',
-  hotKey: 'h',
-  access: 'EVERYONE',
-  position: 1,
-};
-
-const releasedGamepadButton = (): GamepadButton => ({ pressed: false, touched: false, value: 0 });
-
-function createGamepad({
-  axes = [],
-  buttons = [],
-  connected = true,
-}: {
-  axes?: number[];
-  buttons?: GamepadButton[];
-  connected?: boolean;
-} = {}): Gamepad {
-  return {
-    axes,
-    buttons,
-    connected,
-    id: 'test-gamepad',
-    index: 0,
-    mapping: 'standard',
-    timestamp: 0,
-    vibrationActuator: {
-      playEffect: vi.fn().mockResolvedValue('complete'),
-      reset: vi.fn().mockResolvedValue('complete'),
+function setup(initial: { enabled?: boolean; canUseEscape?: boolean; buttons?: ControlButton[] } = {}) {
+  const sendCommand = vi.fn();
+  const sendStop = vi.fn();
+  const onEmergencyStop = vi.fn();
+  const hook = renderHook(
+    ({ enabled = true, canUseEscape = true, buttons = BUTTONS }) => {
+      const held = useHeldControls({ enabled, sendCommand, sendStop });
+      const { press, release } = held;
+      useControlKeyboard({
+        enabled,
+        canUseEscape,
+        controlButtons: buttons,
+        press,
+        release,
+        sendCommand,
+        onEmergencyStop,
+      });
+      useGamepadControl({ enabled, controlButtons: buttons, press, release });
+      return held;
     },
-  };
+    { initialProps: initial },
+  );
+  return { ...hook, sendCommand, sendStop, onEmergencyStop };
 }
 
-describe('robot control input hooks', () => {
+function gamepad(axes: number[], pressed: number[] = []) {
+  return {
+    axes,
+    connected: true,
+    buttons: Array.from({ length: 16 }, (_, index) => ({ pressed: pressed.includes(index) })),
+  } as unknown as Gamepad;
+}
+
+let pads: Array<Gamepad | null> = [];
+
+describe('robot control inputs', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    Object.defineProperty(navigator, 'getGamepads', {
-      configurable: true,
-      writable: true,
-      value: vi.fn(() => []),
-    });
+    pads = [];
+    Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   });
 
   afterEach(() => {
+    document.body.innerHTML = '';
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('repeats only held motion commands with their button identity', () => {
-    const sendCommand = vi.fn();
-    const { rerender, unmount } = renderHook(
-      ({ activeCommands }) =>
-        useHeldControlRepeater({
-          activeCommands,
-          controlButtons: [forwardButton],
-          sendCommand,
-        }),
-      { initialProps: { activeCommands: new Set<string>() } },
-    );
-    act(() => vi.advanceTimersByTime(800));
-    expect(sendCommand).not.toHaveBeenCalled();
-
-    rerender({ activeCommands: new Set(['forward', 'horn']) });
-    act(() => vi.advanceTimersByTime(800));
-    expect(sendCommand).toHaveBeenCalledTimes(2);
-    expect(sendCommand).toHaveBeenCalledWith('forward', {
-      cooldownMs: 0,
-      access: 'QUEUE_TURN',
-      buttonId: 'button-forward',
-    });
-    unmount();
-    act(() => vi.advanceTimersByTime(400));
-    expect(sendCommand).toHaveBeenCalledTimes(2);
-  });
-
-  it('maps keyboard motion, custom buttons, release-stop, and emergency stop', () => {
-    const sendCommand = vi.fn();
-    const triggerEStop = vi.fn();
-    const releaseLocalControls = vi.fn();
-    const activeMotionKeysRef = { current: new Set<string>() };
-    const chatInputRef = { current: document.createElement('input') };
-    const controlButtons = [forwardButton, customButton];
-
-    const { result, unmount } = renderHook(() => {
-      const [activeKeys, setActiveKeys] = useState(() => new Set<string>());
-      const [activeCommands, setActiveCommands] = useState(() => new Set<string>());
-
-      useControlKeyboard({
-        controlButtons,
-        focusMode: 'controls',
-        chatInputRef,
-        activeMotionKeysRef,
-        setActiveKeys,
-        setActiveCommands,
-        canUseEStop: true,
-        sendCommand,
-        triggerEStop,
-        releaseLocalControls,
-      });
-
-      return { activeKeys, activeCommands };
-    });
-
+  it('repeats a held key every 400 ms and stops on release', () => {
+    const { result, sendCommand, sendStop } = setup();
     fireEvent.keyDown(window, { key: 'w' });
-    expect(sendCommand).toHaveBeenCalledWith('forward', {
-      cooldownMs: 100,
-      access: 'QUEUE_TURN',
-      buttonId: 'button-forward',
-    });
-    expect(activeMotionKeysRef.current.has('w')).toBe(true);
-    expect(result.current.activeKeys).toEqual(new Set(['w']));
-    expect(result.current.activeCommands).toEqual(new Set(['forward']));
+    fireEvent.keyDown(window, { key: 'w', repeat: true });
+    expect(sendCommand).toHaveBeenCalledTimes(1);
+    expect(sendCommand).toHaveBeenCalledWith('forward', { button: forward });
+    expect(result.current.heldCommands).toEqual(new Set(['forward']));
+
+    act(() => vi.advanceTimersByTime(800));
+    expect(sendCommand).toHaveBeenCalledTimes(3);
+    expect(sendCommand).toHaveBeenLastCalledWith('forward', { button: forward, repeat: true });
 
     fireEvent.keyUp(window, { key: 'w' });
-    expect(result.current.activeKeys.size).toBe(0);
-    expect(result.current.activeCommands.size).toBe(0);
-    expect(sendCommand).toHaveBeenLastCalledWith('stop', {
-      cooldownMs: 0,
-      access: 'QUEUE_TURN',
-    });
+    expect(sendStop).toHaveBeenCalledTimes(1);
+    expect(result.current.heldCommands.size).toBe(0);
+    act(() => vi.advanceTimersByTime(800));
+    expect(sendCommand).toHaveBeenCalledTimes(3);
+  });
 
+  it('finds arrow keys by command and sends other buttons once', () => {
+    const { sendCommand, sendStop } = setup();
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    expect(sendCommand).toHaveBeenLastCalledWith('left', { button: left });
+    fireEvent.keyUp(window, { key: 'ArrowLeft' });
+    expect(sendStop).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
     fireEvent.keyDown(window, { key: 'h' });
-    expect(sendCommand).toHaveBeenCalledWith('horn', {
-      cooldownMs: 100,
-      access: 'EVERYONE',
-      buttonId: 'button-horn',
-    });
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(triggerEStop).toHaveBeenCalledTimes(1);
-    unmount();
-    expect(releaseLocalControls).toHaveBeenCalledWith(false);
-  });
-
-  it('ignores repeats, modified keys, chat/editing targets, and non-motion keyup', () => {
-    const sendCommand = vi.fn();
-    const activeMotionKeysRef = { current: new Set<string>() };
-    const input = document.createElement('input');
-    document.body.append(input);
-    const { rerender } = renderHook(
-      ({ focusMode, canUseEStop }) =>
-        useControlKeyboard({
-          controlButtons: [],
-          focusMode: focusMode as 'controls' | 'chat',
-          chatInputRef: { current: input },
-          activeMotionKeysRef,
-          setActiveKeys: vi.fn(),
-          setActiveCommands: vi.fn(),
-          canUseEStop,
-          sendCommand,
-          triggerEStop: vi.fn(),
-          releaseLocalControls: vi.fn(),
-        }),
-      { initialProps: { focusMode: 'controls', canUseEStop: false } },
-    );
-
-    fireEvent.keyDown(window, { key: 'w', ctrlKey: true });
-    fireEvent.keyDown(window, { key: 'w', repeat: true });
-    fireEvent.keyDown(input, { key: 'w' });
-    fireEvent.keyUp(input, { key: 'w' });
     fireEvent.keyUp(window, { key: 'h' });
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(sendCommand).not.toHaveBeenCalled();
+    expect(sendCommand).toHaveBeenLastCalledWith('horn', { button: horn });
+    expect(sendCommand).toHaveBeenCalledTimes(2);
+    expect(sendStop).toHaveBeenCalledTimes(1);
+  });
 
-    rerender({ focusMode: 'chat', canUseEStop: false });
+  it('stops only when the last held control is released', () => {
+    const { result, sendStop } = setup({ buttons: NO_BUTTONS });
     fireEvent.keyDown(window, { key: 'w' });
-    expect(sendCommand).not.toHaveBeenCalled();
-    input.remove();
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    fireEvent.keyUp(window, { key: 'w' });
+    expect(sendStop).not.toHaveBeenCalled();
+    expect(result.current.heldCommands).toEqual(new Set(['forward']));
+    fireEvent.keyUp(window, { key: 'ArrowUp' });
+    expect(sendStop).toHaveBeenCalledTimes(1);
   });
 
-  it('polls a connected gamepad, sends edges, and stops when input returns neutral', () => {
-    let pads: Array<Gamepad | null> = [
-      createGamepad({
-        axes: [0.8, -0.8],
-        buttons: Array.from({ length: 16 }, releasedGamepadButton),
-      }),
-    ];
-    vi.mocked(navigator.getGamepads).mockImplementation(() => pads);
-    const sendCommand = vi.fn();
-    const { unmount } = renderHook(() =>
-      useGamepadControl({
-        enabled: true,
-        isMyTurn: true,
-        controlButtons: [forwardButton],
-        sendCommand,
-      }),
-    );
-
-    act(() => vi.advanceTimersByTime(120));
-    expect(sendCommand).toHaveBeenCalledWith('forward', {
-      cooldownMs: 0,
-      access: 'QUEUE_TURN',
-      buttonId: 'button-forward',
-    });
-    expect(sendCommand).toHaveBeenCalledWith('right', {
-      cooldownMs: 0,
-      access: 'QUEUE_TURN',
-      buttonId: undefined,
-    });
-
-    pads = [createGamepad({ axes: [0, 0] })];
-    act(() => vi.advanceTimersByTime(120));
-    expect(sendCommand).toHaveBeenLastCalledWith('stop', {
-      cooldownMs: 0,
-      access: 'QUEUE_TURN',
-    });
-    unmount();
+  it('processes the release even when the focus moved into the chat', () => {
+    const { sendStop } = setup();
+    const input = document.body.appendChild(document.createElement('input'));
+    fireEvent.keyDown(window, { key: 'w' });
+    fireEvent.keyUp(input, { key: 'w' });
+    expect(sendStop).toHaveBeenCalledTimes(1);
   });
 
-  it('supports d-pad controls, turn gating, disabled mode, and cleanup stop', () => {
-    const buttons = Array.from({ length: 16 }, releasedGamepadButton);
-    buttons[12] = { pressed: true, touched: true, value: 1 };
-    buttons[14] = { pressed: true, touched: true, value: 1 };
-    vi.mocked(navigator.getGamepads).mockReturnValue([createGamepad({ buttons })]);
-    const sendCommand = vi.fn();
-    const enabled = renderHook(() =>
-      useGamepadControl({ enabled: true, isMyTurn: true, controlButtons: [], sendCommand }),
-    );
-    act(() => vi.advanceTimersByTime(120));
-    expect(sendCommand).toHaveBeenCalledWith('forward', expect.anything());
-    expect(sendCommand).toHaveBeenCalledWith('left', expect.anything());
-    enabled.unmount();
-    expect(sendCommand).toHaveBeenLastCalledWith('stop', {
-      cooldownMs: 0,
-      access: 'QUEUE_TURN',
-    });
+  it.each([
+    ['the window loses the focus', () => fireEvent.blur(window)],
+    [
+      'the tab is hidden',
+      () => {
+        vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+        fireEvent(document, new Event('visibilitychange'));
+      },
+    ],
+    [
+      'the chat gets the focus',
+      () => fireEvent.focusIn(document.body.appendChild(document.createElement('input'))),
+    ],
+  ])('stops when %s', (_name, leave) => {
+    const { result, sendStop } = setup();
+    fireEvent.keyDown(window, { key: 'w' });
+    leave();
+    expect(sendStop).toHaveBeenCalledTimes(1);
+    expect(result.current.heldCommands.size).toBe(0);
+  });
 
-    sendCommand.mockClear();
-    const noTurn = renderHook(() =>
-      useGamepadControl({ enabled: true, isMyTurn: false, controlButtons: [], sendCommand }),
-    );
-    act(() => vi.advanceTimersByTime(240));
-    expect(sendCommand).not.toHaveBeenCalled();
-    noTurn.unmount();
+  it('forgets held controls when the turn is over', () => {
+    const { result, rerender, sendCommand } = setup();
+    fireEvent.keyDown(window, { key: 'w' });
+    rerender({ enabled: false });
+    expect(result.current.heldCommands.size).toBe(0);
+    act(() => vi.advanceTimersByTime(800));
+    fireEvent.keyDown(window, { key: 'w' });
+    expect(sendCommand).toHaveBeenCalledTimes(1);
+  });
 
-    const disabled = renderHook(() =>
-      useGamepadControl({ enabled: false, isMyTurn: true, controlButtons: [], sendCommand }),
-    );
-    act(() => vi.advanceTimersByTime(240));
+  it('ignores typing, shortcuts and keys used by a slider', () => {
+    const { sendCommand } = setup();
+    const input = document.body.appendChild(document.createElement('input'));
+    const slider = document.body.appendChild(document.createElement('input'));
+    slider.type = 'range';
+    fireEvent.keyDown(input, { key: 'w' });
+    fireEvent.keyDown(window, { key: 'w', ctrlKey: true });
+    fireEvent.keyDown(slider, { key: 'ArrowUp' });
     expect(sendCommand).not.toHaveBeenCalled();
-    disabled.unmount();
+    fireEvent.keyDown(slider, { key: 'w' });
+    expect(sendCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses Esc as emergency stop only for the driver and only when nothing is open', () => {
+    const { rerender, onEmergencyStop } = setup();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onEmergencyStop).toHaveBeenCalledTimes(1);
+
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('role', 'dialog');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    dialog.remove();
+
+    // A menu that just closed itself with this key press.
+    const closeMenu = (event: Event) => event.preventDefault();
+    document.addEventListener('keydown', closeMenu);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    document.removeEventListener('keydown', closeMenu);
+
+    rerender({ canUseEscape: false });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onEmergencyStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps sending while the gamepad stick is held', () => {
+    const { sendCommand, sendStop } = setup();
+    pads = [null, gamepad([0, -0.9])];
+    act(() => vi.advanceTimersByTime(100));
+    expect(sendCommand).toHaveBeenCalledWith('forward', { button: forward });
+    act(() => vi.advanceTimersByTime(1200));
+    expect(sendCommand).toHaveBeenCalledTimes(4);
+    pads = [gamepad([0, 0])];
+    act(() => vi.advanceTimersByTime(100));
+    expect(sendStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the d-pad and lets go when the window is not in front', () => {
+    const { result, sendStop } = setup({ buttons: NO_BUTTONS });
+    pads = [gamepad([], [13, 14])];
+    act(() => vi.advanceTimersByTime(100));
+    expect(result.current.heldCommands).toEqual(new Set(['backward', 'left']));
+    pads = [gamepad([0.9, 0.9])];
+    act(() => vi.advanceTimersByTime(100));
+    expect(result.current.heldCommands).toEqual(new Set(['backward', 'right']));
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    act(() => vi.advanceTimersByTime(100));
+    expect(sendStop).toHaveBeenCalledTimes(1);
+    expect(result.current.heldCommands.size).toBe(0);
   });
 });

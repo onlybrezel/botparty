@@ -15,6 +15,7 @@ describe('RobotActionQueueService', () => {
     ltrim: jest.Mock;
     expire: jest.Mock;
   };
+  let live: { actionQueued: jest.Mock };
   let access: {
     getStreamPolicy: jest.Mock;
   };
@@ -35,7 +36,8 @@ describe('RobotActionQueueService', () => {
     access = {
       getStreamPolicy: jest.fn().mockResolvedValue({ targetBitrateKbps: 1200 }),
     };
-    service = new RobotActionQueueService(prisma, redis, access);
+    live = { actionQueued: jest.fn().mockResolvedValue(undefined) };
+    service = new RobotActionQueueService(prisma, redis, access, live);
   });
 
   it('deduplicates queued actions by type', async () => {
@@ -52,6 +54,7 @@ describe('RobotActionQueueService', () => {
       alreadyQueued: true,
     });
     expect(redis.rpush).not.toHaveBeenCalled();
+    expect(live.actionQueued).toHaveBeenCalledWith('robot-1', 'restart_video');
   });
 
   it('queues new actions, trims history, and clears logs for log-stream actions', async () => {
@@ -71,6 +74,18 @@ describe('RobotActionQueueService', () => {
     );
     expect(redis.ltrim).toHaveBeenCalledWith('robot:actions:robot-1', -50, -1);
     expect(redis.expire).toHaveBeenCalledWith('robot:actions:robot-1', 900);
+  });
+
+  it('pushes an action after storing it and keeps it when the push fails', async () => {
+    live.actionQueued.mockImplementation(async () => {
+      expect(redis.rpush).toHaveBeenCalled();
+      throw new Error('socket closed');
+    });
+
+    await expect(service.enqueueAction('robot-1', 'owner-1', { type: 'reset_safety' })).resolves.toEqual(
+      expect.objectContaining({ type: 'reset_safety', alreadyQueued: false }),
+    );
+    expect(live.actionQueued).toHaveBeenCalledWith('robot-1', 'reset_safety');
   });
 
   it('returns pending actions and consumes them with current stream policy', async () => {

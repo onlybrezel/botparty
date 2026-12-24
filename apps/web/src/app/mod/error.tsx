@@ -15,9 +15,9 @@ export default function ModError({ error, reset }: ErrorProps) {
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center px-4 text-center">
       <p className="text-5xl font-black text-[var(--destructive)]">Error</p>
-      <h1 className="mt-4 text-2xl font-bold">Moderation dashboard error</h1>
+      <h1 className="mt-4 text-2xl font-bold">This page could not be loaded</h1>
       <p className="mt-2 max-w-sm text-[var(--muted-foreground)]">
-        Something went wrong loading the moderation dashboard. The error has been logged.
+        Reload the page to try again.
       </p>
       {error.digest && (
         <p className="mt-1 text-xs text-[var(--muted-foreground)]">Error ID: {error.digest}</p>

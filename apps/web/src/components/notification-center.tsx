@@ -55,6 +55,7 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
     if (!open) return;
     const closeWithEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      event.preventDefault();
       setOpen(false);
       buttonRef.current?.focus();
     };
@@ -86,11 +87,11 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
         aria-expanded={open}
         aria-controls="notification-panel"
         onClick={() => setOpen((value) => !value)}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--card)]"
+        className="relative inline-flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--card)]"
       >
         <Bell className="h-4 w-4" />
         {unread > 0 ? (
-          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-500 px-1 text-center text-[10px] font-bold text-white">
+          <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-rose-600 px-1 text-center text-[10px] font-bold text-white">
             {Math.min(unread, 99)}
           </span>
         ) : null}
@@ -100,14 +101,14 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
           id="notification-panel"
           role="dialog"
           aria-label="Notifications"
-          className="absolute right-0 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl"
+          className="absolute -right-12 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] lg:right-0 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl"
         >
           <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-2">
             <span className="text-sm font-semibold">Notifications</span>
             {unread > 0 ? (
               <button
                 type="button"
-                className="text-xs text-violet-300"
+                className="px-2 text-xs font-medium text-[var(--link)]"
                 onClick={() => void api.notifications.markAllRead().then(() => {
                   setItems((current) => current.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })));
                   setUnread(0);
@@ -127,7 +128,7 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
                 key={item.id}
                 href={item.actionUrl ?? '/'}
                 onClick={() => void markRead(item)}
-                className={`block border-b border-[var(--border)] px-4 py-3 last:border-0 ${item.readAt ? 'opacity-65' : 'bg-violet-500/5'}`}
+                className={`block border-b border-[var(--border)] px-4 py-3 last:border-0 ${item.readAt ? '' : 'bg-violet-500/10'}`}
               >
                 <p className="text-sm font-semibold">{item.title}</p>
                 <p className="mt-1 text-xs text-[var(--muted-foreground)]">{item.body}</p>

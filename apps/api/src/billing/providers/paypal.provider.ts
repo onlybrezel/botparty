@@ -245,21 +245,11 @@ export class PaypalProvider implements PaymentProvider {
       intentId,
       providerRef,
       paymentRef,
-      subscriptionRef: null,
       relatedProviderRef,
-      customerRef: null,
       amountCents,
       currency,
       rawPayload: event,
     };
-  }
-
-  async createSubscriptionCheckout(): Promise<never> {
-    throw new BadRequestException('PayPal recurring subscriptions are not yet supported');
-  }
-
-  async createBillingPortalSession(): Promise<never> {
-    throw new BadRequestException('PayPal billing portal is not yet supported');
   }
 
   async captureApprovedOrder(orderId: string, intentId: string): Promise<VerifiedWebhookEvent> {
@@ -298,9 +288,7 @@ export class PaypalProvider implements PaymentProvider {
       intentId: unit?.custom_id ?? intentId,
       providerRef: payload.id,
       paymentRef: capture.id,
-      subscriptionRef: null,
       relatedProviderRef: payload.id,
-      customerRef: null,
       amountCents,
       currency: capture.amount.currency_code.toUpperCase(),
       rawPayload: payload,

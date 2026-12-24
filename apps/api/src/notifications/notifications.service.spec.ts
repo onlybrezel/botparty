@@ -29,7 +29,8 @@ function build() {
     },
   };
   const mail = { isEnabled: jest.fn().mockReturnValue(true), sendRaw: jest.fn() };
-  return { service: new NotificationsService(prisma, mail), prisma, mail };
+  const config = { get: jest.fn((key: string) => (key === 'PUBLIC_WEB_URL' ? 'https://robots.example' : undefined)) };
+  return { service: new NotificationsService(prisma, mail, config), prisma, mail };
 }
 
 describe('NotificationsService', () => {
@@ -48,6 +49,23 @@ describe('NotificationsService', () => {
     expect(result).toEqual(expect.objectContaining({
       browserRequested: true, emailRequested: true, emailStatus: 'PENDING', actionUrl: null,
     }));
+  });
+
+  it('sends no turn emails unless the user turned them on', async () => {
+    const { service, prisma } = build();
+    prisma.user.findUnique.mockResolvedValue({
+      email: 'user@example.com', emailVerified: true, isActive: true, notificationPreference: null,
+    });
+    prisma.notification.create.mockImplementation(async ({ data }) => ({ id: 'notification-1', ...data }));
+
+    await expect(service.publish({
+      userId: 'user-1', kind: 'TURN_NOW', category: 'TURN', title: 'Your turn', body: 'Ready', dedupeKey: 'turn:1',
+    })).resolves.toEqual(expect.objectContaining({ emailRequested: false }));
+
+    await service.getPreferences('user-1');
+    expect(prisma.notificationPreference.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: { userId: 'user-1', emailTurn: false } }),
+    );
   });
 
   it('returns the original notification after a concurrent duplicate insert', async () => {
@@ -105,6 +123,9 @@ describe('NotificationsService', () => {
       'user@example.com', '<Paid>', expect.stringContaining('&lt;Paid&gt;'), expect.any(String), undefined,
       '<notification-notification-1@botparty.live>',
     );
+    const [, , html, text] = mail.sendRaw.mock.calls[0] ?? [];
+    expect(html).toContain('href="https://robots.example/wallet"');
+    expect(text).toContain('https://robots.example/wallet');
     expect(prisma.notification.update).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ emailStatus: 'DELIVERED' }),
     }));

@@ -1,0 +1,125 @@
+import { QueueMode, RobotAccessMode, RobotVisibility } from '@botparty/shared';
+import { createRobotManaged } from '@/test/robot-fixtures';
+import {
+  entryChoice,
+  entryFields,
+  formFieldFromApi,
+  formFromRobot,
+  missingStepsText,
+  roomHref,
+  statusLabel,
+  updateFromForm,
+  validateForm,
+} from './robot-form';
+
+const robot = createRobotManaged({
+  description: 'Old text',
+  tags: ['rover', 'claw'],
+  metadata: {
+    access: { video: 'ALL', control: 'ALL', chat: 'DISABLED' },
+    stream: { targetBitrateKbps: 1800 },
+  },
+});
+
+describe('robot form', () => {
+  it('sends an emptied description so it is really removed', () => {
+    const form = { ...formFromRobot(robot), description: '  ' };
+    expect(updateFromForm(form, robot, 0)).toHaveProperty('description', '');
+  });
+
+  it('keeps every saved setting when nothing was changed', () => {
+    const form = formFromRobot(robot);
+    expect(form).toMatchObject({ turnSeconds: '60', driving: true, quality: 'NORMAL', tags: 'rover, claw' });
+    expect(updateFromForm(form, robot, 0)).toEqual({
+      name: 'Test Robot',
+      slug: 'test-robot',
+      description: 'Old text',
+      visibility: 'PUBLIC',
+      accessMode: 'OPEN',
+      queueMode: QueueMode.FIRST_COME,
+      maxTurnTime: 60_000,
+      tags: ['rover', 'claw'],
+      acl: { video: 'ALL', control: 'ALL', chat: 'DISABLED' },
+      stream: { targetBitrateKbps: 1800 },
+    });
+  });
+
+  it('turns driving off and on, and changes the video quality', () => {
+    const off = updateFromForm({ ...formFromRobot(robot), driving: false, quality: 'LOW' }, robot, 0);
+    expect(off.acl?.control).toBe('DISABLED');
+    expect(off.stream).toEqual({ targetBitrateKbps: 500 });
+
+    const parked = createRobotManaged({ metadata: { access: { control: 'DISABLED' } } });
+    const on = updateFromForm({ ...formFromRobot(parked), driving: true }, parked, 0);
+    expect(on.acl?.control).toBe('AUTHENTICATED');
+    expect(on.stream).toEqual({});
+  });
+
+  it.each([
+    ['PUBLIC', 'OPEN', 'EVERYONE'],
+    ['UNLISTED', 'OPEN', 'LINK'],
+    ['UNLISTED', 'LINK_ONLY', 'LINK'],
+    ['PUBLIC', 'PASSWORD', 'PASSWORD'],
+    ['UNLISTED', 'ALLOWED_USERS', 'PEOPLE'],
+    ['PRIVATE', 'OPEN', 'PEOPLE'],
+  ] as const)('shows %s/%s as %s and saves it unchanged', (visibility, accessMode, choice) => {
+    const saved = createRobotManaged({
+      visibility: RobotVisibility[visibility],
+      accessMode: RobotAccessMode[accessMode],
+    });
+    expect(entryChoice(saved)).toBe(choice);
+    expect(updateFromForm(formFromRobot(saved), saved, 3)).toMatchObject({ visibility, accessMode });
+  });
+
+  it('keeps a robot fully private until people were added', () => {
+    expect(entryFields('PEOPLE', 0)).toEqual({ visibility: 'PRIVATE', accessMode: 'OPEN' });
+    expect(entryFields('PEOPLE', 1)).toEqual({ visibility: 'UNLISTED', accessMode: 'ALLOWED_USERS' });
+    expect(entryFields('LINK', 0)).toEqual({ visibility: 'UNLISTED', accessMode: 'LINK_ONLY' });
+    expect(entryFields('EVERYONE', 0)).toEqual({ visibility: 'PUBLIC', accessMode: 'OPEN' });
+  });
+
+  it('needs a password only when there is none yet', () => {
+    const form = { ...formFromRobot(robot), entry: 'PASSWORD' as const };
+    expect(validateForm(form, robot)).toEqual({ password: 'Enter a password.' });
+    expect(validateForm({ ...form, password: 'abc' }, robot)).toEqual({
+      password: 'Use at least 4 characters.',
+    });
+    expect(updateFromForm({ ...form, password: 'secret' }, robot, 0)).toMatchObject({
+      visibility: 'PUBLIC',
+      accessMode: 'PASSWORD',
+      accessPassword: 'secret',
+    });
+    const locked = createRobotManaged({ accessMode: RobotAccessMode.PASSWORD });
+    expect(validateForm(formFromRobot(locked), locked)).toEqual({});
+  });
+
+  it('checks the name, address and turn length', () => {
+    const form = { ...formFromRobot(robot), name: ' ', slug: '', turnSeconds: '5' };
+    expect(validateForm(form, robot)).toEqual({
+      name: 'Enter a name.',
+      slug: 'Enter a web address.',
+      turnSeconds: 'Enter 10 to 300 seconds.',
+    });
+  });
+
+  it('finds the form field for an API field', () => {
+    expect(formFieldFromApi('maxTurnTime')).toBe('turnSeconds');
+    expect(formFieldFromApi('accessPassword')).toBe('password');
+    expect(formFieldFromApi('stream.targetBitrateKbps')).toBe('quality');
+    expect(formFieldFromApi('tags.0')).toBe('tags');
+    expect(formFieldFromApi('unknown')).toBeNull();
+    expect(formFieldFromApi(null)).toBeNull();
+  });
+
+  it('names missing steps, states and room links in plain words', () => {
+    expect(missingStepsText(['emergencyStopTested', 'camera'])).toBe(
+      'Not public yet. Still missing: camera, emergency stop.',
+    );
+    expect(statusLabel({ status: robot.status })).toBe('Online');
+    expect(statusLabel({ status: robot.status, takenOffline: true })).toBe('Taken offline by staff');
+    expect(roomHref(robot)).toBe('/robot/owner/test-robot');
+    expect(roomHref({ ...robot, accessMode: RobotAccessMode.LINK_ONLY, inviteCode: 'a b' })).toBe(
+      '/robot/owner/test-robot?invite=a%20b',
+    );
+  });
+});

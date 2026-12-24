@@ -6,7 +6,6 @@ const RELEASE_FEATURES = {
   DONATIONS: 'FEATURE_DONATIONS_ENABLED',
   PAYOUTS: 'FEATURE_PAYOUTS_ENABLED',
   PAID_CONTROLS: 'FEATURE_PAID_CONTROLS_ENABLED',
-  SUBSCRIPTIONS: 'FEATURE_SUBSCRIPTIONS_ENABLED',
 } as const;
 
 type ReleaseFeature = keyof typeof RELEASE_FEATURES;
@@ -28,15 +27,6 @@ export class FeatureFlagsService {
         message: 'This feature is not enabled for this deployment.',
       });
     }
-  }
-
-  publicSnapshot() {
-    return Object.fromEntries(
-      (Object.keys(RELEASE_FEATURES) as ReleaseFeature[]).map((feature) => [
-        feature.toLowerCase(),
-        this.isEnabled(feature),
-      ]),
-    );
   }
 }
 

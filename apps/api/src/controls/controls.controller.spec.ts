@@ -11,6 +11,7 @@ describe('ControlsController', () => {
     reorder: jest.Mock;
   };
   let robotsService: {
+    findByIdCached: jest.Mock;
     resolveGuestActorId: jest.Mock;
     getAccessPolicy: jest.Mock;
     validateRoomAccess: jest.Mock;
@@ -29,6 +30,7 @@ describe('ControlsController', () => {
       reorder: jest.fn(),
     };
     robotsService = {
+      findByIdCached: jest.fn().mockResolvedValue({ id: 'robot-1', name: 'Rover', ownerId: 'owner-1', queueMode: 'FIFO' }),
       resolveGuestActorId: jest.fn(),
       getAccessPolicy: jest.fn(),
       validateRoomAccess: jest.fn(),
@@ -53,6 +55,18 @@ describe('ControlsController', () => {
 
     await expect(controller.getPublicButtons('robot-1')).resolves.toEqual([]);
     expect(controlsService.getVisibleButtons).not.toHaveBeenCalled();
+  });
+
+  it('still shows the buttons to the owner when driving is off for everyone else', async () => {
+    robotsService.validateRoomAccess.mockResolvedValue(true);
+    robotsService.getAccessPolicy.mockResolvedValue({ control: 'DISABLED' });
+    controlsService.getVisibleButtons.mockResolvedValue([{ id: 'button-1' }]);
+
+    authService.resolveValidAccessTokenPayload.mockResolvedValue({ sub: 'viewer-1', role: 'USER' });
+    await expect(controller.getPublicButtons('robot-1', 'Bearer viewer')).resolves.toEqual([]);
+
+    authService.resolveValidAccessTokenPayload.mockResolvedValue({ sub: 'owner-1', role: 'USER' });
+    await expect(controller.getPublicButtons('robot-1', 'Bearer owner')).resolves.toEqual([{ id: 'button-1' }]);
   });
 
   it('returns no public buttons for guests when control requires authentication', async () => {

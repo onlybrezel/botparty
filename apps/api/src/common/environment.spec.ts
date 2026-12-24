@@ -60,18 +60,7 @@ describe('validateEnvironment', () => {
       FEATURE_DONATIONS_ENABLED: false,
       FEATURE_PAYOUTS_ENABLED: false,
       FEATURE_PAID_CONTROLS_ENABLED: false,
-      FEATURE_SUBSCRIPTIONS_ENABLED: false,
     }));
-  });
-
-  it('keeps subscriptions fail-closed in production', () => {
-    expect(() => validateEnvironment({
-      ...productionEnvironment,
-      FEATURE_BILLING_ENABLED: 'true',
-      FEATURE_SUBSCRIPTIONS_ENABLED: 'true',
-      STRIPE_SECRET_KEY: 'configured-test-secret',
-      STRIPE_WEBHOOK_SECRET: 'configured-test-webhook-secret',
-    })).toThrow(/FEATURE_SUBSCRIPTIONS_ENABLED: must remain false/);
   });
 
   it('rejects SameSite=None cookies unless Secure is guaranteed', () => {

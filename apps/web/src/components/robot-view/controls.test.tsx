@@ -9,16 +9,15 @@ describe('robot-view controls', () => {
     render(
       <ControlKey
         label="Forward"
-        hotKey="w"
-        command="forward"
         isDown={false}
-        isCrowd={false}
         onPress={onPress}
         onRelease={onRelease}
-      />,
+      >
+        W
+      </ControlKey>,
     );
 
-    const button = screen.getByRole('button', { name: 'Forward control button' });
+    const button = screen.getByRole('button', { name: 'Forward' });
     fireEvent.pointerDown(button);
     fireEvent.pointerUp(button);
 
@@ -46,12 +45,6 @@ describe('robot-view controls', () => {
           resetAfterMs: null,
         }}
         color={null}
-        cooldownMs={200}
-        access="QUEUE_TURN"
-        isCrowd={false}
-        disabled={false}
-        queueResetEpoch={0}
-        offlineResetEpoch={0}
         onSendValue={onSendValue}
       />,
     );
@@ -88,12 +81,6 @@ describe('robot-view controls', () => {
           resetAfterMs: null,
         }}
         color={null}
-        cooldownMs={120}
-        access="QUEUE_TURN"
-        isCrowd={false}
-        disabled={false}
-        queueResetEpoch={0}
-        offlineResetEpoch={0}
         onSendValue={onSendValue}
       />,
     );
@@ -157,12 +144,6 @@ describe('robot-view controls', () => {
           resetAfterMs: null,
         }}
         color={null}
-        cooldownMs={120}
-        access="QUEUE_TURN"
-        isCrowd={false}
-        disabled={false}
-        queueResetEpoch={0}
-        offlineResetEpoch={0}
         onSendValue={onSendValue}
       />,
     );

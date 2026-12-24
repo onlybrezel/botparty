@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { createHash, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '@botparty/prisma';
 import { RedisService } from '../redis/redis.service';
@@ -10,7 +10,6 @@ import { StorageDeletionService } from '../storage/storage-deletion.service';
 const ANALYTICS_RETENTION_DAYS = Number(process.env['ANALYTICS_RETENTION_DAYS'] ?? 90);
 // How often the cleanup job runs (default: every 6 hours).
 const CLEANUP_INTERVAL_MS = Number(process.env['CLEANUP_INTERVAL_MS'] ?? 6 * 60 * 60 * 1000);
-const ROBOT_STREAM_KEY_MAX_AGE_DAYS = Number(process.env['ROBOT_STREAM_KEY_MAX_AGE_DAYS'] ?? 90);
 const ADMIN_AUDIT_LOG_RETENTION_DAYS = Number(process.env['ADMIN_AUDIT_LOG_RETENTION_DAYS'] ?? 180);
 const LEDGER_RECONCILIATION_LOOKBACK_DAYS = Number(
   process.env['LEDGER_RECONCILIATION_LOOKBACK_DAYS'] ?? 30,
@@ -62,7 +61,6 @@ interface MaintenanceDatabase {
   queueEntry: Pick<PrismaService['queueEntry'], 'deleteMany'>;
   robot: Pick<PrismaService['robot'], 'findMany' | 'update'>;
   robotModerationEntry: Pick<PrismaService['robotModerationEntry'], 'deleteMany' | 'updateMany'>;
-  user: Pick<PrismaService['user'], 'updateMany'>;
 }
 
 @Injectable()
@@ -143,7 +141,6 @@ export class MaintenanceService implements OnModuleInit, OnModuleDestroy {
     const jobs: Array<[string, () => Promise<void>]> = [
       ['queue', () => this._purgeExpiredQueueEntries()],
       ['analytics', () => this._purgeOldAnalyticsEvents()],
-      ['robot_stream_keys', () => this._rotateExpiredRobotStreamKeys()],
       ['admin_audit', () => this._purgeOldAdminAuditLogs()],
       ['ledger_reconciliation', () => this._reconcileLedgerGroups()],
       ['content', () => this.enforceContentRetention()],
@@ -192,59 +189,6 @@ export class MaintenanceService implements OnModuleInit, OnModuleDestroy {
       cleanupRows.inc({ dataset: 'analytics_events' }, result.count);
       this.logger.log(
         `Purged ${result.count} analytics event(s) older than ${ANALYTICS_RETENTION_DAYS} days`,
-      );
-    }
-  }
-
-  protected async _rotateExpiredRobotStreamKeys() {
-    if (!Number.isFinite(ROBOT_STREAM_KEY_MAX_AGE_DAYS) || ROBOT_STREAM_KEY_MAX_AGE_DAYS <= 0) {
-      return;
-    }
-
-    const maxAgeMs = ROBOT_STREAM_KEY_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
-    const now = Date.now();
-    let rotated = 0;
-    let cursor: string | undefined;
-    while (true) {
-      const robots = await this.prisma.robot.findMany({
-        select: {
-          id: true,
-          createdAt: true,
-          metadata: true,
-        },
-        orderBy: { id: 'asc' },
-        take: ROBOT_MAINTENANCE_BATCH_SIZE,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      });
-      if (robots.length === 0) break;
-
-      for (const robot of robots) {
-        const issuedAt = this._readIssuedAt(robot.metadata, 'streamKeyIssuedAt') ?? robot.createdAt;
-        if (now - issuedAt.getTime() <= maxAgeMs) {
-          continue;
-        }
-
-        const nextMetadata = this._withIssuedAt(robot.metadata, 'streamKeyIssuedAt');
-        await this.prisma.robot.update({
-          where: { id: robot.id },
-          data: {
-            streamKeyHash: createHash('sha256')
-              .update(randomBytes(32).toString('hex'))
-              .digest('hex'),
-            metadata: nextMetadata as Prisma.InputJsonValue,
-          },
-        });
-        rotated += 1;
-      }
-
-      if (robots.length < ROBOT_MAINTENANCE_BATCH_SIZE) break;
-      cursor = robots[robots.length - 1]?.id;
-      if (!cursor) break;
-    }
-
-    if (rotated > 0) {
-      this.logger.log(
-        `Rotated ${rotated} robot stream key(s) older than ${ROBOT_STREAM_KEY_MAX_AGE_DAYS} days`,
       );
     }
   }
@@ -393,41 +337,10 @@ export class MaintenanceService implements OnModuleInit, OnModuleDestroy {
       });
       cleanupRows.inc({ dataset: 'recording_metadata' }, deletedCount);
     }
-    await this.prisma.user.updateMany({
-      where: { emailVerificationExpiry: { lt: new Date() } },
-      data: { emailVerificationToken: null, emailVerificationExpiry: null },
-    });
     const notifications = await this.prisma.notification.deleteMany({
       where: { expiresAt: { lt: new Date() } },
     });
     cleanupRows.inc({ dataset: 'notifications' }, notifications.count);
-  }
-
-  private _withIssuedAt(metadata: unknown, field: 'streamKeyIssuedAt'): Record<string, unknown> {
-    const base =
-      metadata && typeof metadata === 'object' && !Array.isArray(metadata)
-        ? { ...(metadata as Record<string, unknown>) }
-        : {};
-    base[field] = new Date().toISOString();
-    return base;
-  }
-
-  private _readIssuedAt(metadata: unknown, field: 'streamKeyIssuedAt'): Date | null {
-    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) {
-      return null;
-    }
-
-    const raw = (metadata as Record<string, unknown>)[field];
-    if (typeof raw !== 'string' || raw.trim().length === 0) {
-      return null;
-    }
-
-    const parsed = new Date(raw);
-    if (Number.isNaN(parsed.getTime())) {
-      return null;
-    }
-
-    return parsed;
   }
 
   async withDistributedLock(

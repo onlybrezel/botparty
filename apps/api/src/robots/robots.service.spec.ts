@@ -9,7 +9,6 @@ import { RobotDeviceService } from './robot-device.service';
 import { RobotSlugService } from './robot-slug.service';
 import { RobotInviteService } from './robot-invite.service';
 import { RobotCameraService } from './robot-camera.service';
-import { RobotPublicOverviewService } from './robot-public-overview.service';
 
 // ──────────────────────────────────────────────────────────────
 // Shared mock factories
@@ -78,13 +77,6 @@ function hasObjectProperty<K extends PropertyKey>(
   return typeof value === 'object' && value !== null && key in value;
 }
 
-function hasStringProperty<K extends PropertyKey>(
-  value: unknown,
-  key: K,
-): value is Record<K, string> {
-  return hasObjectProperty(value, key) && typeof value[key] === 'string';
-}
-
 function buildMockRedis() {
   return {
     get: jest.fn().mockResolvedValue(null),
@@ -150,11 +142,7 @@ function buildService(
     getPlatformUserId: jest.fn().mockReturnValue('00000000-0000-0000-0000-00000000fee5'),
     isPlatformUser: jest.fn((id: string) => id === '00000000-0000-0000-0000-00000000fee5'),
   };
-  const publicOverviewService = new RobotPublicOverviewService(
-    mockPrisma,
-    mockRedis,
-    mockPlatformUser,
-  );
+  const mockConnections = { disconnectRobot: jest.fn().mockResolvedValue(undefined) };
   const mockStorageDeletion = {
     recordingBucket: 'botparty-recordings',
     thumbnailBucket: 'botparty-thumbnails',
@@ -175,7 +163,7 @@ function buildService(
     inviteService,
     cameraService,
     mockActionQueue,
-    publicOverviewService,
+    mockConnections,
     mockPlatformUser,
     { publishSafely: jest.fn().mockResolvedValue(null) },
     mockStorageDeletion,
@@ -188,6 +176,7 @@ function buildService(
     mockAccess,
     mockConfig,
     mockActionQueue,
+    mockConnections,
     mockStorageDeletion,
   };
 }
@@ -205,8 +194,12 @@ interface RobotFixture {
   queueMode: 'FIRST_COME' | 'VOTING' | 'DISABLED';
   lastOnlineAt: Date | null;
   ownerId: string;
-  claimToken: string;
-  streamKey: string;
+  claimTokenHash: string;
+  deviceTokenVersion: number;
+  emergencyStopTestedAt: Date | null;
+  takenOffline: boolean;
+  viewerCount: number;
+  maxTurnTime: number;
   inviteCode: string | null;
   accessMode: string;
   accessPassword: string | null;
@@ -231,8 +224,12 @@ function robotFixture(overrides: Partial<RobotFixture> = {}): RobotFixture {
     queueMode: 'FIRST_COME',
     lastOnlineAt: new Date(),
     ownerId: 'owner-1',
-    claimToken: 'a'.repeat(64),
-    streamKey: 'b'.repeat(64),
+    claimTokenHash: 'a'.repeat(64),
+    deviceTokenVersion: 0,
+    emergencyStopTestedAt: null,
+    takenOffline: false,
+    viewerCount: 0,
+    maxTurnTime: 60_000,
     inviteCode: null,
     accessMode: 'OPEN',
     accessPassword: null,
@@ -245,19 +242,8 @@ function robotFixture(overrides: Partial<RobotFixture> = {}): RobotFixture {
   };
 }
 
-function createRobotInput(name: string, slug?: string): Parameters<RobotsService['create']>[1] {
-  return {
-    name,
-    ...(slug === undefined ? {} : { slug }),
-    visibility: 'PRIVATE',
-    accessMode: 'OPEN',
-    queueMode: 'FIRST_COME',
-    maxTurnTime: 60_000,
-    maxViewers: 1000,
-    maxControllers: 10,
-    tags: [],
-    timezone: 'UTC',
-  };
+function createRobotInput(name: string, slug?: string) {
+  return { name, ...(slug === undefined ? {} : { slug }) };
 }
 
 // ──────────────────────────────────────────────────────────────
@@ -285,7 +271,7 @@ describe('RobotsService.findAll', () => {
     const { service, mockPrisma } = buildService();
     await service.findAll({ status: 'online' });
     expect(mockPrisma.robot.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ status: 'ONLINE' }) }),
+      expect.objectContaining({ where: { AND: expect.arrayContaining([expect.objectContaining({ status: 'ONLINE' })]) } }),
     );
   });
 
@@ -293,7 +279,7 @@ describe('RobotsService.findAll', () => {
     const { service, mockPrisma } = buildService();
     await service.findAll({ tag: 'cute' });
     expect(mockPrisma.robot.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: expect.objectContaining({ tags: { has: 'cute' } }) }),
+      expect.objectContaining({ where: { AND: expect.arrayContaining([expect.objectContaining({ tags: { has: 'cute' } })]) } }),
     );
   });
 
@@ -305,7 +291,7 @@ describe('RobotsService.findAll', () => {
       throw new Error('Expected the public robot query to define a select clause');
     }
     expect(callArgument.select).toMatchObject({ id: true, owner: expect.any(Object) });
-    expect(callArgument.select).not.toHaveProperty('streamKeyHash');
+    expect(callArgument.select).not.toHaveProperty('deviceTokenVersion');
     expect(callArgument.select).not.toHaveProperty('claimTokenHash');
     expect(callArgument.select).not.toHaveProperty('accessPassword');
   });
@@ -372,20 +358,35 @@ describe('RobotsService.findByClaimToken', () => {
       { robot: { findUnique: jest.fn().mockResolvedValue(robot) } },
       { ROBOT_CLAIM_TOKEN_MAX_AGE_DAYS: '90' },
     );
-    const result = await service.findByClaimToken(robot.claimToken);
+    const result = await service.findByClaimToken('claim-token');
     expect(result).toBeDefined();
     expect(result?.id).toBe('robot-1');
   });
 
-  it('returns null when claim token is older than ROBOT_CLAIM_TOKEN_MAX_AGE_DAYS', async () => {
+  it('refuses an unused claim token after the maximum age', async () => {
     const oldDate = new Date(Date.now() - 100 * 24 * 60 * 60 * 1000);
     const robot = robotFixture({ metadata: { claimTokenIssuedAt: oldDate.toISOString() } });
     const { service } = buildService(
       { robot: { findUnique: jest.fn().mockResolvedValue(robot) } },
       { ROBOT_CLAIM_TOKEN_MAX_AGE_DAYS: '90' },
     );
-    const result = await service.findByClaimToken(robot.claimToken);
+    const result = await service.findByClaimToken('claim-token');
     expect(result).toBeNull();
+  });
+
+  it('never expires a claim token that is bound to a device', async () => {
+    const oldDate = new Date(Date.now() - 900 * 24 * 60 * 60 * 1000);
+    const robot = robotFixture({
+      metadata: {
+        claimTokenIssuedAt: oldDate.toISOString(),
+        auth: { boundDeviceHash: 'c'.repeat(64) },
+      },
+    });
+    const { service } = buildService(
+      { robot: { findUnique: jest.fn().mockResolvedValue(robot) } },
+      { ROBOT_CLAIM_TOKEN_MAX_AGE_DAYS: '90' },
+    );
+    await expect(service.findByClaimToken('claim-token')).resolves.toMatchObject({ id: 'robot-1' });
   });
 
   it('ignores expiry when max age is 0 (disabled)', async () => {
@@ -398,7 +399,7 @@ describe('RobotsService.findByClaimToken', () => {
       { robot: { findUnique: jest.fn().mockResolvedValue(robot) } },
       { ROBOT_CLAIM_TOKEN_MAX_AGE_DAYS: '0' },
     );
-    const result = await service.findByClaimToken(robot.claimToken);
+    const result = await service.findByClaimToken('claim-token');
     expect(result).toBeDefined();
   });
 
@@ -408,7 +409,7 @@ describe('RobotsService.findByClaimToken', () => {
       { robot: { findUnique: jest.fn().mockResolvedValue(robot) } },
       { ROBOT_CLAIM_TOKEN_MAX_AGE_DAYS: '90' },
     );
-    const result = await service.findByClaimToken(robot.claimToken);
+    const result = await service.findByClaimToken('claim-token');
     expect(result).toBeDefined();
   });
 });
@@ -512,7 +513,6 @@ describe('RobotsService.getChatHistoryPage', () => {
       video: 'ALL',
       control: 'ALL',
       chat: 'ALL',
-      estop: 'ALL',
     });
     mockAccess.resolveGuestActorId.mockReturnValue('guest:viewer-1');
     mockAccess.validateRoomAccess.mockResolvedValue(true);
@@ -564,7 +564,6 @@ describe('RobotsService.getChatHistoryPage', () => {
       video: 'ALL',
       control: 'ALL',
       chat: 'AUTHENTICATED',
-      estop: 'ALL',
     });
     mockAccess.validateRoomAccess.mockResolvedValue(true);
 
@@ -591,176 +590,6 @@ describe('RobotsService.getChatHistoryPage', () => {
       }),
     ).rejects.toThrow(NotFoundException);
     expect(mockAccess.getAccessPolicy).not.toHaveBeenCalled();
-  });
-});
-
-describe('RobotsService.getPublicOverview', () => {
-  it('returns cached overview data without hitting prisma', async () => {
-    const cached = {
-      totals: {
-        publicRobots: 1,
-        liveRobots: 1,
-        featuredRobots: 1,
-        totalViewers: 4,
-        queueEntries: 2,
-      },
-      statusBreakdown: { online: 1, busy: 0, offline: 0, maintenance: 0 },
-      featured: [],
-      liveNow: [],
-      topTags: [],
-    };
-    const { service, mockPrisma, mockRedis } = buildService();
-    mockRedis.get.mockResolvedValueOnce(JSON.stringify(cached));
-
-    await expect(service.getPublicOverview()).resolves.toEqual(cached);
-
-    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
-    expect(mockPrisma.robot.findMany).not.toHaveBeenCalled();
-  });
-
-  it('builds the overview from database aggregates and caches the result', async () => {
-    const recent = new Date();
-    const featuredRows = [
-      {
-        id: 'featured-1',
-        name: 'Featured Bot',
-        slug: 'featured-bot',
-        status: 'ONLINE',
-        viewerCount: 5,
-        lastOnlineAt: recent,
-        tags: ['featured'],
-        owner: { username: 'owner-a', displayName: 'Owner A' },
-      },
-    ];
-    const liveRows = [
-      {
-        id: 'live-1',
-        name: 'Live Bot',
-        slug: 'live-bot',
-        status: 'BUSY',
-        viewerCount: 7,
-        lastOnlineAt: recent,
-        queueMode: 'VOTING',
-        tags: ['wheels'],
-        isFeatured: false,
-        owner: { username: 'owner-b', displayName: null },
-      },
-    ];
-
-    const { service, mockPrisma, mockRedis } = buildService({
-      robot: {
-        findMany: jest.fn().mockImplementation((query?: { where?: { isFeatured?: boolean } }) => {
-          if (query?.where?.isFeatured) {
-            return Promise.resolve(featuredRows);
-          }
-          return Promise.resolve(liveRows);
-        }),
-      },
-      queueEntry: {
-        count: jest.fn().mockResolvedValue(4),
-      },
-      $queryRaw: jest
-        .fn()
-        .mockResolvedValueOnce([
-          {
-            publicRobots: 3,
-            liveRobots: 2,
-            featuredRobots: 1,
-            totalViewers: 12,
-            online: 1,
-            busy: 1,
-            offline: 1,
-            maintenance: 0,
-          },
-        ])
-        .mockResolvedValueOnce([
-          { tag: 'featured', count: 2 },
-          { tag: 'wheels', count: 1 },
-        ]),
-    });
-    mockRedis.get.mockResolvedValueOnce(null);
-
-    const result = await service.getPublicOverview();
-
-    expect(result).toEqual({
-      totals: {
-        publicRobots: 3,
-        liveRobots: 2,
-        featuredRobots: 1,
-        totalViewers: 12,
-        queueEntries: 4,
-      },
-      statusBreakdown: {
-        online: 1,
-        busy: 1,
-        offline: 1,
-        maintenance: 0,
-      },
-      featured: [
-        {
-          id: 'featured-1',
-          name: 'Featured Bot',
-          slug: 'featured-bot',
-          status: 'ONLINE',
-          viewerCount: 5,
-          tags: ['featured'],
-          owner: { username: 'owner-a', displayName: 'Owner A' },
-        },
-      ],
-      liveNow: [
-        {
-          id: 'live-1',
-          name: 'Live Bot',
-          slug: 'live-bot',
-          status: 'BUSY',
-          viewerCount: 7,
-          queueMode: 'VOTING',
-          tags: ['wheels'],
-          owner: { username: 'owner-b', displayName: null },
-        },
-      ],
-      topTags: [
-        { tag: 'featured', count: 2 },
-        { tag: 'wheels', count: 1 },
-      ],
-    });
-
-    expect(mockPrisma.queueEntry.count).toHaveBeenCalledWith({
-      where: {
-        robot: {
-          visibility: 'PUBLIC',
-          ownerId: { not: '00000000-0000-0000-0000-00000000fee5' },
-          status: { in: ['ONLINE', 'BUSY'] },
-          lastOnlineAt: { gte: expect.any(Date) },
-        },
-      },
-    });
-    expect(mockRedis.set).toHaveBeenCalledWith(
-      'robots:public-overview',
-      JSON.stringify(result),
-      'EX',
-      30,
-    );
-  });
-
-  it('casts the platform user id to uuid in raw overview queries', async () => {
-    const { service, mockPrisma, mockRedis } = buildService({
-      robot: { findMany: jest.fn().mockResolvedValue([]) },
-      queueEntry: { count: jest.fn().mockResolvedValue(0) },
-      $queryRaw: jest.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([]),
-    });
-    mockRedis.get.mockResolvedValueOnce(null);
-
-    await service.getPublicOverview();
-
-    const aggregateQuery: unknown = mockPrisma.$queryRaw.mock.calls[0]?.[0];
-    const topTagsQuery: unknown = mockPrisma.$queryRaw.mock.calls[1]?.[0];
-    if (!hasStringProperty(aggregateQuery, 'sql') || !hasStringProperty(topTagsQuery, 'sql')) {
-      throw new Error('Expected Prisma SQL query objects');
-    }
-
-    expect(aggregateQuery.sql).toContain('"ownerId" != ?::uuid');
-    expect(topTagsQuery.sql).toContain('"ownerId" != ?::uuid');
   });
 });
 
@@ -997,5 +826,153 @@ describe('RobotsService private owner isolation', () => {
     await expect(
       missing.service.findPrivateBySlugForUser('missing-robot', 'user-2'),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('RobotsService create and update', () => {
+  const freshTelemetry = (values: Record<string, unknown>) =>
+    JSON.stringify({ ts: Date.now(), ...values });
+
+  function withRobot(overrides: Partial<RobotFixture> = {}) {
+    const robot = robotFixture({ visibility: 'PRIVATE', ...overrides });
+    const update = jest.fn(({ data }: { data: Record<string, unknown> }) =>
+      Promise.resolve({ ...robot, ...data }),
+    );
+    const built = buildService({ robot: { findUnique: jest.fn().mockResolvedValue(robot), update } });
+    return { ...built, robot, update };
+  }
+
+  it('creates every robot as private, open to viewers, and shows the claim token once', async () => {
+    const create = jest.fn(({ data }: { data: Record<string, unknown> }) =>
+      Promise.resolve({ ...robotFixture(), ...data }),
+    );
+    const { service } = buildService({ robot: { create } });
+
+    const robot = await service.create('owner-1', { name: 'Garden Rover', visibility: 'PUBLIC' });
+
+    expect(robot.visibility).toBe('PRIVATE');
+    expect(robot.claimToken).toMatch(/^[a-f0-9]{64}$/);
+    expect(robot.metadata.access).toEqual({ video: 'ALL', control: 'AUTHENTICATED', chat: 'AUTHENTICATED' });
+    expect(robot.goLive).toEqual({
+      connected: true,
+      camera: false,
+      command: false,
+      emergencyStopTested: false,
+    });
+  });
+
+  it.each([
+    [{ name: '' }, 'name'],
+    [{ name: 'Rover', slug: 'No Spaces!' }, 'slug'],
+    [{ name: 'Rover', maxTurnTime: 1 }, 'maxTurnTime'],
+    [{ name: 'Rover', accessMode: 'PASSWORD' }, 'accessPassword'],
+    [{ name: 'fuck robot' }, 'name'],
+  ])('answers wrong input %j with 400 and the field', async (input, field) => {
+    const { service } = buildService();
+    await expect(service.create('owner-1', input)).rejects.toMatchObject({
+      status: 400,
+      response: { field, message: expect.any(String) },
+    });
+  });
+
+  it('changes only the values that were sent', async () => {
+    const access = { video: 'DISABLED', control: 'ALL', chat: 'DISABLED' };
+    const { service, update } = withRobot({
+      queueMode: 'VOTING',
+      tags: ['outdoor'],
+      metadata: { access, stream: { targetBitrateKbps: 900 }, auth: { boundDeviceHash: 'd'.repeat(64) } },
+    });
+
+    await service.update('robot-1', 'owner-1', { description: '' });
+    expect(update.mock.calls[0]?.[0].data).toEqual({
+      description: '',
+      accessPassword: null,
+      inviteCode: null,
+    });
+
+    await service.update('robot-1', 'owner-1', { acl: { chat: 'ALL' } });
+    expect(update.mock.calls[1]?.[0].data['metadata']).toEqual({
+      access: { ...access, chat: 'ALL' },
+      stream: { targetBitrateKbps: 900 },
+      auth: { boundDeviceHash: 'd'.repeat(64) },
+    });
+  });
+
+  it('needs a password before a room becomes a password room', async () => {
+    const { service, update } = withRobot();
+    await expect(
+      service.update('robot-1', 'owner-1', { accessMode: 'PASSWORD' }),
+    ).rejects.toMatchObject({ status: 400, response: { field: 'accessPassword' } });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('never returns the bound device, the password or token hashes', async () => {
+    const { service } = withRobot({
+      accessMode: 'PASSWORD',
+      accessPassword: 'stored-password-hash',
+      claimTokenHash: 'stored-claim-hash',
+      metadata: {
+        claimTokenIssuedAt: '2026-01-01T00:00:00.000Z',
+        auth: { boundDeviceHash: 'stored-device-hash' },
+      },
+    });
+    const body = JSON.stringify(await service.update('robot-1', 'owner-1', { name: 'Rover' }));
+    expect(body).not.toMatch(/stored-|boundDevice|claimTokenIssuedAt|deviceTokenVersion/);
+  });
+
+  it('lists the missing steps and goes public once all four are done', async () => {
+    const incomplete = withRobot({ status: 'ONLINE', lastOnlineAt: new Date() });
+    incomplete.mockRedis.get.mockResolvedValue(freshTelemetry({ cameraFrames: 0, commandsReceived: 3 }));
+    for (const visibility of ['PUBLIC', 'UNLISTED']) {
+      await expect(incomplete.service.update('robot-1', 'owner-1', { visibility })).rejects.toMatchObject({
+        status: 400,
+        response: { code: 'GO_LIVE_INCOMPLETE', missingSteps: ['camera', 'emergencyStopTested'] },
+      });
+    }
+
+    const ready = withRobot({ emergencyStopTestedAt: new Date() });
+    ready.mockRedis.get.mockResolvedValue(freshTelemetry({ cameraFrames: 25, commandsReceived: 3 }));
+    await expect(ready.service.update('robot-1', 'owner-1', { visibility: 'PUBLIC' })).resolves.toMatchObject({
+      visibility: 'PUBLIC',
+    });
+  });
+
+  it('records the emergency stop test only for the owner', async () => {
+    const { service, update } = withRobot();
+    await expect(service.confirmEmergencyStopTested('robot-1', 'someone')).rejects.toThrow(NotFoundException);
+    await expect(service.confirmEmergencyStopTested('robot-1', 'owner-1')).resolves.toMatchObject({
+      goLive: { emergencyStopTested: true },
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('disconnects a robot that staff take offline and leaves it alone when allowed again', async () => {
+    const { service, mockConnections } = withRobot();
+    await expect(service.setTakenOffline('robot-1', true)).resolves.toMatchObject({ takenOffline: true });
+    expect(mockConnections.disconnectRobot).toHaveBeenCalledWith('robot-1', expect.any(String));
+    await expect(service.setTakenOffline('robot-1', false)).resolves.toMatchObject({ takenOffline: false });
+    expect(mockConnections.disconnectRobot).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists live robots before the others', async () => {
+    const old = new Date('2020-01-01');
+    const findMany = jest
+      .fn()
+      .mockResolvedValueOnce([robotFixture({ id: 'live' })])
+      .mockResolvedValueOnce([robotFixture({ id: 'offline', lastOnlineAt: old })]);
+    const { service } = buildService({ robot: { count: jest.fn().mockResolvedValue(1), findMany } });
+    const robots = await service.findAll({ limit: '10' });
+    expect(robots.map(({ id }) => id)).toEqual(['live', 'offline']);
+    expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 9, skip: 0 }));
+
+    const owned = buildService({
+      robot: {
+        findMany: jest.fn().mockResolvedValue([
+          robotFixture({ id: 'offline', lastOnlineAt: old }),
+          robotFixture({ id: 'live' }),
+        ]),
+      },
+    });
+    expect((await owned.service.findByOwner('owner-1')).map(({ id }) => id)).toEqual(['live', 'offline']);
   });
 });

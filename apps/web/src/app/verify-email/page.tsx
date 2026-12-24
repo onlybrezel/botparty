@@ -8,6 +8,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { loginPath, readRememberedNextPath } from '@/lib/next-path';
 
 type VerifyState = 'idle' | 'verifying' | 'success' | 'error';
 
@@ -16,10 +17,22 @@ export default function VerifyEmailPage() {
   const token = searchParams.get('token')?.trim() ?? '';
   const initialEmail = searchParams.get('email')?.trim() ?? '';
 
+  const intro = searchParams.get('confirm')
+    ? 'Please confirm your email first. We sent you a new link.'
+    : initialEmail && searchParams.get('sent')
+      ? `We sent a link to ${initialEmail}. Open it to finish.`
+      : 'Enter your email and we will send you a new link.';
+  const [signInPath, setSignInPath] = useState('/login');
+
   const [state, setState] = useState<VerifyState>(token ? 'verifying' : 'idle');
   const [message, setMessage] = useState<string | null>(null);
   const [email, setEmail] = useState(initialEmail);
   const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    const next = readRememberedNextPath();
+    if (next) setSignInPath(loginPath(next));
+  }, []);
 
   useEffect(() => {
     if (!token) {
@@ -31,19 +44,19 @@ export default function VerifyEmailPage() {
     setMessage(null);
 
     api.auth.verifyEmail(token)
-      .then((result) => {
+      .then(() => {
         if (!active) {
           return;
         }
         setState('success');
-        setMessage(result.message);
+        setMessage('Your email is confirmed. You can sign in now.');
       })
       .catch((error) => {
         if (!active) {
           return;
         }
         setState('error');
-        setMessage(error instanceof Error ? error.message : 'Verification failed.');
+        setMessage(error instanceof Error ? error.message : 'This link is invalid or has expired.');
       });
 
     return () => {
@@ -52,10 +65,10 @@ export default function VerifyEmailPage() {
   }, [token]);
 
   const heading = useMemo(() => {
-    if (state === 'verifying') return 'Verifying your email';
-    if (state === 'success') return 'Email verified';
-    if (state === 'error') return 'Verification link expired or invalid';
-    return 'Verify your email';
+    if (state === 'verifying') return 'Checking your link…';
+    if (state === 'success') return 'Email confirmed';
+    if (state === 'error') return 'This link no longer works';
+    return 'Confirm your email';
   }, [state]);
 
   const handleResend = async (event: React.FormEvent) => {
@@ -69,29 +82,22 @@ export default function VerifyEmailPage() {
       setMessage(result.message);
     } catch (error) {
       setState('error');
-      setMessage(error instanceof Error ? error.message : 'Failed to resend verification email.');
+      setMessage(error instanceof Error ? error.message : 'The link could not be sent. Try again.');
     } finally {
       setSending(false);
     }
   };
 
   return (
-    <div className="mx-auto flex min-h-[calc(100vh-10rem)] max-w-3xl items-center px-4 py-12">
-      <Card className="w-full rounded-2xl border-[var(--border)] bg-[var(--card)]/95 shadow-2xl shadow-black/30">
+    <div className="mx-auto flex min-h-[calc(100vh-10rem)] max-w-xl items-start px-4 py-12">
+      <Card className="w-full border-[var(--border)] bg-[var(--card)]">
         <CardContent className="p-6 sm:p-8">
           <div className="mb-6">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.24em] text-sky-700 dark:text-sky-300">Account verification</p>
-            <h1 className="text-3xl font-black tracking-tight">{heading}</h1>
-            <p className="mt-2 text-sm text-[var(--muted-foreground)]">
-              Confirm your email address to finish setting up your account.
-            </p>
+            <h1 className="text-2xl font-bold tracking-tight">{heading}</h1>
+            {state === 'idle' && !message ? (
+              <p className="mt-2 text-sm text-[var(--muted-foreground)]">{intro}</p>
+            ) : null}
           </div>
-
-          {state === 'verifying' ? (
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-4 py-5 text-sm text-[var(--muted-foreground)]">
-              Checking your verification link...
-            </div>
-          ) : null}
 
           {message ? (
             <div
@@ -108,13 +114,10 @@ export default function VerifyEmailPage() {
             </div>
           ) : null}
 
-          {state === 'success' ? (
+          {state === 'verifying' ? null : state === 'success' ? (
             <div className="flex flex-wrap gap-3">
-              <Link href="/login" className={buttonVariants({ variant: 'default' })}>
-                Open sign-in
-              </Link>
-              <Link href="/explore" className={buttonVariants({ variant: 'secondary' })}>
-                Browse robots
+              <Link href={signInPath} className={buttonVariants({ variant: 'default' })}>
+                Sign in
               </Link>
             </div>
           ) : (
@@ -134,10 +137,10 @@ export default function VerifyEmailPage() {
 
               <div className="flex flex-wrap gap-3">
                 <Button type="submit" disabled={sending}>
-                  {sending ? 'Sending verification email...' : 'Resend verification email'}
+                  {sending ? 'Sending…' : 'Send a new link'}
                 </Button>
-                <Link href="/login" className={buttonVariants({ variant: 'secondary' })}>
-                  Back to sign-in
+                <Link href={signInPath} className={buttonVariants({ variant: 'secondary' })}>
+                  Sign in
                 </Link>
               </div>
             </form>

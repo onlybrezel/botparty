@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { parseJsonRecord } from '../common/json-value';
@@ -6,8 +6,9 @@ import { parseJsonRecord } from '../common/json-value';
 @Injectable()
 export class RobotTelemetryService {
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly redis: RedisService,
+    @Inject(PrismaService)
+    private readonly prisma: { robot: Pick<PrismaService['robot'], 'findUnique'> },
+    @Inject(RedisService) private readonly redis: Pick<RedisService, 'get' | 'lrange' | 'pipeline'>,
   ) {}
 
   async ingestLogsByRobotId(robotId: string, lines: string[]) {
@@ -29,79 +30,39 @@ export class RobotTelemetryService {
     return { ok: true };
   }
 
-  async ingestTelemetryByRobotId(
-    robotId: string,
-    payload: {
-      clientVersion?: string | undefined;
-      gitBranch?: string | undefined;
-      gitCommit?: string | undefined;
-      gitDirty?: boolean | undefined;
-      botpartyStreamerVersion?: string | undefined;
-      streamerVersion?: string | undefined;
-      pythonVersion?: string | undefined;
-      cpuPercent?: number | undefined;
-      memoryPercent?: number | undefined;
-      temperatureC?: number | undefined;
-      uptimeSec?: number | undefined;
-      controlConnected?: boolean | undefined;
-      livekitConnected?: boolean | undefined;
-      commandsReceived?: number | undefined;
-      cameraFrames?: number | undefined;
-      emergencyStopVerified?: boolean | undefined;
-    },
-  ) {
+  /** Takes any subset of the known fields. Unknown, null and malformed values are dropped. */
+  async ingestTelemetryByRobotId(robotId: string, payload: Readonly<Record<string, unknown>>) {
+    const text = (key: string, maxLength: number) => {
+      const value = payload[key];
+      return typeof value === 'string' && value.trim() ? value.trim().slice(0, maxLength) : null;
+    };
+    const number = (key: string) => {
+      const value = payload[key];
+      return typeof value === 'number' && Number.isFinite(value) ? value : null;
+    };
+    const percent = (key: string) => {
+      const value = number(key);
+      return value === null ? null : Math.max(0, Math.min(100, value));
+    };
+    const count = (key: string) => Math.max(0, Math.floor(number(key) ?? 0));
+
     const telemetry = {
       ts: Date.now(),
-      clientVersion:
-        typeof payload.clientVersion === 'string' && payload.clientVersion.trim()
-          ? payload.clientVersion.trim().slice(0, 64)
-          : null,
-      gitBranch:
-        typeof payload.gitBranch === 'string' && payload.gitBranch.trim()
-          ? payload.gitBranch.trim().slice(0, 128)
-          : null,
-      gitCommit:
-        typeof payload.gitCommit === 'string' && payload.gitCommit.trim()
-          ? payload.gitCommit.trim().slice(0, 64)
-          : null,
-      gitDirty: Boolean(payload.gitDirty),
-      botpartyStreamerVersion:
-        typeof payload.botpartyStreamerVersion === 'string' && payload.botpartyStreamerVersion.trim()
-          ? payload.botpartyStreamerVersion.trim().slice(0, 64)
-          : typeof payload.streamerVersion === 'string' && payload.streamerVersion.trim()
-            ? payload.streamerVersion.trim().slice(0, 64)
-            : null,
-      pythonVersion:
-        typeof payload.pythonVersion === 'string' && payload.pythonVersion.trim()
-          ? payload.pythonVersion.trim().slice(0, 64)
-          : null,
-      cpuPercent:
-        typeof payload.cpuPercent === 'number' && Number.isFinite(payload.cpuPercent)
-          ? Math.max(0, Math.min(100, payload.cpuPercent))
-          : null,
-      memoryPercent:
-        typeof payload.memoryPercent === 'number' && Number.isFinite(payload.memoryPercent)
-          ? Math.max(0, Math.min(100, payload.memoryPercent))
-          : null,
-      temperatureC:
-        typeof payload.temperatureC === 'number' && Number.isFinite(payload.temperatureC)
-          ? payload.temperatureC
-          : null,
-      uptimeSec:
-        typeof payload.uptimeSec === 'number' && Number.isFinite(payload.uptimeSec)
-          ? Math.max(0, Math.floor(payload.uptimeSec))
-          : null,
-      controlConnected: Boolean(payload.controlConnected),
-      livekitConnected: Boolean(payload.livekitConnected),
-      commandsReceived:
-        typeof payload.commandsReceived === 'number' && Number.isFinite(payload.commandsReceived)
-          ? Math.max(0, Math.floor(payload.commandsReceived))
-          : 0,
-      cameraFrames:
-        typeof payload.cameraFrames === 'number' && Number.isFinite(payload.cameraFrames)
-          ? Math.max(0, Math.floor(payload.cameraFrames))
-          : 0,
-      emergencyStopVerified: payload.emergencyStopVerified === true,
+      clientVersion: text('clientVersion', 64),
+      gitBranch: text('gitBranch', 128),
+      gitCommit: text('gitCommit', 64),
+      gitDirty: payload['gitDirty'] === true,
+      botpartyStreamerVersion: text('botpartyStreamerVersion', 64) ?? text('streamerVersion', 64),
+      pythonVersion: text('pythonVersion', 64),
+      cpuPercent: percent('cpuPercent'),
+      memoryPercent: percent('memoryPercent'),
+      temperatureC: number('temperatureC'),
+      uptimeSec: number('uptimeSec') === null ? null : count('uptimeSec'),
+      controlConnected: payload['controlConnected'] === true,
+      livekitConnected: payload['livekitConnected'] === true,
+      commandsReceived: count('commandsReceived'),
+      cameraFrames: count('cameraFrames'),
+      emergencyStopped: payload['emergencyStopped'] === true,
     };
 
     const latestKey = `robot:telemetry:${robotId}:latest`;

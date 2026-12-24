@@ -34,3 +34,12 @@ export const resetPasswordSchema = z.object({
   token: z.string().min(16).max(256),
   password: passwordSchema,
 });
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, 'Enter your current password.').max(128),
+  newPassword: passwordSchema,
+});
+
+export const deleteAccountSchema = z.object({
+  password: z.string().min(1, 'Enter your password.').max(128),
+});

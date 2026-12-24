@@ -18,18 +18,15 @@ async function getRobot(route: {
   username: string | null;
   slug: string;
 }): Promise<RobotPublic | null> {
-  try {
-    const res = await fetch(buildRobotLookupUrl(getServerApiUrl(), route), {
-      next: { revalidate: 10 },
-    });
-    if (res.status === 404 || !res.ok) {
-      return null;
-    }
-    const payload: unknown = await res.json();
-    return isRobotPublic(payload) ? payload : null;
-  } catch {
-    return null;
-  }
+  const res = await fetch(buildRobotLookupUrl(getServerApiUrl(), route), {
+    next: { revalidate: 10 },
+  });
+  // Any other failure is shown as an error, not as a missing robot.
+  if (res.status >= 500 || res.status === 429) throw new Error(`Robot lookup failed: ${res.status}`);
+  if (!res.ok) return null;
+  const payload: unknown = await res.json();
+  if (!isRobotPublic(payload)) throw new Error('Robot lookup returned an unexpected answer');
+  return payload;
 }
 
 export async function generateMetadata({
@@ -43,9 +40,9 @@ export async function generateMetadata({
     return { title: 'Robot not found' };
   }
 
-  const robot = await getRobot(route);
+  const robot = await getRobot(route).catch(() => null);
   if (!robot) {
-    return { title: 'Robot not found' };
+    return { title: 'Robot' };
   }
 
   const canonicalUrl = canonicalRobotPath(robot);

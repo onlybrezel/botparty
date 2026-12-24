@@ -3,13 +3,9 @@ import { WS_EVENTS } from '@botparty/shared';
 import type { QueueService } from '../queue/queue.service';
 import { parseJsonRecord } from '../common/json-value';
 
-type QueueSnapshot = Awaited<ReturnType<QueueService['getQueue']>>;
-
 type RedisModerationPayload = { event: string; data?: unknown };
-type RedisRoomPayload = { originId?: string; event: string; data?: unknown };
-type RedisSystemPayload = { event: string; data?: unknown };
 
-const CHANNEL_PATTERNS = ['queue:*', 'ws:moderation:*', 'ws:room:*', 'ws:system:*'] as const;
+const CHANNEL_PATTERNS = ['queue:*', 'ws:moderation:*'] as const;
 
 interface PubSubSubscriber {
   connect(): Promise<void>;
@@ -23,15 +19,10 @@ interface PubSubRedis {
 }
 
 export interface RedisPubSubContext {
-  readonly instanceId: string;
-  hasOpenRobotClient(robotId: string): boolean;
-  hasLocalActiveTurn(robotId: string): boolean;
-  syncTurnLifecycle(robotId: string, queue: QueueSnapshot): Promise<void>;
-  clearTurnState(robotId: string, reason?: 'handoff' | 'timeout' | 'clear'): Promise<void>;
-  broadcastToRoomLocally(robotId: string, event: string, data: unknown, excludeClientId?: string): void;
+  syncTurn(robotId: string): Promise<void>;
+  broadcastToRoom(robotId: string, event: string, data: unknown): void;
   enforceModerationEvent(robotId: string, payload: RedisModerationPayload): Promise<void>;
   buildModerationSystemMessage(event: string, data: unknown): string | null;
-  broadcastSystemLocally(event: string, data: unknown): void;
 }
 
 export class RedisPubSubHandler {
@@ -80,16 +71,6 @@ export class RedisPubSubHandler {
 
     if (channel.startsWith('ws:moderation:')) {
       await this.handleModerationMessage(channel.slice('ws:moderation:'.length), message);
-      return;
-    }
-
-    if (channel.startsWith('ws:room:')) {
-      this.handleRoomMessage(channel.slice('ws:room:'.length), message);
-      return;
-    }
-
-    if (channel.startsWith('ws:system:')) {
-      this.handleSystemMessage(message);
     }
   }
 
@@ -99,13 +80,9 @@ export class RedisPubSubHandler {
     }
 
     try {
+      await this.ctx.syncTurn(robotId);
       const queue = await this.queueService.getQueue(robotId);
-      if (this.ctx.hasOpenRobotClient(robotId)) {
-        await this.ctx.syncTurnLifecycle(robotId, queue);
-      } else if (this.ctx.hasLocalActiveTurn(robotId)) {
-        await this.ctx.clearTurnState(robotId, 'clear');
-      }
-      this.ctx.broadcastToRoomLocally(robotId, WS_EVENTS.QUEUE_UPDATE, { queue });
+      this.ctx.broadcastToRoom(robotId, WS_EVENTS.QUEUE_UPDATE, { queue });
     } catch (err) {
       this.logger.warn(`Failed to broadcast queue update for ${robotId}: ${(err as Error).message}`);
     }
@@ -124,57 +101,17 @@ export class RedisPubSubHandler {
       const payload: RedisModerationPayload = { event: parsed['event'], data: parsed['data'] };
 
       await this.ctx.enforceModerationEvent(robotId, payload);
-      this.ctx.broadcastToRoomLocally(robotId, payload.event, payload.data ?? {});
+      this.ctx.broadcastToRoom(robotId, payload.event, payload.data ?? {});
 
       const systemMessage = this.ctx.buildModerationSystemMessage(payload.event, payload.data);
       if (systemMessage) {
-        this.ctx.broadcastToRoomLocally(robotId, WS_EVENTS.CHAT_SYSTEM, {
+        this.ctx.broadcastToRoom(robotId, WS_EVENTS.CHAT_SYSTEM, {
           message: systemMessage,
           timestamp: Date.now(),
         });
       }
     } catch (err) {
       this.logger.warn(`Failed to process moderation event for ${robotId}: ${(err as Error).message}`);
-    }
-  }
-
-  private handleRoomMessage(robotId: string, message: string): void {
-    if (!robotId) {
-      return;
-    }
-
-    try {
-      const parsed = parseJsonRecord(message);
-      if (!parsed || typeof parsed['event'] !== 'string' || parsed['originId'] === this.ctx.instanceId) {
-        return;
-      }
-      const payload: RedisRoomPayload = {
-        event: parsed['event'],
-        data: parsed['data'],
-        ...(typeof parsed['originId'] === 'string' ? { originId: parsed['originId'] } : {}),
-      };
-
-      this.ctx.broadcastToRoomLocally(robotId, payload.event, payload.data ?? {});
-    } catch (err) {
-      this.logger.warn(`Failed to relay room event for ${robotId}: ${(err as Error).message}`);
-    }
-  }
-
-  private handleSystemMessage(message: string): void {
-    try {
-      const parsed = parseJsonRecord(message);
-      if (!parsed || typeof parsed['event'] !== 'string') {
-        return;
-      }
-      const payload: RedisSystemPayload = { event: parsed['event'], data: parsed['data'] };
-
-      const data =
-        payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)
-          ? payload.data
-          : {};
-      this.ctx.broadcastSystemLocally(payload.event, data);
-    } catch (err) {
-      this.logger.warn(`Failed to relay system event: ${(err as Error).message}`);
     }
   }
 }

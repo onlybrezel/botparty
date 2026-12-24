@@ -19,7 +19,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Role } from '@botparty/shared';
+import { deleteAccountSchema, Role } from '@botparty/shared';
 import type { JwtPayload } from '@botparty/shared';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import {
@@ -97,10 +97,14 @@ export class UsersController {
   @Delete('me')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete own account (GDPR self-service)' })
-  async deleteMe(@CurrentUser() user: JwtPayload) {
-    await this.usersService.deleteOwnAccount(user.sub);
+  async deleteMe(
+    @CurrentUser() user: JwtPayload,
+    @Body(new ZodValidationPipe(deleteAccountSchema)) body: { password: string },
+  ) {
+    await this.usersService.deleteOwnAccount(user.sub, body.password);
   }
 
   @Get('admin/list')
@@ -143,20 +147,6 @@ export class UsersController {
     @CurrentUser() requester: JwtPayload,
   ) {
     await this.usersService.deleteUserByStaff(id, requester);
-  }
-
-  @Get('leaderboard')
-  @ApiOperation({ summary: 'Get credits leaderboard' })
-  async getLeaderboard(
-    @Query('limit') limit?: string,
-    @Query('period') period?: string,
-    @Query('metric') metric?: string,
-  ) {
-    return this.usersService.getLeaderboard({
-      limit: limit ? Number(limit) : 20,
-      ...(period === undefined ? {} : { period }),
-      metric: metric === 'creator_revenue' ? 'creator_revenue' : 'engagement',
-    });
   }
 
   @Get(':id/avatar-image')

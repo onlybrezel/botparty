@@ -8,6 +8,7 @@ import helmet, { type FastifyHelmetOptions } from '@fastify/helmet';
 import { randomUUID } from 'crypto';
 import { AppModule } from './bootstrap/app.module';
 import { loadFileBackedEnv } from './common/env-file';
+import { classValidationError } from './common/input-error';
 import { hasBasicAuthCredentials, isAuthorizedBasicAuth } from './common/http-basic-auth';
 import { initTracing, shutdownTracing } from './common/tracing';
 import { AllExceptionsFilter } from './filters/all-exceptions.filter';
@@ -223,6 +224,7 @@ async function bootstrap() {
       whitelist: true, // strip unknown fields
       forbidNonWhitelisted: true,
       transform: true, // auto-cast primitives (e.g. string -> number)
+      exceptionFactory: classValidationError,
     }),
   );
 

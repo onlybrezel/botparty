@@ -21,13 +21,13 @@ test('a new user can register, update settings, upload an avatar, export data, a
     .check();
   await page.locator('form').getByRole('button', { name: 'Create account' }).click();
 
-  await expect(page).toHaveURL(/\/dashboard#new-robot$/);
+  await expect(page).toHaveURL(/\/$/);
   await page.getByRole('button', { name: /open user menu/i }).click();
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
 
-  await page.getByLabel('Display Name').fill('QA Annie 🚀');
-  await page.getByRole('button', { name: 'Save Profile' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('QA Annie 🚀');
+  await page.getByRole('button', { name: 'Save name' }).click();
   await expect(page.getByText('Profile updated.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Light' }).click();
@@ -35,7 +35,7 @@ test('a new user can register, update settings, upload an avatar, export data, a
   await page.getByRole('button', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveClass(/dark/);
 
-  const avatarInput = page.getByLabel(/Choose image|Uploading/);
+  const avatarInput = page.getByLabel(/Choose picture|Uploading/);
   await avatarInput.setInputFiles({
     name: 'avatar.svg',
     mimeType: 'image/svg+xml',
@@ -45,9 +45,9 @@ test('a new user can register, update settings, upload an avatar, export data, a
 
   await avatarInput.setInputFiles('public/brand/favicon-32x32.png');
   await expect(page.getByText('Profile photo updated.')).toBeVisible();
-  await expect(page.getByRole('img', { name: 'Current profile photo' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Your picture' })).toBeVisible();
 
-  await page.getByLabel('Confirm your password').fill(password);
+  await page.getByLabel('Your password').fill(password);
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download my data' }).click();
   const download = await downloadPromise;
@@ -56,20 +56,22 @@ test('a new user can register, update settings, upload an avatar, export data, a
   );
   await expect(page.getByText('Account export downloaded.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Delete my account' }).click();
+  await page.getByRole('button', { name: 'Delete account' }).click();
   await expect(page.getByRole('dialog', { name: 'Delete account?' })).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('dialog', { name: 'Delete account?' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Delete my account' }).click();
-  await page.getByRole('button', { name: 'Yes, delete everything' }).click();
-  await expect(page).toHaveURL(/\/login$/);
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  const deleteDialog = page.getByRole('dialog', { name: 'Delete account?' });
+  await deleteDialog.getByLabel('Password').fill(password);
+  await deleteDialog.getByRole('button', { name: 'Delete account' }).click();
+  await expect(page).toHaveURL(/\/$/);
 
   await page.goto('/login');
   await waitForLoginForm(page);
   browserIssues.allowHttpError(401, /\/api\/v1\/auth\/login$/);
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('form').getByRole('alert')).toBeVisible();
 });

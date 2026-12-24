@@ -1,10 +1,6 @@
 import { MaintenanceService } from './maintenance.service';
 
 class TestMaintenanceService extends MaintenanceService {
-  rotateExpiredRobotStreamKeys() {
-    return this._rotateExpiredRobotStreamKeys();
-  }
-
   flushViewerCountsUnlocked() {
     return this._flushViewerCountsUnlocked();
   }
@@ -23,7 +19,6 @@ describe('MaintenanceService retention', () => {
       queueEntry: { deleteMany: jest.fn() },
       robot: { findMany: jest.fn(), update: jest.fn() },
       robotModerationEntry: { deleteMany: jest.fn(), updateMany: jest.fn() },
-      user: { updateMany: jest.fn() },
     };
   }
   it('purges or minimizes every configured content class while retaining newer rows by cutoff', async () => {
@@ -42,7 +37,6 @@ describe('MaintenanceService retention', () => {
         ]),
         deleteMany: jest.fn().mockResolvedValue({ count: 2 }),
       },
-      user: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       notification: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
       $transaction: jest.fn(),
     };
@@ -100,43 +94,6 @@ describe('MaintenanceService retention', () => {
 
     expect(work).toHaveBeenCalledTimes(1);
     expect(redis.eval).toHaveBeenCalledTimes(1);
-  });
-
-  it('rotates stream keys in bounded cursor pages', async () => {
-    const firstPage = Array.from({ length: 100 }, (_, index) => ({
-      id: `robot-${String(index).padStart(3, '0')}`,
-      createdAt: new Date('2020-01-01T00:00:00.000Z'),
-      metadata: null,
-    }));
-    const lastRobot = {
-      id: 'robot-100',
-      createdAt: new Date('2020-01-01T00:00:00.000Z'),
-      metadata: null,
-    };
-    const prisma = createDatabase();
-    prisma.robot.findMany.mockResolvedValueOnce(firstPage).mockResolvedValueOnce([lastRobot]);
-    prisma.robot.update.mockResolvedValue({ id: 'updated' });
-    const service = new TestMaintenanceService(
-      prisma,
-      { set: jest.fn(), eval: jest.fn(), mget: jest.fn() },
-      { recordingBucket: 'recordings', enqueue: jest.fn(), processDue: jest.fn() },
-    );
-
-    await service.rotateExpiredRobotStreamKeys();
-
-    expect(prisma.robot.findMany).toHaveBeenNthCalledWith(1, {
-      select: { id: true, createdAt: true, metadata: true },
-      orderBy: { id: 'asc' },
-      take: 100,
-    });
-    expect(prisma.robot.findMany).toHaveBeenNthCalledWith(2, {
-      select: { id: true, createdAt: true, metadata: true },
-      orderBy: { id: 'asc' },
-      take: 100,
-      cursor: { id: 'robot-099' },
-      skip: 1,
-    });
-    expect(prisma.robot.update).toHaveBeenCalledTimes(101);
   });
 
   it('flushes viewer counts with bounded database, Redis, and transaction batches', async () => {

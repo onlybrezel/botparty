@@ -1,6 +1,7 @@
-import type { PublicRobotOverview, RobotOnboardingStatus, RobotPublic } from '@botparty/shared';
+import type { RobotOnboardingStatus, RobotPublic } from '@botparty/shared';
 import type {
   AllowedUserRecord,
+  RobotActionType,
   RobotChatHistoryPage,
   RobotCameraIngress,
   RobotWebhookCreateResponse,
@@ -40,14 +41,6 @@ export class RobotsApi {
     return this.req<RobotPublic>(`/robots/${encodeURIComponent(slug)}`);
   }
 
-  async getFeaturedRobots() {
-    return this.req<RobotPublic[]>('/robots/featured');
-  }
-
-  async getRobotsOverview() {
-    return this.req<PublicRobotOverview>('/robots/overview');
-  }
-
   async getMyRobots() {
     return this.req<RobotManaged[]>('/robots/my');
   }
@@ -75,6 +68,10 @@ export class RobotsApi {
       method: 'PUT',
       body: JSON.stringify(data),
     });
+  }
+
+  async report(data: { robotId?: string; userId?: string; reason: string; details?: string }) {
+    return this.req<{ id: string }>('/reports', { method: 'POST', body: JSON.stringify(data) });
   }
 
   async deleteRobot(id: string) {
@@ -248,12 +245,7 @@ export class RobotsApi {
   async enqueueRobotAction(
     robotId: string,
     data: {
-      type:
-        | 'restart_video'
-        | 'restart_control'
-        | 'restart_chat'
-        | 'update_client'
-        | 'set_log_stream';
+      type: RobotActionType;
       durationSec?: number;
     },
   ) {

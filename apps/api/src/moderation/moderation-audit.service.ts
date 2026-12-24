@@ -1,7 +1,7 @@
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import { assertStaffOrRobotOwner, isStaffRole } from '../common/robot-access';
+import { isStaffRole } from '../common/robot-access';
 import { parseJsonRecord } from '../common/json-value';
 
 type ProfanityEvent = { ts: number; userId: string; username: string; content: string };
@@ -248,8 +248,7 @@ export class ModerationAuditService {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: {
-      robot: Pick<PrismaService['robot'], 'findMany' | 'findUnique'>;
-      robotModerationEntry: Pick<PrismaService['robotModerationEntry'], 'findMany'>;
+      robot: Pick<PrismaService['robot'], 'findMany'>;
       user: Pick<PrismaService['user'], 'findUnique'>;
     },
     @Inject(RedisService)
@@ -347,30 +346,6 @@ export class ModerationAuditService {
     await pipeline.exec();
   }
 
-  async getProfanityOverview(requesterId: string, robotId: string) {
-    await this._assertStaffOrOwner(robotId, requesterId);
-
-    const totalKey = `moderation:profanity:robot:${robotId}:total`;
-    const byUserKey = `moderation:profanity:robot:${robotId}:by-user`;
-    const listKey = `moderation:profanity:robot:${robotId}:events`;
-
-    const [totalRaw, byUserRaw, eventsRaw] = await Promise.all([
-      this.redis.get(totalKey),
-      this.redis.hgetall(byUserKey),
-      this.redis.lrange(listKey, 0, 99),
-    ]);
-
-    const events = eventsRaw.map(parseProfanityEvent).filter((row): row is ProfanityEvent => row !== null);
-
-    return {
-      total: totalRaw ? Number(totalRaw) : 0,
-      byUser: Object.entries(byUserRaw)
-        .map(([userId, count]) => ({ userId, count: Number(count) || 0 }))
-        .sort((a, b) => b.count - a.count),
-      events,
-    };
-  }
-
   async getGlobalProfanityOverview(requesterId: string) {
     const requester = await this.prisma.user.findUnique({ where: { id: requesterId } });
     if (!requester || !isStaffRole(requester.role)) {
@@ -462,26 +437,5 @@ export class ModerationAuditService {
       byRobot: robotCounts,
       events,
     };
-  }
-
-  async getLog(robotId: string, requesterId: string) {
-    await this._assertStaffOrOwner(robotId, requesterId);
-    return this.prisma.robotModerationEntry.findMany({
-      where: { robotId },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-      include: {
-        user: { select: { id: true, username: true, displayName: true } },
-        moderator: { select: { id: true, username: true } },
-      },
-    });
-  }
-
-  private async _assertStaffOrOwner(robotId: string, userId: string) {
-    const [robot, user] = await Promise.all([
-      this.prisma.robot.findUnique({ where: { id: robotId } }),
-      this.prisma.user.findUnique({ where: { id: userId } }),
-    ]);
-    assertStaffOrRobotOwner(robot, user);
   }
 }
