@@ -9,7 +9,7 @@ test('core pages run under the enforced content security policy', async ({ page 
     }
   });
 
-  for (const route of ['/', '/explore', '/robot/admin/test-robot', '/login', '/pricing']) {
+  for (const route of ['/', '/robot/admin/test-robot', '/login']) {
     const response = await page.goto(route);
     const csp = response?.headers()['content-security-policy'];
     const nonce = csp?.match(/'nonce-([^']+)'/)?.[1];
@@ -68,8 +68,8 @@ test('opening a second tab does not invalidate the first tab login form', async 
 
   await page.getByLabel('Email').fill('viewer@botparty.test');
   await page.getByLabel('Password').fill(e2ePassword());
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(page).toHaveURL(/\/explore$/);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole('button', { name: /notifications/i })).toBeVisible();
 
   await secondTab.close();

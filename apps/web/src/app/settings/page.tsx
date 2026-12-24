@@ -1,7 +1,7 @@
 'use client';
 
 import type { ChangeEvent, FormEvent } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/store';
@@ -50,6 +50,7 @@ export default function SettingsPage() {
   } = usePreferences();
 
   const [displayName, setDisplayName] = useState('');
+  const leaving = useRef(false);
   const [avatarUrl, setAvatarUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -71,7 +72,7 @@ export default function SettingsPage() {
     }
 
     if (!accessToken) {
-      router.replace(loginPath('/settings'));
+      if (!leaving.current) router.replace(loginPath('/settings'));
       return;
     }
 
@@ -240,6 +241,7 @@ export default function SettingsPage() {
     try {
       api.setToken(accessToken);
       await api.users.deleteMe(deletePassword);
+      leaving.current = true;
       auth.logout();
       pushToast('Your account has been deleted.', 'success');
       router.push('/');
@@ -284,6 +286,7 @@ export default function SettingsPage() {
       api.setToken(accessToken);
       await api.auth.logoutAll();
       pushToast('Signed out from all devices.', 'success');
+      leaving.current = true;
       auth.logout();
       router.push('/login');
     } catch (err) {

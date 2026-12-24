@@ -225,7 +225,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-[calc(100vh-8rem)] border-b border-[var(--border)] px-4 py-10 sm:px-6 sm:py-16 lg:px-8">
+    <div className="min-h-[calc(100vh-8rem)] px-4 py-10 sm:px-6 sm:py-16 lg:px-8">
       <div className="mx-auto w-full max-w-md">
         <h1 className="mb-6 text-center text-2xl font-bold tracking-tight sm:text-3xl">
           Watch and drive real robots.
