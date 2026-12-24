@@ -18,7 +18,7 @@ This document describes the BotParty realtime protocol used on the API gateway w
 ## Authentication
 
 - Browser viewers can join as authenticated users (JWT) or guests.
-- Robots authenticate via `robot:claim` with a `robotAuthToken`.
+- Robots authenticate via `robot:claim` with a `robotAuthToken`. The newest connection of a robot replaces an older one.
 - Access and moderation checks are enforced server-side per event.
 - Authenticated viewer sockets are revalidated periodically; expired or revoked access tokens are disconnected with `error: { message: "Invalid session token" }`.
 
@@ -28,7 +28,6 @@ This document describes the BotParty realtime protocol used on the API gateway w
 - Generic limit: 30 events/window (normal), 60 (staff/robot)
 - Event buckets:
   - `room:join`: 5 normal, 10 privileged
-  - `room:ping`: 8 normal, 16 privileged
   - `robot:claim`: 2 normal, 4 privileged
   - `robot:heartbeat`: 6 normal, 12 privileged
   - `robot:telemetry`: 4 normal, 8 privileged
@@ -41,52 +40,51 @@ This document describes the BotParty realtime protocol used on the API gateway w
 
 | Event | Payload (shape) | Auth | Notes |
 |---|---|---|---|
-| `room:join` | `{ robotId, protocolVersion?, accessToken?, guestSessionId?, roomAccessToken? }` | Optional | Joins watcher room, returns presence/queue/chat state plus protocol metadata. |
-| `room:ping` | `{ robotId }` | Optional | Keepalive and room liveness signal. |
-| `robot:claim` | `{ robotAuthToken, protocolVersion? }` | Robot token | Robot realtime identity binding plus protocol negotiation. |
-| `robot:heartbeat` | `{}` | Robot token | Robot liveness update path. |
-| `robot:telemetry` | `{ clientVersion?, gitBranch?, gitCommit?, gitDirty?, botpartyStreamerVersion?, streamerVersion?, pythonVersion?, cpuPercent?, memoryPercent?, temperatureC?, uptimeSec?, controlConnected?, livekitConnected?, emergencyStopVerified?, commandsReceived?, cameraFrames? }` | Robot token | Runtime telemetry payload; a verified emergency-stop capability is required before public go-live. |
-| `robot:actions:pull` | `{}` | Robot token | Pulls pending robot actions from server queue. |
-| `control:command` | `{ robotId, commandId, command, buttonId?, value?, timestamp? }` | Depends on robot policy | `commandId` is a UUID. Queue turn, button access, moderation, cooldown, and command freshness are enforced server-side. |
-| `control:ack` | `{ commandId, status, error? }` | Claimed robot | Completes a pending command with `status` equal to `ACK` or `NACK`. |
-| `control:emergency-stop` | `{ robotId }` | Depends on robot policy | Immediate stop path with stricter checks. |
-| `queue:join` | `{ robotId }` | User token required | Adds user to control queue. |
-| `queue:leave` | `{ robotId }` | User token required | Removes user from control queue. |
-| `queue:vote` | `{ robotId, targetUserId, voteType }` | User token required | Queue moderation/feedback event. |
-| `chat:message` | `{ robotId, content, clientMessageId? }` | Depends on robot policy | Content sanitized/moderated before broadcast + persistence queueing. |
-| `mod:timeout` | `{ robotId, userId, seconds, reason? }` | Staff/moderator | Applies timeout restriction. |
-| `mod:kick` | `{ robotId, userId, reason? }` | Staff/moderator | Removes user from active room/queue. |
-| `mod:ban` | `{ robotId, userId, reason? }` | Staff/moderator | Applies ban restriction. |
-| `mod:unban` | `{ robotId, userId }` | Staff/moderator | Removes restriction. |
-| `signal:offer` | `{ robotId, sdp, target? }` | Contextual | Signaling passthrough event. |
-| `signal:answer` | `{ robotId, sdp, target? }` | Contextual | Signaling passthrough event. |
-| `signal:ice` | `{ robotId, candidate, target? }` | Contextual | Signaling passthrough event. |
+| `room:join` | `{ robotId, protocolVersion?, accessToken?, roomAccessToken? }` | Optional | Joins the room. The session cookie is used when there is no `accessToken`. |
+| `robot:claim` | `{ robotAuthToken, protocolVersion? }` | Robot token | Identifies the connection as this robot. |
+| `robot:heartbeat` | `{}` | Claimed robot | Keeps the robot marked as online. |
+| `robot:telemetry` | Any of `clientVersion`, `gitBranch`, `gitCommit`, `gitDirty`, `pythonVersion`, `cpuPercent`, `memoryPercent`, `temperatureC`, `uptimeSec`, `controlConnected`, `livekitConnected`, `commandsReceived`, `cameraFrames`, `emergencyStopped` | Claimed robot | Unknown, null and malformed fields are ignored. |
+| `robot:actions:pull` | `{}` | Claimed robot | Asks for queued actions. New actions are also sent without asking. |
+| `control:command` | `{ robotId, commandId, command, buttonId?, value? }` | Driver, or by button access | `commandId` is a UUID. A `timestamp` is accepted and ignored: clocks are never compared. |
+| `control:ack` | `{ commandId, status, message? }` | Claimed robot | `status` is `ACK` or `NACK`. Only paid commands wait for it. |
+| `control:emergency-stop` | `{ robotId }` | Driver, owner, staff | Without a queue, anyone who may drive. |
+| `chat:message` | `{ robotId, content, clientMessageId }` | Depends on robot policy | Undelivered messages are answered with `error`, code `CHAT_NOT_SENT`. |
+
+Queue, votes, moderation and robot actions go through the HTTP API.
 
 ## Server to Client Events
 
 | Event | Payload (shape) | Notes |
 |---|---|---|
-| `error` | `{ message, ... }` | Generic error channel for validation/auth/moderation failures. |
-| `presence:join` | `{ userId, username, role? }` | User entered room. |
-| `presence:leave` | `{ userId }` | User left room. |
-| `presence:update` | `{ viewers: [...] }` | Full presence snapshot. |
-| `crowd:input` | `{ userId?, username?, command }` | Control press echo to room watchers. |
-| `queue:update` | `{ robotId, entries, currentControllerUserId?, queueMode }` | Queue state snapshot. |
-| `queue:turn-start` | `{ robotId, userId, startedAt, endsAt }` | Turn lifecycle event. |
-| `queue:turn-end` | `{ robotId, userId?, reason }` | Turn ended/interrupted. |
-| `chat:message` | `{ userId?, username?, content, timestamp, clientMessageId? }` | Normal chat message broadcast. |
-| `chat:system` | `{ message, timestamp }` | Server/system message. |
-| `robot:status` | `{ status }` | Robot online/offline/busy state change. |
-| `robot:controls-updated` | `{ robotId, controlsVersion }` | Control layout/permissions changed. |
-| `control:command` | `{ commandId, command, buttonId?, value?, issuedAt }` | Command delivered to the claimed robot. |
-| `control:command-status` | `{ commandId, status, error? }` | Pending, acknowledged, rejected, timed-out, or compensated state delivered to the initiating browser. |
-| `wallet:update` | `{ balance, transactionId?, reason? }` | Authoritative balance update after a financial transition. |
-| `control:latency-warning` | `{ latencyMs }` | Measured timing warning; clients must not infer acknowledgement from this event. |
-| `mod:action` | `{ action, actorUserId, targetUserId, reason?, expiresAt? }` | Moderation action broadcast. |
-| `server:shutdown` | `{ reason, retryAfterMs, message }` | Planned restart/maintenance notice. |
-| `session:start` | `{ robotId, userId, startedAt }` | Session lifecycle event. |
-| `session:end` | `{ robotId, userId, startedAt, endedAt, durationMs }` | Session lifecycle event. |
-| `signal:offer` / `signal:answer` / `signal:ice` | Relay payload | Signaling relay responses. |
+| `error` | `{ message, code?, ... }` | `EMERGENCY_STOPPED`: the command was refused. `CHAT_NOT_SENT` with `clientMessageId`: the message was not delivered. |
+| `room:join` | `{ ok, viewerCount, emergencyStop, recording, turn, ... }` | Reply to a join. `emergencyStop` is `{ by, at }` or `null`; `turn` is `{ sessionId, userId, username, expiresAt }` or `null`. |
+| `presence:join` / `presence:leave` | `{ userId, username }` | First connection of a user opened, last one closed. |
+| `presence:update` | `{ viewers: [...] }` | Everyone in the room, sent after joining. |
+| `crowd:input` | `{ userId, username, command, commandId, costCredits }` | A button press by someone else. |
+| `queue:update` | `{ queue: [...] }` | The whole queue, driver first. |
+| `queue:turn-start` / `session:start` | `{ sessionId, userId, username, expiresAt, durationMs }` | A turn begins. |
+| `queue:turn-end` | `{ userId, reason }` | `reason` is `handoff`, `timeout`, `clear` or `emergency-stop`. |
+| `session:end` | `{ sessionId, userId }` | |
+| `chat:message` | `{ userId, username, content, timestamp, clientMessageId, historical? }` | |
+| `chat:system` | `{ message, timestamp }` | |
+| `robot:status` | `{ status }` | |
+| `robot:emergency-stopped` | `{ robotId, by, at }` | Commands are refused until the owner or staff releases it with the `reset_safety` action. |
+| `robot:emergency-reset` | `{ robotId }` | |
+| `robot:recording` | `{ robotId, active }` | Recording started or stopped. |
+| `robot:controls-updated` | `{ robotId, ... }` | The buttons changed. |
+| `mod:timeout`, `mod:kick`, `mod:ban`, `mod:unban` | `{ userId, ... }` | |
+| `control:command-status` | `{ commandId, status, reason? }` | Paid commands: `completed`, `failed` or `duplicate`. |
+| `wallet:update` | `{ balance, commandId, status }` | |
+| `server:shutdown` | `{ reason, retryAfterMs, message }` | Planned restart. |
+
+## Server to Robot Events
+
+| Event | Payload (shape) | Notes |
+|---|---|---|
+| `robot:claim` | `{ success, robotId, protocolVersion, ... }` | |
+| `control:command` | `{ commandId, command, buttonId?, value?, metadata?, timestamp }` | Chat arrives as command `chat` with `value: { message, sender, anonymous }`. |
+| `control:emergency-stop` | `{ reason, timestamp }` | Sent again when a stopped robot reconnects. |
+| `robot:actions` | `{ stream, actions: [{ id, type, createdAt, durationSec? }] }` | |
 
 ## Internal Server-Only Events
 
