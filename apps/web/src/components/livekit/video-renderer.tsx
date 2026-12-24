@@ -13,6 +13,9 @@ import { buildCameraTracks, readShowBoth, saveShowBoth, type StreamConfig } from
 
 const FIRST_PICTURE_MS = 15_000;
 const PICTURE_BACK_MS = 8_000;
+const CAMERA_RETRY_MS = 6_000;
+// Without a pause the server ignores it.
+const CAMERA_PAUSE_MS = 1_000;
 const BUTTON =
   'inline-flex h-11 min-w-11 items-center justify-center rounded-full border border-white/15 bg-black/60 px-3 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-black/80';
 
@@ -61,10 +64,13 @@ export function VideoRenderer({
   const isPlaying = trackSid !== undefined && playingSids.includes(trackSid);
   const hadPictureRef = useRef(false);
 
+  const pausedSidRef = useRef<string | null>(null);
+
   // Only cameras on screen use bandwidth.
   useEffect(() => {
     for (const { trackRef } of cameras) {
       const publication = trackRef.publication as RemoteTrackPublication;
+      if (publication.trackSid === pausedSidRef.current) continue;
       const visible = publication.trackSid === trackSid || publication.trackSid === smallSid;
       if (publication.isSubscribed !== visible) publication.setSubscribed(visible);
       if (visible) publication.setVideoQuality(VideoQuality.HIGH);
@@ -82,18 +88,50 @@ export function VideoRenderer({
     }
   }, [videoTrack, smallVideoTrack]);
 
+  const onPlayingRef = useRef(onPlaying);
   const onVideoLostRef = useRef(onVideoLost);
   useEffect(() => {
+    onPlayingRef.current = onPlaying;
     onVideoLostRef.current = onVideoLost;
-  }, [onVideoLost]);
+  }, [onPlaying, onVideoLost]);
+  const anyPlaying = playingSids.length > 0;
   useEffect(() => {
-    if (isPlaying) return;
+    if (anyPlaying) {
+      hadPictureRef.current = true;
+      onPlayingRef.current?.();
+      return;
+    }
     const timer = window.setTimeout(
       () => onVideoLostRef.current?.(),
       hadPictureRef.current ? PICTURE_BACK_MS : FIRST_PICTURE_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [isPlaying]);
+  }, [anyPlaying]);
+
+  // One camera works, the other shows nothing: only that one is requested again.
+  const stuckCamera = anyPlaying
+    ? [camera, smallCamera].find((entry) => entry && !playingSids.includes(entry.trackRef.publication.trackSid))
+    : undefined;
+  const stuck = stuckCamera?.trackRef.publication as RemoteTrackPublication | undefined;
+  useEffect(() => {
+    if (!stuck) return;
+    const resume = () => {
+      if (pausedSidRef.current === null) return;
+      pausedSidRef.current = null;
+      stuck.setSubscribed(true);
+    };
+    let pause: number | undefined;
+    const timer = window.setInterval(() => {
+      pausedSidRef.current = stuck.trackSid;
+      stuck.setSubscribed(false);
+      pause = window.setTimeout(resume, CAMERA_PAUSE_MS);
+    }, CAMERA_RETRY_MS);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(pause);
+      resume();
+    };
+  }, [stuck]);
 
   // Browsers only play sound after the visitor touched the page.
   useEffect(() => {
@@ -126,12 +164,7 @@ export function VideoRenderer({
             >
               <VideoTrack
                 trackRef={entry.trackRef}
-                onPlaying={() => {
-                  setPlayingSids((sids) => (sids.includes(sid) ? sids : [...sids, sid]));
-                  if (entry !== camera) return;
-                  hadPictureRef.current = true;
-                  onPlaying?.();
-                }}
+                onPlaying={() => setPlayingSids((sids) => (sids.includes(sid) ? sids : [...sids, sid]))}
                 className="h-full w-full object-contain"
               />
               {entry !== camera && (
@@ -148,7 +181,7 @@ export function VideoRenderer({
         })}
       {!isPlaying && (
         <p className="absolute inset-0 flex items-center justify-center text-sm text-zinc-300">
-          Loading video…
+          {anyPlaying && camera ? `No picture from ${camera.label}. Retrying…` : 'Loading video…'}
         </p>
       )}
 

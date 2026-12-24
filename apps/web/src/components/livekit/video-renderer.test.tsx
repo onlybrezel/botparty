@@ -1,0 +1,63 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { VideoRenderer } from './video-renderer';
+
+const mocks = vi.hoisted(() => ({ tracks: [] as unknown[] }));
+
+vi.mock('@livekit/components-react', () => ({
+  useRoomContext: () => ({ startAudio: () => Promise.resolve() }),
+  useTracks: () => mocks.tracks,
+  VideoTrack: ({ trackRef, onPlaying }: { trackRef: { publication: { trackSid: string } }; onPlaying: () => void }) => (
+    <video data-testid={trackRef.publication.trackSid} onPlaying={onPlaying} />
+  ),
+}));
+
+const track = (trackSid: string, trackName: string) => ({
+  participant: { identity: 'robot' },
+  publication: { trackSid, trackName, isSubscribed: true, setSubscribed: vi.fn(), setVideoQuality: vi.fn() },
+});
+
+const onPlaying = vi.fn();
+const onVideoLost = vi.fn();
+const front = track('front', 'camera');
+const rear = track('rear', 'camera.rear');
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  mocks.tracks = [front, rear];
+  render(
+    <VideoRenderer
+      streamConfig={null}
+      isMuted={false}
+      onToggleMuted={() => undefined}
+      onPlaying={onPlaying}
+      onVideoLost={onVideoLost}
+      isFullscreen={false}
+    />,
+  );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+test('keeps the working camera when the other one shows nothing', () => {
+  fireEvent.playing(screen.getByTestId('rear'));
+  expect(onPlaying).toHaveBeenCalled();
+  expect(screen.getByText('No picture from Front. Retrying…')).toBeInTheDocument();
+
+  act(() => vi.advanceTimersByTime(20_000));
+  expect(onVideoLost).not.toHaveBeenCalled();
+  expect(front.publication.setSubscribed.mock.calls.slice(0, 2)).toEqual([[false], [true]]);
+  expect(rear.publication.setSubscribed).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Rear' }));
+  expect(screen.queryByText(/No picture|Loading/)).not.toBeInTheDocument();
+});
+
+test('asks for a new connection when no camera shows anything', () => {
+  act(() => vi.advanceTimersByTime(16_000));
+  expect(onVideoLost).toHaveBeenCalledTimes(1);
+  expect(front.publication.setSubscribed).not.toHaveBeenCalled();
+});
