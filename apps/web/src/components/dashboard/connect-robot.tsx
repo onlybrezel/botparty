@@ -56,7 +56,7 @@ export function ConnectRobot({
         <CopyLine label="command" value={INSTALL_COMMAND} />
       </div>
       <div className="space-y-2">
-        <p className="text-sm">2. Enter this code when it asks:</p>
+        <p className="text-sm">2. Enter this code when it asks for the claim token:</p>
         {code ? (
           <>
             <CopyLine label="code" value={code} />

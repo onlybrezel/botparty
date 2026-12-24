@@ -109,6 +109,8 @@ export const ownerApi = {
 
   getOpenReports: () => api.request<RobotReport[]>('/moderation/reports?status=OPEN'),
 
+  getSystemChecks: () => api.request<{ checks: Record<string, string> }>('/health'),
+
   resolveReport: (id: string) =>
     api.request<unknown>(`/moderation/reports/${id}`, send('PATCH', { status: 'RESOLVED' })),
 

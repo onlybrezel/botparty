@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, RefreshCw, RotateCcw } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { BillingWebhookEventRecord } from '@/lib/api/wallet';
+import { releaseFeatures } from '@/lib/release-features';
 import { useAuth } from '@/lib/store';
 
 function formatMoney(amountCents: number, currency: string | null) {
@@ -14,7 +16,7 @@ function formatMoney(amountCents: number, currency: string | null) {
   return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amountCents / 100);
 }
 
-export default function ModBillingPage() {
+function BillingEvents() {
   const { accessToken, role } = useAuth();
   const [items, setItems] = useState<BillingWebhookEventRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,11 +56,11 @@ export default function ModBillingPage() {
     }
   }, [reload]);
 
-  if (!accessToken || (role !== 'ADMIN' && role !== 'MOD')) {
+  if (!accessToken || role !== 'ADMIN') {
     return (
       <div className="mx-auto max-w-4xl px-4 py-12">
         <h1 className="text-2xl font-semibold">Billing events</h1>
-        <p className="mt-2 text-[var(--muted-foreground)]">Staff only.</p>
+        <p className="mt-2 text-[var(--muted-foreground)]">Admins only.</p>
       </div>
     );
   }
@@ -66,18 +68,13 @@ export default function ModBillingPage() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">Billing events</h1>
-          <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-            Inspect verified webhook events and replay them after provider-side fixes or intent backfills.
-          </p>
-        </div>
+        <h1 className="text-2xl font-semibold">Billing events</h1>
         <div className="flex gap-2">
           <Link
-            href="/mod/payouts"
+            href="/mod"
             className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm hover:bg-[var(--muted)]"
           >
-            Payout review
+            Back to moderation
           </Link>
           <button
             type="button"
@@ -91,7 +88,7 @@ export default function ModBillingPage() {
       </header>
 
       {error ? (
-        <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
+        <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-800 dark:text-red-300">
           {error}
         </div>
       ) : null}
@@ -101,7 +98,7 @@ export default function ModBillingPage() {
           <Loader2 className="h-4 w-4 animate-spin" /> Loading...
         </div>
       ) : items.length === 0 ? (
-        <p className="text-[var(--muted-foreground)]">No webhook events recorded yet.</p>
+        <p className="text-[var(--muted-foreground)]">No billing events yet.</p>
       ) : (
         <div className="space-y-3">
           {items.map((item) => (
@@ -142,7 +139,7 @@ export default function ModBillingPage() {
                   type="button"
                   onClick={() => void replay(item.id)}
                   disabled={busyId === item.id}
-                  className="inline-flex items-center gap-2 rounded-md border border-blue-500/40 bg-blue-500/10 px-3 py-1.5 text-sm text-blue-300 hover:bg-blue-500/20 disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-md border border-blue-500/40 bg-blue-500/10 px-3 py-1.5 text-sm text-blue-800 dark:text-blue-300 hover:bg-blue-500/20 disabled:opacity-50"
                 >
                   <RotateCcw className="h-4 w-4" />
                   {busyId === item.id ? 'Replaying...' : 'Replay'}
@@ -154,4 +151,9 @@ export default function ModBillingPage() {
       )}
     </div>
   );
+}
+
+export default function ModBillingPage() {
+  if (!releaseFeatures.billing) notFound();
+  return <BillingEvents />;
 }

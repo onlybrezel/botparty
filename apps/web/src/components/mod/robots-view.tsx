@@ -1,300 +1,221 @@
 'use client';
 
-import { Trash2, Save, X } from 'lucide-react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { Select } from '@/components/ui/select';
-import type { api } from '@/lib/api';
-import {
-  primaryButtonClass,
-  successButtonClass,
-  secondaryButtonClass,
-  dangerButtonClass,
-  queueModeDescription,
-  roomModeDescription,
-} from './utils';
+import { LIMITS } from '@botparty/shared/constants';
+import { Field, Section } from '@/components/dashboard/field';
+import { ENTRY_LABELS, entryChoice } from '@/components/dashboard/robot-form';
+import { RobotStatusBadge, sortLiveFirst } from '@/components/dashboard/robot-list';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { api } from '@/lib/api';
+import { ownerApi, readError, type OwnerRobot } from '@/lib/api/owner';
+import { pushToast } from '@/lib/toast';
 
-type AclLevel = 'ALL' | 'AUTHENTICATED' | 'DISABLED';
-type OverviewRobot = NonNullable<Awaited<ReturnType<typeof api.moderation.getModerationOverview>>['robots']>[number];
+type StaffRobot = Pick<
+  OwnerRobot,
+  'id' | 'name' | 'slug' | 'description' | 'status' | 'visibility' | 'accessMode' | 'takenOffline'
+> & { owner: { username: string; displayName: string | null } };
 
-type RobotDraft = {
-  name: string;
-  slug: string;
-  description: string;
-  roomMode: 'PUBLIC' | 'LINK_ONLY' | 'PASSWORD' | 'ALLOWED_USERS' | 'PRIVATE';
-  queueMode: 'FIRST_COME' | 'VOTING' | 'DISABLED';
-  scheduleEnabled: boolean;
-  scheduleStart: string;
-  scheduleEnd: string;
-  timezone: string;
-  aclVideo: AclLevel;
-  aclControl: AclLevel;
-  aclChat: AclLevel;
-  aclEStop: AclLevel;
-  targetBitrateKbps: string;
-  maxTurnTime: string;
-  maxViewers: string;
-  maxControllers: string;
-  tags: string;
-  accessPassword: string;
-};
+function EditRobot({
+  robot,
+  onDone,
+  onCancel,
+}: {
+  robot: StaffRobot;
+  onDone: () => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(robot.name);
+  const [description, setDescription] = useState(robot.description ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-type RobotsViewProps = {
-  robots: OverviewRobot[];
-  editingRobotId: string | null;
-  robotDraft: RobotDraft | null;
-  onStartRobotEdit: (robot: OverviewRobot) => void;
-  onRobotDraftChange: (updater: (prev: RobotDraft | null) => RobotDraft | null) => void;
-  onSaveRobotEdit: () => Promise<void>;
-  onCancelRobotEdit: () => void;
-  onDeleteRobot: (robotId: string, robotName: string) => Promise<void>;
-};
+  const run = async (task: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await task();
+      pushToast(done, 'success');
+      await onDone();
+    } catch (failure) {
+      setError(readError(failure, 'Could not save.').message);
+      setBusy(false);
+    }
+  };
 
-export function RobotsView({
-  robots,
-  editingRobotId,
-  robotDraft,
-  onStartRobotEdit,
-  onRobotDraftChange,
-  onSaveRobotEdit,
-  onCancelRobotEdit,
-  onDeleteRobot,
-}: RobotsViewProps) {
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (!name.trim()) {
+      setError('Enter a name.');
+      return;
+    }
+    void run(
+      () =>
+        ownerApi.updateRobotAsStaff(robot.id, {
+          name: name.trim(),
+          description: description.trim(),
+        }),
+      'Robot saved.',
+    );
+  };
+
+  const remove = () => {
+    if (!window.confirm(`Delete ${robot.name}? This cannot be undone.`)) return;
+    void run(() => api.robots.deleteRobotAsStaff(robot.id), `${robot.name} was deleted.`);
+  };
+
   return (
-    <section className="rounded-xl border border-[var(--border)] bg-[var(--card)] p-4">
-      <h3 className="mb-4 text-lg font-bold">Manage Robots</h3>
-      <div className="space-y-3">
-        {robots.map((robot) => {
-          const isEditing = editingRobotId === robot.id && robotDraft;
-          return (
-            <div key={robot.id} className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--background)]">
-              <div className="flex flex-wrap items-center gap-2 px-3 py-3 text-sm">
-                <span className="font-medium">{robot.name}</span>
-                <span className="text-[var(--muted-foreground)]">/{robot.slug}</span>
-                <span className="rounded-full bg-[var(--muted)] px-2 py-0.5 text-xs">{robot.status}</span>
-                <span className="rounded-full bg-[var(--muted)] px-2 py-0.5 text-xs">{robot.visibility}</span>
-                <span className="rounded-full bg-[var(--muted)] px-2 py-0.5 text-xs">{robot.accessMode}</span>
-                <span className="text-[var(--muted-foreground)]">Owner: {robot.owner.displayName ?? robot.owner.username}</span>
-                <div className="ml-auto flex flex-wrap items-center gap-2">
-                  <Link href={`/robot/${robot.owner.username}/${robot.slug}`} className={primaryButtonClass}>
-                    Preview
-                  </Link>
-                  <button type="button" onClick={() => onStartRobotEdit(robot)} className={successButtonClass}>
-                    {isEditing ? 'Editing' : 'Edit'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void onDeleteRobot(robot.id, robot.name)}
-                    className={dangerButtonClass}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    Delete
-                  </button>
-                </div>
-              </div>
-
-              {isEditing ? (
-                <div className="border-t border-[var(--border)] bg-[var(--card)]/80 p-4">
-                  <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-xs uppercase tracking-wide text-[var(--muted-foreground)]">Edit robot</p>
-                      <p className="mt-1 text-sm font-semibold">{robot.name}</p>
-                      <p className="text-xs text-[var(--muted-foreground)]">
-                        This mirrors the current dashboard settings more closely, including slug, room access, queue mode, ACL and stream tuning.
-                      </p>
-                    </div>
-                    <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs text-[var(--muted-foreground)]">
-                      <p>Status: {robot.status}</p>
-                      <p>Owner: {robot.owner.displayName ?? robot.owner.username}</p>
-                      <p>{queueModeDescription(robotDraft.queueMode)}</p>
-                    </div>
-                  </div>
-
-                  <div className="grid gap-4 xl:grid-cols-3">
-                    <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--background)] p-3 xl:col-span-1">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Identity</p>
-                      <input
-                        value={robotDraft.name}
-                        onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, name: event.target.value } : prev))}
-                        placeholder="Name"
-                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                      />
-                      <input
-                        value={robotDraft.slug}
-                        onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, slug: event.target.value } : prev))}
-                        placeholder="Slug"
-                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                      />
-                      <input
-                        value={robotDraft.tags}
-                        onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, tags: event.target.value } : prev))}
-                        placeholder="Tags (comma separated)"
-                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                      />
-                      <textarea
-                        value={robotDraft.description}
-                        onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, description: event.target.value } : prev))}
-                        placeholder="Description"
-                        rows={5}
-                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                      />
-                    </div>
-
-                    <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--background)] p-3 xl:col-span-1">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Room access</p>
-                      <Select
-                        value={robotDraft.roomMode}
-                        onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, roomMode: event.target.value as RobotDraft['roomMode'] } : prev))}
-                        className="h-[42px] rounded-xl border bg-[var(--card)] px-3 py-2 text-sm"
-                      >
-                        <option value="PUBLIC">PUBLIC</option>
-                        <option value="LINK_ONLY">LINK_ONLY</option>
-                        <option value="PASSWORD">PASSWORD</option>
-                        <option value="ALLOWED_USERS">ALLOWED_USERS</option>
-                        <option value="PRIVATE">PRIVATE</option>
-                      </Select>
-                      <p className="text-xs text-[var(--muted-foreground)]">{roomModeDescription(robotDraft.roomMode)}</p>
-                      {robotDraft.roomMode === 'PASSWORD' ? (
-                        <input
-                          value={robotDraft.accessPassword}
-                          onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, accessPassword: event.target.value } : prev))}
-                          placeholder="Set new room password"
-                          className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                        />
-                      ) : null}
-                      <Select
-                        value={robotDraft.queueMode}
-                        onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, queueMode: event.target.value as RobotDraft['queueMode'] } : prev))}
-                        className="h-[42px] rounded-xl border bg-[var(--card)] px-3 py-2 text-sm"
-                      >
-                        <option value="FIRST_COME">FIRST_COME</option>
-                        <option value="VOTING">VOTING</option>
-                        <option value="DISABLED">DISABLED</option>
-                      </Select>
-                      <p className="text-xs text-[var(--muted-foreground)]">{queueModeDescription(robotDraft.queueMode)}</p>
-                      <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--muted-foreground)]">
-                        <span>Scheduling window</span>
-                        <input
-                          type="checkbox"
-                          checked={robotDraft.scheduleEnabled}
-                          onChange={(event) => onRobotDraftChange((prev) => (prev ? {
-                            ...prev,
-                            scheduleEnabled: event.target.checked,
-                            scheduleStart: event.target.checked ? prev.scheduleStart : '',
-                            scheduleEnd: event.target.checked ? prev.scheduleEnd : '',
-                          } : prev))}
-                          className="h-4 w-4"
-                        />
-                      </label>
-                      {robotDraft.scheduleEnabled ? (
-                        <>
-                          <input
-                            type="datetime-local"
-                            value={robotDraft.scheduleStart}
-                            onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, scheduleStart: event.target.value } : prev))}
-                            className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                          />
-                          <input
-                            type="datetime-local"
-                            value={robotDraft.scheduleEnd}
-                            onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, scheduleEnd: event.target.value } : prev))}
-                            className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                          />
-                          <input
-                            value={robotDraft.timezone}
-                            onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, timezone: event.target.value } : prev))}
-                            placeholder="Timezone (e.g. Europe/Berlin)"
-                            className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                          />
-                        </>
-                      ) : null}
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        <Select
-                          value={robotDraft.aclVideo}
-                          onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, aclVideo: event.target.value as AclLevel } : prev))}
-                          className="h-[42px] rounded-xl border bg-[var(--card)] px-3 py-2 text-sm"
-                        >
-                          <option value="ALL">Video: ALL</option>
-                          <option value="AUTHENTICATED">Video: AUTHENTICATED</option>
-                          <option value="DISABLED">Video: DISABLED</option>
-                        </Select>
-                        <Select
-                          value={robotDraft.aclControl}
-                          onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, aclControl: event.target.value as AclLevel } : prev))}
-                          className="h-[42px] rounded-xl border bg-[var(--card)] px-3 py-2 text-sm"
-                        >
-                          <option value="ALL">Control: ALL</option>
-                          <option value="AUTHENTICATED">Control: AUTHENTICATED</option>
-                          <option value="DISABLED">Control: DISABLED</option>
-                        </Select>
-                        <Select
-                          value={robotDraft.aclChat}
-                          onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, aclChat: event.target.value as AclLevel } : prev))}
-                          className="h-[42px] rounded-xl border bg-[var(--card)] px-3 py-2 text-sm"
-                        >
-                          <option value="ALL">Chat: ALL</option>
-                          <option value="AUTHENTICATED">Chat: AUTHENTICATED</option>
-                          <option value="DISABLED">Chat: DISABLED</option>
-                        </Select>
-                        <Select
-                          value={robotDraft.aclEStop}
-                          onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, aclEStop: event.target.value as AclLevel } : prev))}
-                          className="h-[42px] rounded-xl border bg-[var(--card)] px-3 py-2 text-sm"
-                        >
-                          <option value="ALL">E-Stop: ALL</option>
-                          <option value="AUTHENTICATED">E-Stop: AUTHENTICATED</option>
-                          <option value="DISABLED">E-Stop: DISABLED</option>
-                        </Select>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--background)] p-3 xl:col-span-1">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Limits & stream</p>
-                      <input
-                        value={robotDraft.maxTurnTime}
-                        onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, maxTurnTime: event.target.value } : prev))}
-                        placeholder="Max turn time (ms)"
-                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                      />
-                      <input
-                        value={robotDraft.maxViewers}
-                        onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, maxViewers: event.target.value } : prev))}
-                        placeholder="Max viewers"
-                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                      />
-                      <input
-                        value={robotDraft.maxControllers}
-                        onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, maxControllers: event.target.value } : prev))}
-                        placeholder="Max controllers"
-                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                      />
-                      <input
-                        value={robotDraft.targetBitrateKbps}
-                        onChange={(event) => onRobotDraftChange((prev) => (prev ? { ...prev, targetBitrateKbps: event.target.value } : prev))}
-                        placeholder="Target bitrate kbps"
-                        className="w-full rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
-                      />
-                      <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs text-[var(--muted-foreground)]">
-                        Leave bitrate empty to keep the current stream tuning. Valid values stay in the 150-3000 kbps range.
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => void onSaveRobotEdit()} className={successButtonClass}>
-                      <Save className="h-4 w-4" />
-                      Save robot
-                    </button>
-                    <button type="button" onClick={onCancelRobotEdit} className={secondaryButtonClass}>
-                      <X className="h-4 w-4" />
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
+    <form onSubmit={save} className="basis-full space-y-4 rounded-lg bg-[var(--background)] p-4">
+      <Field label="Name" error={error}>
+        {(props) => (
+          <Input
+            {...props}
+            maxLength={LIMITS.MAX_ROBOT_NAME_LENGTH}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        )}
+      </Field>
+      <Field label="Description">
+        {(props) => (
+          <textarea
+            {...props}
+            rows={3}
+            maxLength={LIMITS.MAX_ROBOT_DESCRIPTION_LENGTH}
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        )}
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy}>
+          Save robot
+        </Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="button" variant="destructive" className="ml-auto" disabled={busy} onClick={remove}>
+          Delete robot
+        </Button>
       </div>
-    </section>
+    </form>
+  );
+}
+
+export function RobotsView({ isAdmin }: { isAdmin: boolean }) {
+  const [robots, setRobots] = useState<StaffRobot[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setRobots((await api.moderation.getModerationOverview()).robots as StaffRobot[]);
+      setError(null);
+    } catch (failure) {
+      setError(readError(failure, 'Could not load the robots.').message);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const setOffline = async (robot: StaffRobot, offline: boolean) => {
+    if (
+      offline &&
+      !window.confirm(`Take ${robot.name} offline? It is disconnected and hidden until you allow it again.`)
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await (offline ? ownerApi.takeRobotOffline(robot.id) : ownerApi.allowRobotAgain(robot.id));
+      pushToast(offline ? `${robot.name} is offline.` : `${robot.name} is allowed again.`, 'success');
+      await load();
+    } catch (failure) {
+      pushToast(readError(failure, 'That did not work.').message, 'error', 3200);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const words = query.trim().toLowerCase();
+  const shown = sortLiveFirst(robots ?? []).filter((robot) =>
+    [robot.name, robot.slug, robot.owner.username, robot.owner.displayName ?? ''].some((value) =>
+      value.toLowerCase().includes(words),
+    ),
+  );
+
+  return (
+    <Section title="Robots">
+      <Input
+        type="search"
+        aria-label="Search robots"
+        placeholder="Search by name or owner"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+      {error ? <p role="alert" className="text-sm">{error}</p> : null}
+      {robots && shown.length === 0 ? (
+        <p className="text-sm text-[var(--muted-foreground)]">No robots found.</p>
+      ) : null}
+      <ul className="divide-y divide-[var(--border)]">
+        {shown.map((robot) => (
+          <li key={robot.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+            <div className="min-w-0 flex-1 basis-48 text-sm">
+              <p className="truncate font-semibold">{robot.name}</p>
+              <p className="truncate text-[var(--muted-foreground)]">
+                {robot.owner.username}, {ENTRY_LABELS[entryChoice(robot)].toLowerCase()}
+              </p>
+            </div>
+            <RobotStatusBadge robot={robot} />
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href={`/robot/${robot.owner.username}/${robot.slug}`}
+                aria-label={`Open room of ${robot.name}`}
+                className={buttonVariants({ variant: 'secondary', size: 'sm' })}
+              >
+                Open room
+              </Link>
+              {isAdmin ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  aria-label={`Edit ${robot.name}`}
+                  onClick={() => setEditing(editing === robot.id ? null : robot.id)}
+                >
+                  Edit
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant={robot.takenOffline ? 'default' : 'destructive'}
+                size="sm"
+                disabled={busy}
+                aria-label={`${robot.takenOffline ? 'Allow again' : 'Take offline'}: ${robot.name}`}
+                onClick={() => void setOffline(robot, !robot.takenOffline)}
+              >
+                {robot.takenOffline ? 'Allow again' : 'Take offline'}
+              </Button>
+            </div>
+            {editing === robot.id ? (
+              <EditRobot
+                robot={robot}
+                onCancel={() => setEditing(null)}
+                onDone={async () => {
+                  setEditing(null);
+                  await load();
+                }}
+              />
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Section>
   );
 }
