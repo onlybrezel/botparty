@@ -19,7 +19,8 @@
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
   --border: #2a2c42;
-  --ring: #7c3aed;
+  --ring: #8b5cf6;
+  --link: #a78bfa;
   --radius: 1rem;
   --online: #22c55e;
   --offline: #52525b;
@@ -45,10 +46,37 @@ html.light {
   --destructive-foreground: #ffffff;
   --border: #d8dfeb;
   --ring: #2563eb;
-  --online: #16a34a;
-  --offline: #94a3b8;
-  --busy: #d97706;
+  --link: #1d4ed8;
+  --online: #15803d;
+  --offline: #64748b;
+  --busy: #b45309;
   --live: #dc2626;
+
+  /* The pale text shades are made for dark backgrounds. */
+  --color-red-100: var(--color-red-900);
+  --color-red-200: var(--color-red-800);
+  --color-red-300: var(--color-red-800);
+  --color-red-400: var(--color-red-700);
+  --color-rose-100: var(--color-rose-900);
+  --color-rose-200: var(--color-rose-800);
+  --color-rose-300: var(--color-rose-800);
+  --color-rose-400: var(--color-rose-700);
+  --color-amber-100: var(--color-amber-900);
+  --color-amber-200: var(--color-amber-800);
+  --color-amber-300: var(--color-amber-800);
+  --color-amber-400: var(--color-amber-700);
+  --color-emerald-100: var(--color-emerald-900);
+  --color-emerald-200: var(--color-emerald-800);
+  --color-emerald-300: var(--color-emerald-800);
+  --color-emerald-400: var(--color-emerald-700);
+  --color-sky-100: var(--color-sky-900);
+  --color-sky-200: var(--color-sky-800);
+  --color-sky-300: var(--color-sky-800);
+  --color-sky-400: var(--color-sky-700);
+  --color-violet-100: var(--color-violet-900);
+  --color-violet-200: var(--color-violet-800);
+  --color-violet-300: var(--color-violet-800);
+  --color-violet-400: var(--color-violet-700);
 }
 
 html[data-theme-changing='true'] *,
