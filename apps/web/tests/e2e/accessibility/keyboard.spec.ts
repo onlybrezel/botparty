@@ -23,6 +23,8 @@ test('mobile navigation opens, closes with Escape, and restores focus', async ({
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   const menuButton = page.getByRole('button', { name: 'Open navigation menu' });
+  // The button is there before the page reacts to keys.
+  await expect(page.locator('[data-site-header] .animate-pulse')).toHaveCount(0);
   await menuButton.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Close navigation menu' })).toBeVisible();
