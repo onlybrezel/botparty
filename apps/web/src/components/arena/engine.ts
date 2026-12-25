@@ -212,6 +212,9 @@ export class ArenaEngine {
     }
 
     this.controls.onCamera = () => this.toggleCamera();
+    this.controls.onHidden = () => {
+      if (this.hud.seat !== null) this.connection.releaseInput();
+    };
     this.connection = new ArenaConnection(arenaUrl());
     this.connection.onOnline = (online) => this.setHud({ online, ...(online ? {} : { seat: null }) });
     this.connection.onMessage = (message) => this.receive(message);

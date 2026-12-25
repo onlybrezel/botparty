@@ -19,7 +19,7 @@ export type RoomStatus = {
   hint?: string;
   /** What is left of the own turn. */
   turnLeftMs?: number;
-  action?: { type: RoomAction; label: string };
+  action?: { type: RoomAction; label: string; orRegister?: boolean };
 };
 
 export type RoomStatusInput = {
@@ -49,7 +49,12 @@ export type RoomStatusInput = {
 
 const OTHER_ROBOTS = { type: 'other-robots', label: 'See live robots' } as const;
 
-const KEYBOARD_HINT = 'Arrow keys or WASD drive, Esc stops.';
+const KEYBOARD_HINT = 'Arrow keys or WASD drive. Esc stops the robot for everyone.';
+
+const SIGN_IN_TO_DRIVE: RoomStatus = {
+  text: 'Sign in to drive this robot.',
+  action: { type: 'sign-in', label: 'Sign in to drive', orRegister: true },
+};
 
 function place(position: number) {
   const ending = position % 100 >= 11 && position % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][position % 10] ?? 'th');
@@ -114,10 +119,7 @@ export function getRoomStatus(input: RoomStatusInput): RoomStatus {
   if (!input.drivingAllowed) {
     return input.signedIn
       ? { text: 'Driving is turned off for this robot.' }
-      : {
-          text: 'Sign in to drive this robot.',
-          action: { type: 'sign-in', label: 'Sign in to drive' },
-        };
+      : SIGN_IN_TO_DRIVE;
   }
   if (!input.queueEnabled) return { text: 'Everyone can drive.', hint: KEYBOARD_HINT };
   if (input.isDriver) {
@@ -128,12 +130,7 @@ export function getRoomStatus(input: RoomStatusInput): RoomStatus {
       action: { type: 'end-turn', label: 'End turn' },
     };
   }
-  if (!input.signedIn) {
-    return {
-      text: 'Sign in to drive this robot.',
-      action: { type: 'sign-in', label: 'Sign in to drive' },
-    };
-  }
+  if (!input.signedIn) return SIGN_IN_TO_DRIVE;
   if (input.waitingPosition > 0) {
     return {
       text: input.waitingPosition === 1 ? 'You are next in line' : `You are ${place(input.waitingPosition)} in line`,

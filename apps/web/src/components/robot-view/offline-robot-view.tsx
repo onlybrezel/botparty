@@ -1,4 +1,5 @@
 import type { RobotPublic } from '@botparty/shared';
+import { RobotPicture } from '@/components/robot-picture';
 import { timeAgo } from '@/lib/relative-time';
 import { OfflineRobotRefresh } from './offline-robot-refresh';
 import { RoomAbout } from './room-about';
@@ -11,11 +12,10 @@ export function OfflineRobotView({ robot }: { robot: RobotPublic }) {
       <OfflineRobotRefresh />
       <RoomHeader robot={robot} isOnline={false} watching={0} />
       {robot.thumbnailUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
+        <RobotPicture
           src={robot.thumbnailUrl}
-          alt=""
-          className="mb-4 aspect-video w-full rounded-[10px] object-cover opacity-60 grayscale"
+          name={robot.name}
+          className="mb-4 aspect-video w-full rounded-[10px] opacity-60 grayscale"
         />
       )}
       <div>

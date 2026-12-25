@@ -16,14 +16,18 @@ const KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'jump' | 'boost' |
   KeyF: 'use',
 };
 
+const NO_TOUCH = { x: 0, y: 0, jump: false, boost: false, use: false };
+
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 /** Keyboard, gamepad and touch in one place. */
 export class ArenaControls {
-  readonly touch = { x: 0, y: 0, jump: false, boost: false, use: false };
+  readonly touch = { ...NO_TOUCH };
   enabled = false;
   onCamera: () => void = () => undefined;
+  /** The page is no longer visible, so no further frame reads the input. */
+  onHidden: () => void = () => undefined;
   private readonly held = new Set<string>();
   private cameraHeld = false;
 
@@ -31,12 +35,14 @@ export class ArenaControls {
     window.addEventListener('keydown', this.down);
     window.addEventListener('keyup', this.up);
     window.addEventListener('blur', this.release);
+    document.addEventListener('visibilitychange', this.visibility);
   }
 
   dispose(): void {
     window.removeEventListener('keydown', this.down);
     window.removeEventListener('keyup', this.up);
     window.removeEventListener('blur', this.release);
+    document.removeEventListener('visibilitychange', this.visibility);
   }
 
   read(): ArenaInput {
@@ -74,5 +80,12 @@ export class ArenaControls {
 
   private readonly release = () => {
     this.held.clear();
+    Object.assign(this.touch, NO_TOUCH);
+  };
+
+  private readonly visibility = () => {
+    if (!document.hidden) return;
+    this.release();
+    this.onHidden();
   };
 }

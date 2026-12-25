@@ -14,7 +14,7 @@ export function RoomPassword({
   const [password, setPassword] = useState('');
   return (
     <form
-      className="mt-3 flex flex-wrap items-center gap-2"
+      className="mt-2 flex flex-wrap items-center gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         if (password.trim()) onSubmit(password.trim());
@@ -27,7 +27,7 @@ export function RoomPassword({
         autoComplete="off"
         value={password}
         onChange={(event) => setPassword(event.target.value)}
-        className="h-11 min-w-0 max-w-xs flex-1"
+        className="h-11 min-w-0 flex-1"
       />
       <Button type="submit" disabled={loading || !password.trim()} className="h-11">
         Enter

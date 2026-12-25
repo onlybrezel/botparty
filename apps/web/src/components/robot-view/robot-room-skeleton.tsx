@@ -7,7 +7,7 @@ export function RobotRoomSkeleton() {
       aria-label="Loading robot room"
     >
       <div className="lg:px-7">
-        <div className="lg:mx-auto lg:max-w-[max(30rem,calc((100svh-17rem)*16/9))]">
+        <div className="lg:mx-auto lg:max-w-[max(30rem,calc((100svh-18.5rem)*16/9))]">
           <div className="flex h-14 items-center px-4 lg:h-[68px] lg:px-0">
             <div className="h-6 w-44 animate-pulse rounded bg-[var(--muted)]" />
           </div>
