@@ -71,6 +71,16 @@ describe('StripeProvider', () => {
     expect(parsed).toEqual(expect.objectContaining({ eventId: 'event-1', type: expectedType }));
   });
 
+  it.each([
+    ['charge.refunded', { id: 'charge-1', amount_refunded: 250, currency: 'eur', payment_intent: 'payment-1' }],
+    ['charge.dispute.closed', { status: 'lost', amount: 499, currency: 'eur', payment_intent: { id: 'payment-1' } }],
+  ])('names the payment a %s belongs to', (type, object) => {
+    const payload = { id: 'event-1', type, data: { object } };
+    expect(
+      provider().parseStoredWebhookEvent({ eventId: 'event-1', eventType: type, payload })?.paymentRef,
+    ).toBe('payment-1');
+  });
+
   it('ignores malformed stored webhook payloads', () => {
     const stripe = provider();
     expect(

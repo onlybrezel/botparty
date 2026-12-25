@@ -43,6 +43,8 @@ export type RoomStatusInput = {
   waitingPosition: number;
   maxTurnTimeMs: number;
   turnJustEnded: boolean;
+  /** The line went on without this visitor while the connection was gone. */
+  placeLost: boolean;
 };
 
 const OTHER_ROBOTS = { type: 'other-robots', label: 'See live robots' } as const;
@@ -135,8 +137,14 @@ export function getRoomStatus(input: RoomStatusInput): RoomStatus {
   if (input.waitingPosition > 0) {
     return {
       text: input.waitingPosition === 1 ? 'You are next in line' : `You are ${place(input.waitingPosition)} in line`,
-      detail: waitingTime(input),
+      detail: `${waitingTime(input)} Keep this page open to keep your place.`,
       action: { type: 'leave', label: 'Leave line' },
+    };
+  }
+  if (input.placeLost) {
+    return {
+      text: 'You lost your place because the connection was gone for too long.',
+      action: { type: 'join', label: 'Get in line' },
     };
   }
   if (input.turnJustEnded) {

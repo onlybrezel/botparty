@@ -307,7 +307,7 @@ export interface WsChatSystemPayload {
 }
 
 export type NotificationCategory = 'TURN' | 'ROBOT' | 'FINANCE';
-export type NotificationKind = 'TURN_SOON' | 'TURN_NOW' | 'ROBOT_OFFLINE' | 'PAYMENT_FINAL' | 'PAYOUT_STATUS';
+export type NotificationKind = 'TURN_SOON' | 'TURN_NOW' | 'ROBOT_OFFLINE' | 'ROBOT_STOPPED' | 'PAYMENT_FINAL' | 'PAYOUT_STATUS';
 
 export interface NotificationPreferenceRecord {
   inAppEnabled: boolean;
@@ -368,6 +368,8 @@ export interface AnalyticsDashboard {
     /** Pictures per second that were really sent. Missing until it was measured. */
     fps?: number | undefined;
     damagedPercent?: number | undefined;
+    /** Why there is no picture. */
+    error?: string | undefined;
   }
 
   export interface RobotTelemetryPoint {

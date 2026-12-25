@@ -38,7 +38,9 @@ export function cameraProblem(
   cameraCount: number,
   cpuPercent: number | null | undefined,
 ): string | null {
-  if (camera.state === 'error') return 'No picture. The logs below say why.';
+  if (camera.state === 'error') {
+    return camera.error ? `No picture. ${camera.error}` : 'No picture. The logs below say why.';
+  }
   if (camera.state !== 'live' || camera.fps === undefined) return null;
   if ((camera.damagedPercent ?? 0) >= 5) {
     const lost = `${camera.damagedPercent} of 100 pictures are lost on the USB connection.`;
@@ -47,9 +49,14 @@ export function cameraProblem(
       : `${lost} Choose a smaller picture or try another cable.`;
   }
   if (!camera.targetFps || camera.fps >= camera.targetFps * 0.75) return null;
-  return (cpuPercent ?? 0) >= BUSY_PERCENT
-    ? `The robot's processor is ${Math.round(cpuPercent ?? 0)}% busy. Choose a smaller picture.`
-    : `It should be ${camera.targetFps}. Many webcams slow down in dim light, so more light can help.`;
+  if ((cpuPercent ?? 0) >= BUSY_PERCENT) {
+    return `The robot's processor is ${Math.round(cpuPercent ?? 0)}% busy. Choose a smaller picture.`;
+  }
+  const light = `It should be ${camera.targetFps}. Many webcams slow down in dim light, so more light can help.`;
+  // Some robots cannot tell how many pictures get lost on USB.
+  return cameraCount > 1 && camera.damagedPercent === undefined
+    ? `${light} If not, the cameras share one USB connection: choose a smaller picture for one of them.`
+    : light;
 }
 
 const LARGE: ReadonlyArray<CameraPicture | undefined> = ['BALANCED', 'SHARP'];
@@ -75,6 +82,7 @@ export function VideoFields({
   }
 
   const only = cameras.find((camera) => camera.id === form.onlyCamera);
+  const onlyMissing = Boolean(form.onlyCamera) && !only;
   const tooLarge =
     !only && cameras.filter((camera) => LARGE.includes(form.pictures[camera.id])).length > 1;
   const choosePicture = (id: string, value: string) => {
@@ -87,13 +95,15 @@ export function VideoFields({
 
   return (
     <>
-      {cameras.length > 1 ? (
+      {cameras.length > 1 || onlyMissing ? (
         <Field
           label="Cameras"
           error={errors.onlyCamera}
           hint={
-            only
-              ? `Viewers see only ${only.label} and cannot switch. The robot has more power and upload left for it.`
+            onlyMissing
+              ? 'The robot has no camera with this name. Choose another one or send all.'
+              : only
+                ? `Viewers see only ${only.label} and cannot switch. The robot has more power and upload left for it.`
               : 'Viewers can switch and see two at once. The cameras share the processor, the upload and usually the USB connection.'
           }
           below={
@@ -108,10 +118,11 @@ export function VideoFields({
           {(props) => (
             <Select
               {...props}
-              value={only?.id ?? ''}
+              value={form.onlyCamera}
               onChange={(event) => onChange({ onlyCamera: event.target.value })}
             >
               <option value="">Send all</option>
+              {onlyMissing ? <option value={form.onlyCamera}>Only {form.onlyCamera} (not found)</option> : null}
               {cameras.map((camera) => (
                 <option key={camera.id} value={camera.id}>
                   Only {camera.label}

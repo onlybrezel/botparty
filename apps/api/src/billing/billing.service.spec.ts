@@ -259,6 +259,12 @@ describe('BillingService', () => {
     expect(tx.billingIntent.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ reversedCredits: 101, status: BillingIntentStatus.PAID }) }));
   });
 
+  it('counts a second partial refund from Stripe only once', async () => {
+    const { service, stripe } = build({ ...intent, status: BillingIntentStatus.PAID, reversedCredits: 101 });
+    stripe.verifyWebhook.mockResolvedValue(event({ type: 'refunded', amountCents: 200 }));
+    await expect(service.handleStripeWebhook(Buffer.from('body'), {})).resolves.toEqual({ status: 'refunded', creditsReversed: 100 });
+  });
+
   it('treats an exhausted reversal as a duplicate', async () => {
     const { service, stripe, wallet } = build({ ...intent, status: BillingIntentStatus.REFUNDED, reversedCredits: 500 });
     stripe.verifyWebhook.mockResolvedValue(event({ type: 'refunded' }));

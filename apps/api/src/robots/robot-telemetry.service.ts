@@ -14,6 +14,7 @@ const cameraReportSchema = z.object({
   targetFps: measured,
   fps: measured,
   damagedPercent: measured,
+  error: z.string().max(300).optional().catch(undefined),
 });
 
 /** Undefined for older robots that do not report their cameras. */

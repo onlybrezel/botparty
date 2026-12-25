@@ -40,7 +40,8 @@ describe('robot form', () => {
       maxTurnTime: 60_000,
       tags: ['rover', 'claw'],
       acl: { video: 'ALL', control: 'ALL', chat: 'DISABLED' },
-      stream: {},
+      // Older robots have a limit that no longer has a field.
+      stream: { targetBitrateKbps: null },
     });
   });
 

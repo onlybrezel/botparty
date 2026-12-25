@@ -9,7 +9,7 @@ import { ownerApi, readError, type OwnerRobot, type OwnerTelemetry, type RobotUp
 import { pushToast } from '@/lib/toast';
 import { useVisibilityPolling } from '@/lib/use-visibility-polling';
 import { AdvancedFields, AdvancedTools, sendAction } from './advanced-tab';
-import { ConnectRobot } from './connect-robot';
+import { ConnectRobot, OfflineRobot } from './connect-robot';
 import { ControlsTab } from './controls-tab';
 import { Section } from './field';
 import { GeneralFields, Picture } from './general-tab';
@@ -196,6 +196,10 @@ export function RobotPage({
               Contact us
             </Link>
           </p>
+        </Section>
+      ) : robot.status === 'OFFLINE' && robot.lastOnlineAt && !code ? (
+        <Section title="Offline">
+          <OfflineRobot lastOnlineAt={robot.lastOnlineAt} />
         </Section>
       ) : robot.goLive?.connected === false && !live ? (
         <Section title="Connect it">

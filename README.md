@@ -44,7 +44,7 @@ Same commands; leave the domain empty in setup. Then open <http://localhost:3000
 
 ## Connect a robot
 
-Create a robot in the dashboard and copy its claim token. On the robot (64-bit Raspberry Pi OS or
+Create a robot in the dashboard and copy its connection code. On the robot (64-bit Raspberry Pi OS or
 another Debian-based system):
 
 ```bash

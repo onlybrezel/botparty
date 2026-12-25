@@ -77,7 +77,7 @@ export class BotGateway
     walletService: WalletService,
     private readonly livekitService: LivekitService,
     featureFlags: FeatureFlagsService,
-    notifications: NotificationsService,
+    private readonly notifications: NotificationsService,
     private readonly live: LiveRobots,
   ) {
     this.runtime = new GatewayRuntimeSupport(redis, authService, jwtService, configService, this.logger);
@@ -172,7 +172,7 @@ export class BotGateway
     this.robotRuntimeHandler = new RobotRuntimeHandler(this.runtime, robotsService, {
       robotConnected: (robotId) => this.robotConnected(robotId),
       currentDriver,
-      emergencyStop: (robotId, by) => this.emergencyStop(robotId, by),
+      emergencyStop: (robotId, by, userId) => this.emergencyStop(robotId, by, userId),
       robotReportsStopped: (robotId) => this.robotReportsStopped(robotId),
       getRestriction,
     });
@@ -362,14 +362,35 @@ export class BotGateway
     await this.runtime.revalidateAuthenticatedSockets(userId);
   }
 
-  private emergencyStop(robotId: string, by: string) {
+  private emergencyStop(robotId: string, by: string, userId?: string) {
     const known = this.emergencyStops.current(robotId);
     const state = known ?? { by, at: Date.now() };
-    if (!known) this.emergencyStops.set(robotId, state);
+    if (!known) {
+      this.emergencyStops.set(robotId, state);
+      if (userId) void this.tellOwnerAboutStop(robotId, state, userId);
+    }
     this.sendEmergencyStop(robotId, state.by);
     void this.turnHandler.finish(robotId, 'emergency-stop');
     this.broadcastToRoom(robotId, WS_EVENTS.ROBOT_EMERGENCY_STOPPED, { robotId, ...state });
     this.logger.warn(`Emergency stop: robot ${robotId} by ${by}`);
+  }
+
+  private async tellOwnerAboutStop(robotId: string, stop: { by: string; at: number }, userId: string) {
+    try {
+      const robot = await this.robotsService.findByIdCached(robotId);
+      if (robot.ownerId === userId) return;
+      await this.notifications.publishSafely({
+        userId: robot.ownerId,
+        kind: 'ROBOT_STOPPED',
+        category: 'ROBOT',
+        title: `${robot.name} was stopped`,
+        body: `${stop.by} pressed the emergency stop. Nobody can drive until you allow it again.`,
+        actionUrl: `/dashboard?robot=${robotId}`,
+        dedupeKey: `robot-stopped:${robotId}:${stop.at}`,
+      });
+    } catch (error) {
+      this.logger.warn(`Owner of robot ${robotId} was not told about the stop: ${(error as Error).message}`);
+    }
   }
 
   private sendEmergencyStop(robotId: string, by: string) {

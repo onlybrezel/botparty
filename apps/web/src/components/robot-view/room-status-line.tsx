@@ -9,10 +9,12 @@ type Props = {
   signInHref?: string;
   /** Length of a whole turn, for the bar under the time. */
   turnMs?: number;
+  /** Set while waiting, as long as the browser was not asked yet. */
+  onNotify?: (() => void) | undefined;
   onAction?: (action: Exclude<RoomAction, 'sign-in' | 'other-robots'>) => void;
 };
 
-export function RoomStatusLine({ status, busy = false, signInHref = '/login', turnMs = 0, onAction }: Props) {
+export function RoomStatusLine({ status, busy = false, signInHref = '/login', turnMs = 0, onNotify, onAction }: Props) {
   const { action, turnLeftMs } = status;
   const quiet = action?.type === 'leave' || action?.type === 'end-turn' || action?.type === 'other-robots';
   const buttonClass = buttonVariants({ variant: quiet ? 'secondary' : 'default', className: 'h-11 shrink-0' });
@@ -29,6 +31,11 @@ export function RoomStatusLine({ status, busy = false, signInHref = '/login', tu
         )}
         {status.detail ? (
           <p className="text-[15px] tabular-nums text-[var(--muted-foreground)]">{status.detail}</p>
+        ) : null}
+        {onNotify ? (
+          <button type="button" onClick={onNotify} className="touch-target py-1 text-[15px] font-medium text-[var(--link)]">
+            Notify me when it is my turn
+          </button>
         ) : null}
       </div>
       {action?.type === 'sign-in' || action?.type === 'other-robots' ? (

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Bell } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { showBrowserNotification } from '@/lib/browser-notification';
 import type { NotificationRecord } from '@/lib/api/notifications';
 import { useVisibilityPolling } from '@/lib/use-visibility-polling';
 
@@ -19,12 +20,11 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
     const result = await api.notifications.list();
     setItems(result.items);
     setUnread(result.unreadCount);
-    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     for (const item of result.items) {
       if (!item.browserRequested || item.readAt) continue;
       const key = `botparty.notification.shown.${item.id}`;
       if (sessionStorage.getItem(key)) continue;
-      new Notification(item.title, { body: item.body, tag: item.id });
+      showBrowserNotification(item.title, item.body, item.id);
       sessionStorage.setItem(key, '1');
     }
   }, [enabled]);

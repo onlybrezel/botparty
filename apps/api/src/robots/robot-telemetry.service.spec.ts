@@ -37,9 +37,10 @@ describe('RobotTelemetryService', () => {
   it('keeps what the cameras report and drops unreadable entries', async () => {
     const { service, stored } = setup();
     const front = { id: 'front', label: 'Front', state: 'live', targetFps: 30, fps: 16.6 };
+    const broken = { id: 'arm', label: 'Arm', state: 'error', error: 'The camera is not plugged in.' };
     await service.ingestTelemetryByRobotId('robot-1', {
-      cameras: [{ ...front, damagedPercent: 'many', extra: 1 }, { id: 'rear' }, null],
+      cameras: [{ ...front, damagedPercent: 'many', extra: 1 }, { id: 'rear' }, null, broken],
     });
-    expect(stored()).toHaveProperty('cameras', [front]);
+    expect(stored()).toHaveProperty('cameras', [front, broken]);
   });
 });

@@ -25,6 +25,12 @@ describe('video settings', () => {
     expect(cameraProblem({ ...front, fps: 16.6 }, 2, 40)).toMatch(/dim light/);
     expect(cameraProblem({ ...front, fps: 16.6 }, 2, 93)).toMatch(/93% busy/);
     expect(cameraProblem({ ...front, state: 'error' }, 2, 40)).toMatch(/No picture/);
+    expect(cameraProblem({ ...front, state: 'error', error: 'It is not plugged in.' }, 2, 40)).toBe(
+      'No picture. It is not plugged in.',
+    );
+    const unknownLoss = { ...front, fps: 16.6, damagedPercent: undefined };
+    expect(cameraProblem(unknownLoss, 2, 40)).toMatch(/dim light.*share one USB/);
+    expect(cameraProblem(unknownLoss, 1, 40)).not.toMatch(/USB/);
     expect(cameraProblem({ id: 'front', label: 'Front', state: 'live' }, 2, 40)).toBeNull();
   });
 
@@ -66,6 +72,14 @@ describe('video settings', () => {
     expect(screen.queryByRole('status')).toBeNull();
     fireEvent.change(screen.getByLabelText('Picture from Top'), { target: { value: 'DATA_SAVER' } });
     expect(onChange).toHaveBeenCalledWith({ pictures: { front: 'SHARP', rear: 'SMOOTH', top: 'DATA_SAVER' } });
+  });
+
+  it('lets the owner leave a camera that no longer exists', () => {
+    const onChange = show([front], { onlyCamera: 'old' });
+    expect(screen.getByLabelText('Cameras')).toHaveValue('old');
+    expect(screen.getByLabelText('Picture')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Cameras'), { target: { value: '' } });
+    expect(onChange).toHaveBeenCalledWith({ onlyCamera: '' });
   });
 
   it('asks for an update when the robot does not report its cameras', () => {

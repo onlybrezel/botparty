@@ -61,14 +61,22 @@ async function ensureInitialAdmin() {
 
   const email = process.env['SEED_ADMIN_EMAIL']?.trim().toLowerCase() || 'admin@localhost.invalid';
   const username = process.env['SEED_ADMIN_USERNAME']?.trim() || 'admin';
-  const passwordHash = await hash(password);
-  const admin = await prisma.user.upsert({
-    where: { email },
-    update: {},
-    create: {
+  // A changed address in .env or on the account must not add a second admin.
+  const existing =
+    (await prisma.user.findUnique({ where: { email } })) ??
+    (await prisma.user.findFirst({
+      where: { role: 'ADMIN', isActive: true, id: { not: PLATFORM_USER_ID } },
+      orderBy: { createdAt: 'asc' },
+    }));
+  if (existing) {
+    console.log(`✅ Initial admin is present (${existing.email}).`);
+    return existing;
+  }
+  const admin = await prisma.user.create({
+    data: {
       username,
       email,
-      passwordHash,
+      passwordHash: await hash(password),
       displayName: 'Administrator',
       role: 'ADMIN',
       emailVerified: true,

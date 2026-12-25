@@ -101,10 +101,11 @@ function videoOf(robot: OwnerRobot): Pick<RobotForm, 'onlyCamera' | 'pictures'> 
 
 function videoUpdate(form: RobotForm, robot: OwnerRobot): NonNullable<RobotUpdate['stream']> {
   const { onlyCamera, pictures } = form;
-  if (JSON.stringify({ onlyCamera, pictures }) === JSON.stringify(videoOf(robot))) return {};
+  // The limit from before each camera had its own picture. Nothing shows it any more.
+  const oldLimit = robot.metadata?.stream?.targetBitrateKbps ? { targetBitrateKbps: null } : {};
+  if (JSON.stringify({ onlyCamera, pictures }) === JSON.stringify(videoOf(robot))) return oldLimit;
   return {
-    // The limit from before each camera had its own picture.
-    targetBitrateKbps: null,
+    ...oldLimit,
     pictures,
     ...(onlyCamera ? { sendCameras: 'ONE', activeCameraId: onlyCamera } : { sendCameras: 'ALL' }),
   };

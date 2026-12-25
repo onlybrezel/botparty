@@ -14,7 +14,9 @@ describe('RobotActionQueueService', () => {
     rpush: jest.Mock;
     ltrim: jest.Mock;
     expire: jest.Mock;
+    multi: jest.Mock;
   };
+  let transaction: { lrange: jest.Mock; del: jest.Mock; exec: jest.Mock };
   let live: { actionQueued: jest.Mock };
   let access: {
     getStreamPolicy: jest.Mock;
@@ -26,7 +28,13 @@ describe('RobotActionQueueService', () => {
         findUnique: jest.fn().mockResolvedValue({ id: 'robot-1', ownerId: 'owner-1' }),
       },
     };
+    transaction = {
+      lrange: jest.fn().mockReturnThis(),
+      del: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([[null, []], [null, 0]]),
+    };
     redis = {
+      multi: jest.fn(() => transaction),
       lrange: jest.fn().mockResolvedValue([]),
       del: jest.fn().mockResolvedValue(1),
       rpush: jest.fn().mockResolvedValue(1),
@@ -89,13 +97,13 @@ describe('RobotActionQueueService', () => {
   });
 
   it('returns pending actions and consumes them with current stream policy', async () => {
-    redis.lrange
-      .mockResolvedValueOnce([
-        JSON.stringify({ id: 'action-1', type: 'restart_chat', createdAt: 1 }),
-      ])
-      .mockResolvedValueOnce([
-        JSON.stringify({ id: 'action-2', type: 'restart_control', createdAt: 2 }),
-      ]);
+    redis.lrange.mockResolvedValueOnce([
+      JSON.stringify({ id: 'action-1', type: 'restart_chat', createdAt: 1 }),
+    ]);
+    transaction.exec.mockResolvedValueOnce([
+      [null, [JSON.stringify({ id: 'action-2', type: 'restart_control', createdAt: 2 })]],
+      [null, 1],
+    ]);
 
     const pending = await service.getPendingActions('robot-1', 'owner-1');
     const consumed = await service.consumeActionsByRobotId('robot-1');
@@ -109,7 +117,9 @@ describe('RobotActionQueueService', () => {
       stream: { targetBitrateKbps: 1200 },
       actions: [{ id: 'action-2', type: 'restart_control', createdAt: 2 }],
     });
-    expect(redis.del).toHaveBeenCalledWith('robot:actions:robot-1');
+    expect(transaction.del).toHaveBeenCalledWith('robot:actions:robot-1');
+    transaction.exec.mockResolvedValueOnce([[new Error('Redis is busy'), null]]);
+    await expect(service.consumeActionsByRobotId('robot-1')).rejects.toThrow('Redis is busy');
   });
 
   it('enforces robot existence and owner access', async () => {

@@ -151,6 +151,14 @@ describe('robot page', () => {
     expect(screen.queryByRole('heading', { name: 'Connect it' })).not.toBeInTheDocument();
   });
 
+  it('helps with a robot that was online before, and shows the install steps only for a new one', async () => {
+    const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000).toISOString();
+    await show(robot({ name: 'Rover', status: RobotStatus.OFFLINE, goLive: open, lastOnlineAt: twoHoursAgo }));
+    expect(screen.getByText(/^Last online 2 hours ago/)).toBeInTheDocument();
+    expect(screen.getByText('sudo botparty-robot check')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Connect it' })).not.toBeInTheDocument();
+  });
+
   it('names the missing steps when saving would make the robot public', async () => {
     await show(robot({ name: 'Rover', visibility: RobotVisibility.PRIVATE }));
     mocks.request.mockRejectedValue(
