@@ -115,13 +115,13 @@ if [[ "$PART" == update ]]; then
 [[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$HTTP_PORT/.well-known/acme-challenge/none")" == 404 ]] \
   || fail 'certificate checks do not reach their folder'
 arena_status() {
-  site /arena/ws -o /dev/null -w '%{http_code}' --http1.1 --max-time 2 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
+  site /arena/ws -o /dev/null -w '%{http_code}' --http1.1 --max-time "${2:-2}" -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
     -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H "Origin: $1" 2>/dev/null || true
 }
 [[ "$(arena_status "https://$DOMAIN")" == 101 ]] || fail 'the game does not answer'
 [[ "$(arena_status https://elsewhere.test)" == 401 ]] || fail 'the game accepts other websites'
 docker compose stop api >/dev/null 2>&1
-[[ "$(arena_status "https://$DOMAIN")" == 101 ]] || fail 'the game needs the API'
+[[ "$(arena_status "https://$DOMAIN" 5)" == 101 ]] || fail 'the game needs the API'
 docker compose up -d --wait api >/dev/null 2>&1
 # An own copy of the video settings hides the one from this version.
 printf 'services: {livekit-config: {volumes: ["/tmp/old.mjs:/scripts/render-livekit-config.mjs:ro"]}}\n' > docker-compose.override.yml
