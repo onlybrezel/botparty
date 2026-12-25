@@ -60,6 +60,8 @@ describe('getRoomStatus', () => {
     ['offline', { offline: true }, 'Rover One is offline.', 'See live robots'],
     ['password', { access: 'password' }, 'This room needs a password.', undefined],
     ['not invited', { access: 'denied' }, 'Only invited people can enter this room.', 'See live robots'],
+    ['invited, but signed out', { access: 'invited' }, 'You are invited. Sign in to enter this room.', 'Sign in'],
+    ['closed', { access: 'closed' }, 'This room was closed.', 'See live robots'],
     ['banned', { restriction: { action: 'BAN', expiresAt: null } }, 'You are banned from this room.', 'See live robots'],
     [
       'muted',

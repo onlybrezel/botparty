@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
     hasHydrated: true,
   },
   search: '',
-  push: vi.fn(),
+  router: { push: vi.fn(), refresh: vi.fn() },
   player: null as Player | null,
   api: {
     setToken: vi.fn(),
@@ -36,7 +36,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
+  useRouter: () => mocks.router,
   useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 vi.mock('next/dynamic', () => ({
@@ -186,6 +186,17 @@ describe('RobotView', () => {
     expect(FakeSocket.last.commands()).toEqual(['forward']);
     fireEvent.pointerUp(arrow);
     expect(FakeSocket.last.commands()).toEqual(['forward', 'stop']);
+  });
+
+  it('says that the room was closed and asks for its new rules', async () => {
+    const { rerender } = await openRoom();
+    FakeSocket.last.receive('error', { message: 'Room access verification required' });
+    expect(await screen.findByText('This room was closed.')).toBeInTheDocument();
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(1);
+
+    mocks.api.robots.verifyRobotAccess.mockRejectedValue(new ApiError('Forbidden', 403));
+    rerender(<RobotView robot={{ ...robot, accessMode: RobotAccessMode.ALLOWED_USERS }} />);
+    expect(await screen.findByText('Only invited people can enter this room.')).toBeInTheDocument();
   });
 
   it('tries now and then to enter again while banned', async () => {

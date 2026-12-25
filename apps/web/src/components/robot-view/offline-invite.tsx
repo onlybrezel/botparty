@@ -45,7 +45,7 @@ export function OfflineInvite({ robot }: { robot: RobotPublic }) {
   }
   return (
     <div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg bg-[var(--muted)] p-4 text-[15px]">
-      <p className="mr-auto">Sign in to accept the invite.</p>
+      <p className="mr-auto">You are invited. Sign in to accept.</p>
       <Link
         href={loginPath(`${canonicalRobotPath(robot)}?invite=${encodeURIComponent(invite)}`)}
         prefetch={false}

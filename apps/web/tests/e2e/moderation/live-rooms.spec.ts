@@ -1,7 +1,7 @@
 import type { Browser, Page } from '@playwright/test';
 import { signIn, type E2ERole } from '../support/auth';
 import { expect, monitorBrowserIssues, test } from '../support/fixtures';
-import { startRobot } from '../support/robot';
+import { askForVideo, startRobot, videoOpens } from '../support/robot';
 
 async function openAs(browser: Browser, role?: E2ERole) {
   const context = await browser.newContext({ baseURL: String(test.info().project.use.baseURL), locale: 'en-US' });
@@ -136,6 +136,72 @@ test('staff and owners handle a live room', async ({ browser, page }) => {
     // Not checked for console messages: without a camera the video library writes many of them.
     await viewer.close();
     await owner.close();
+  }
+});
+
+test('an owner closes a live room, keeps people in it and invites by link', async ({ browser }) => {
+  test.setTimeout(150_000);
+  const robot = await startRobot('owner-test-robot');
+  const viewer = await openAs(browser, 'viewer');
+  const owner = await openAs(browser, 'owner');
+  const guest = await openAs(browser);
+  try {
+    const [room, own] = [viewer.page, owner.page];
+    const drive = room.getByRole('button', { name: 'Drive this robot' });
+    await room.goto(robot.path);
+    await expect(drive).toBeVisible();
+    const before = await Promise.all([askForVideo(robot.id, 'viewer'), askForVideo(robot.id, 'viewer')]);
+    expect(await videoOpens(before[0])).toBe(true);
+    await guest.page.goto(robot.path);
+    await expect(guest.page.getByText('Sign in to drive').first()).toBeVisible();
+
+    // The signed-in person stays, the guest has to leave, and the old video access ends.
+    await own.goto(`/dashboard?robot=${robot.id}`);
+    const dialog = own.getByRole('dialog');
+    await own.getByRole('button', { name: 'Make private' }).click();
+    await expect(dialog).toContainText('2 people are in the room: e2e_viewer and 1 guest.');
+    await dialog.getByRole('button', { name: 'Keep signed-in people' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(own.getByRole('button', { name: 'Remove e2e_viewer' })).toBeVisible();
+    await expect(guest.page.getByText('Only invited people can enter this room.').first()).toBeVisible();
+    await expect(drive).toBeVisible();
+    // Used or not, a token from before does not open the video any more.
+    expect(await Promise.all(before.map(videoOpens))).toEqual([false, false]);
+    expect(await videoOpens(await askForVideo(robot.id, 'viewer'))).toBe(true);
+
+    // The robot is on the start page of the invited person, until they leave.
+    await room.goto('/');
+    await expect(room.getByRole('link', { name: /Owner Test Robot.*Invited, live/ })).toBeVisible();
+    await guest.page.goto('/');
+    await expect(guest.page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(guest.page.getByText('Owner Test Robot')).toHaveCount(0);
+    accept(room);
+    await room.getByRole('button', { name: 'Leave Owner Test Robot' }).click();
+    await expect(room.getByText('Owner Test Robot')).toHaveCount(0);
+    await room.goto(robot.path);
+    await expect(room.getByText('Only invited people can enter this room.').first()).toBeVisible();
+
+    // The invite link brings them back.
+    const link = await own.getByText('?invite=').innerText();
+    expect(link).toContain('?invite=join-');
+    const invite = new URL(link).pathname + new URL(link).search;
+    await guest.page.goto(invite);
+    await expect(guest.page.getByText('You are invited. Sign in to enter this room.')).toBeVisible();
+    await room.goto(invite);
+    await expect(drive).toBeVisible();
+
+    const invited = await askForVideo(robot.id, 'viewer');
+    await own.getByRole('button', { name: 'Make private' }).click();
+    await expect(dialog).toContainText('1 person is in the room: e2e_viewer.');
+    await expect(dialog.getByRole('button', { name: 'Keep signed-in people' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Remove everyone' }).click();
+    await expect(own.getByText('They cannot enter yet.')).toBeVisible();
+    await expect(drive).toHaveCount(0);
+    expect(await videoOpens(invited)).toBe(false);
+    await expect(askForVideo(robot.id, 'viewer')).rejects.toThrow('404');
+  } finally {
+    await robot.stop();
+    await Promise.all([viewer.close(), owner.close(), guest.close()]);
   }
 });
 

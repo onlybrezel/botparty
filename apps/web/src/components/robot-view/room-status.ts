@@ -1,7 +1,7 @@
 import { formatCountdown } from '@/lib/utils';
 import type { Restriction } from './types';
 
-export type RoomAccess = 'open' | 'checking' | 'password' | 'sign-in' | 'no-link' | 'denied';
+export type RoomAccess = 'open' | 'checking' | 'password' | 'sign-in' | 'invited' | 'no-link' | 'denied' | 'closed';
 
 export type RoomAction =
   | 'sign-in'
@@ -85,10 +85,17 @@ export function getRoomStatus(input: RoomStatusInput): RoomStatus {
         text: 'Only invited people can enter this room.',
         action: { type: 'sign-in', label: 'Sign in' },
       };
+    case 'invited':
+      return {
+        text: 'You are invited. Sign in to enter this room.',
+        action: { type: 'sign-in', label: 'Sign in', orRegister: true },
+      };
     case 'no-link':
       return { text: 'Open the invite link you received to enter this room.', action: OTHER_ROBOTS };
     case 'denied':
       return { text: 'Only invited people can enter this room.', action: OTHER_ROBOTS };
+    case 'closed':
+      return { text: 'This room was closed.', action: OTHER_ROBOTS };
     case 'open':
       break;
   }
