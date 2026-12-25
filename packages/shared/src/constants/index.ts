@@ -107,6 +107,7 @@ export const WS_EVENTS = {
   CHAT_MESSAGE: 'chat:message',
   CHAT_SYSTEM: 'chat:system',
   CHAT_REMOVED: 'chat:removed',
+  CHAT_MESSAGE_REMOVED: 'chat:message-removed',
 
   // Moderation
   MOD_TIMEOUT: 'mod:timeout',           // Temporarily mute a user
