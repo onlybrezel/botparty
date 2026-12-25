@@ -9,6 +9,7 @@ import { SessionsApi } from './api/sessions';
 import { WalletApi } from './api/wallet';
 import { NotificationsApi } from './api/notifications';
 import { AnalyticsApi } from './api/analytics';
+import { ArenaApi } from './api/arena';
 import type { ApiRequestOptions, AuthSessionResponse, RequestFn } from './api/types';
 import type { PlatformStats } from './api-types';
 import { isRecord } from './api-response-guards';
@@ -99,6 +100,7 @@ class ApiClient {
   readonly wallet: WalletApi;
   readonly notifications: NotificationsApi;
   readonly analytics: AnalyticsApi;
+  readonly arena: ArenaApi;
 
   constructor(baseUrl: string) {
     this.baseUrl = `${baseUrl}/api/v1`;
@@ -113,6 +115,7 @@ class ApiClient {
     this.wallet = new WalletApi(req);
     this.notifications = new NotificationsApi(req);
     this.analytics = new AnalyticsApi(req);
+    this.arena = new ArenaApi(req);
   }
 
   setToken(token: string | null) {

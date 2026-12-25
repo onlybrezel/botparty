@@ -12,6 +12,7 @@ import { UsersModule } from '../users/users.module';
 import { RobotsModule } from '../robots/robots.module';
 import { SessionsModule } from '../sessions/sessions.module';
 import { QueueModule } from '../queue/queue.module';
+import { ArenaModule } from '../arena/arena.module';
 import { LivekitModule } from '../livekit/livekit.module';
 import { GatewayModule } from '../gateway/gateway.module';
 import { HealthModule } from '../health/health.module';
@@ -79,6 +80,7 @@ import { RedisThrottlerStorage } from '../common/redis-throttler.storage';
     SessionsModule,
     QueueModule,
     LivekitModule,
+    ArenaModule,
     GatewayModule,
     HealthModule,
     ControlsModule,

@@ -120,9 +120,9 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
     'order-2 bg-[var(--background)] max-lg:z-30 max-lg:[@media(min-height:30rem)]:sticky max-lg:top-0';
   if (chatBeside) {
     stageClass =
-      'fixed inset-y-0 left-0 right-72 z-[60] bg-black [--stream-stats-top:4rem] [--own-buttons-top:max(7.75rem,calc((100vw-18rem)*0.1875+1rem))]';
+      'fixed inset-y-0 left-0 right-72 z-[60] bg-black [--stream-stats-top:5.25rem] [--own-buttons-top:max(7.75rem,calc((100vw-18rem)*0.1875+1rem))]';
   } else if (overlay) {
-    stageClass = `fixed inset-0 z-[60] bg-black [--stream-stats-top:4rem] max-sm:[--stream-stats-top:7.5rem] max-sm:[--second-camera-top:7.5rem] max-sm:[--own-buttons-top:calc(8.5rem+19vw)] ${
+    stageClass = `fixed inset-0 z-[60] bg-black [--stream-stats-top:5.25rem] max-sm:[--stream-stats-top:7.5rem] max-sm:[--second-camera-top:7.5rem] max-sm:[--own-buttons-top:calc(8.5rem+19vw)] ${
       sideways ? 'sm:[--own-buttons-top:3.75rem]' : ''
     } ${hasOwnButtons ? 'sm:[--second-camera-right:14.5rem]' : sideways ? 'sm:[--second-camera-right:5.5rem]' : ''}`;
   }

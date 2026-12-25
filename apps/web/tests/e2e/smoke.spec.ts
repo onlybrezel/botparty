@@ -1,4 +1,5 @@
 import { test, expect } from './support/fixtures';
+import { e2ePassword, signIn } from './support/auth';
 
 test('home page lists robots and finds them by name', async ({ page }) => {
   await page.goto('/');
@@ -58,4 +59,53 @@ test('robot football is linked and gives a visitor a robot', async ({ page }) =>
       }),
   );
   expect(answer.seat).toBeGreaterThanOrEqual(0);
+});
+
+test('robot football shows the name of the account and what players say', async ({ page }) => {
+  await signIn(page, 'viewer');
+  const answer = await page.evaluate(async (password) => {
+    const post = async (path: string, body: object, token?: string) => {
+      const response = await fetch(`/api/v1${path}`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      });
+      return (await response.json()) as { accessToken: string; ticket: string };
+    };
+    const { accessToken } = await post('/auth/login', { email: 'viewer@botparty.test', password });
+    const { ticket } = await post('/arena/ticket', {}, accessToken);
+    type Message = { t: string; you: string; member: boolean; seat: number | null; room: number; phrase: number; players: { seat: number; name: string }[] };
+    const enter = async (query: string) => {
+      const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/arena/ws?${query}`);
+      const messages: Message[] = [];
+      socket.onmessage = ({ data }) => void (typeof data === 'string' && messages.push(JSON.parse(data) as Message));
+      const wait = async (matches: (message: Message) => boolean) => {
+        for (let tries = 0; tries < 100; tries += 1) {
+          const found = messages.find(matches);
+          if (found) return found;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        throw new Error(`Not received, only ${JSON.stringify(messages)}`);
+      };
+      const welcome = await wait((message) => message.t === 'welcome');
+      return { socket, wait, welcome };
+    };
+    const member = await enter(`ticket=${ticket}`);
+    const guest = await enter(`match=${member.welcome.room}&ticket=wrong`);
+    member.socket.send(JSON.stringify({ t: 'join' }));
+    const { seat } = await member.wait((message) => message.t === 'welcome' && message.seat !== null);
+    member.socket.send(JSON.stringify({ t: 'say', phrase: 1 }));
+    const said = await guest.wait((message) => message.t === 'say' && message.seat === seat);
+    const list = await guest.wait((message) => message.players?.some((player) => player.seat === seat && player.name === 'e2e_viewer'));
+    member.socket.close();
+    guest.socket.close();
+    return {
+      member: [member.welcome.you, member.welcome.member],
+      guest: guest.welcome.member,
+      sameMatch: guest.welcome.room === member.welcome.room,
+      phrase: said.phrase,
+      listed: list.t,
+    };
+  }, e2ePassword());
+  expect(answer).toEqual({ member: ['e2e_viewer', true], guest: false, sameMatch: true, phrase: 1, listed: 'players' });
 });
