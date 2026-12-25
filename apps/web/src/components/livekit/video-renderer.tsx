@@ -11,6 +11,8 @@ import {
 import { Maximize, Minimize, PictureInPicture2, Volume2, VolumeX } from 'lucide-react';
 import { buildCameraTracks, readShowBoth, saveShowBoth, type StreamConfig } from './video-utils';
 
+// A new list for every render would also make a new list of tracks every time.
+const CAMERA_SOURCES = [{ source: Track.Source.Camera, withPlaceholder: false }];
 const FIRST_PICTURE_MS = 15_000;
 const PICTURE_BACK_MS = 8_000;
 const CAMERA_RETRY_MS = 6_000;
@@ -38,9 +40,7 @@ export function VideoRenderer({
 }) {
   const room = useRoomContext();
   // Also the cameras that are not on screen: those are unsubscribed below.
-  const tracks = useTracks([{ source: Track.Source.Camera, withPlaceholder: false }], {
-    onlySubscribed: false,
-  });
+  const tracks = useTracks(CAMERA_SOURCES, { onlySubscribed: false });
   const cameras = useMemo(
     () =>
       buildCameraTracks(
@@ -75,7 +75,9 @@ export function VideoRenderer({
       if (publication.isSubscribed !== visible) publication.setSubscribed(visible);
       if (visible) publication.setVideoQuality(VideoQuality.HIGH);
     }
-    setPlayingSids((sids) => sids.filter((sid) => sid === trackSid || sid === smallSid));
+    const onScreen = (sid: string) => sid === trackSid || sid === smallSid;
+    // The same list when nothing changed, otherwise this would update forever.
+    setPlayingSids((sids) => (sids.every(onScreen) ? sids : sids.filter(onScreen)));
   }, [cameras, trackSid, smallSid]);
 
   // Smallest possible delay, in browsers that support it.

@@ -6,7 +6,8 @@ const mocks = vi.hoisted(() => ({ tracks: [] as unknown[] }));
 
 vi.mock('@livekit/components-react', () => ({
   useRoomContext: () => ({ startAudio: () => Promise.resolve() }),
-  useTracks: () => mocks.tracks,
+  // The real one can return a new list for every render.
+  useTracks: () => [...mocks.tracks],
   VideoTrack: ({ trackRef, onPlaying }: { trackRef: { publication: { trackSid: string } }; onPlaying: () => void }) => (
     <video data-testid={trackRef.publication.trackSid} onPlaying={onPlaying} />
   ),
@@ -60,4 +61,12 @@ test('asks for a new connection when no camera shows anything', () => {
   act(() => vi.advanceTimersByTime(16_000));
   expect(onVideoLost).toHaveBeenCalledTimes(1);
   expect(front.publication.setSubscribed).not.toHaveBeenCalled();
+});
+
+test('settles after rendering instead of updating forever', () => {
+  // An endless update keeps Safari from ever opening the next page.
+  const { setVideoQuality } = front.publication;
+  setVideoQuality.mockClear();
+  act(() => vi.advanceTimersByTime(1_000));
+  expect(setVideoQuality).not.toHaveBeenCalled();
 });
