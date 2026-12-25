@@ -45,7 +45,9 @@ test('bots play full matches, score and stay inside the arena', () => {
     assert.ok(resting < 12 * ARENA.tickRate, 'the ball is stuck');
     room.world.robots.forEach((robot, index) => {
       const { x, z } = robot.body.rotation();
-      tilted[index] = 1 - 2 * (x * x + z * z) < 0.5 ? (tilted[index] ?? 0) + 1 : 0;
+      // A wrecked robot may lie anywhere until it is replaced.
+      const lies = robot.wreckedTicks === 0 && 1 - 2 * (x * x + z * z) < 0.5;
+      tilted[index] = lies ? (tilted[index] ?? 0) + 1 : 0;
       assert.ok((tilted[index] ?? 0) < ARENA.tickRate, 'a robot stays on its side');
     });
     for (const body of [room.world.ball, ...room.world.robots.map((robot) => robot.body)]) {

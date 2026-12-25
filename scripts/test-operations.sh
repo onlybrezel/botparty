@@ -1,7 +1,24 @@
 #!/usr/bin/env bash
 # Installs BotParty in a throwaway folder and runs through its whole life:
 # setup, start with HTTPS, update, backup, restore into an empty folder, stop.
+#   test-operations.sh update    the first half: certificate, passwords, update
+#   test-operations.sh restore   the second half: backup, restore, stop
+# Without a word both run at the same time, each with an installation of its own.
 set -euo pipefail
+
+if (($# == 0)); then
+  "$0" update &
+  first=$!
+  "$0" restore &
+  second=$!
+  trap 'kill -TERM "$first" "$second" 2>/dev/null; wait; exit 130' INT TERM
+  code=0
+  wait "$first" || code=1
+  wait "$second" || code=1
+  exit "$code"
+fi
+PART="$1"
+[[ "$PART" == update || "$PART" == restore ]] || { echo 'Usage: test-operations.sh [update|restore]' >&2; exit 64; }
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d)"
@@ -70,6 +87,9 @@ mkdir "$WORK/source"
   [[ -e "$file" ]] && printf '%s\0' "$file"
 done | tar --null -cf - -T -) | tar -xf - -C "$WORK/source"
 cd "$WORK/source"
+# nginx looks for a new certificate once a minute. The test does not wait that long.
+sed -i 's/CERTIFICATE_CHECK_SECONDS:-60/CERTIFICATE_CHECK_SECONDS:-1/' docker/nginx/entrypoint.sh
+grep -q 'CERTIFICATE_CHECK_SECONDS:-1}' docker/nginx/entrypoint.sh || fail 'the certificate check cannot be shortened'
 git init -q -b main
 git -c user.name=test -c user.email=test@example.com add -A
 git -c user.name=test -c user.email=test@example.com commit -qm 'Current version'
@@ -85,6 +105,7 @@ part 'Start'
 [[ "$(status /)" == 200 ]] || fail 'the website does not answer'
 [[ "$(status /api/v1/health/ready)" == 200 ]] || fail 'the API does not answer'
 [[ "$(sign_in)" == 20* ]] || fail 'the admin cannot sign in'
+if [[ "$PART" == update ]]; then
 # LiveKit answers without a token with 401. The doubled path is what an address ending in /rtc leads to.
 [[ "$(status /rtc/validate)" == 401 ]] || fail "video address: $(status /rtc/validate)"
 [[ "$(status /rtc/rtc/validate)" == 401 ]] || fail 'video address of older installations'
@@ -133,8 +154,6 @@ api="$(docker compose ps -q api)"
 part 'Update'
 # Another address must not lead to a second admin.
 echo 'ADMIN_EMAIL=new-admin@botparty.test' >> .env
-sql "UPDATE users SET \"displayName\" = 'Before the backup' WHERE email = 'admin@botparty.test'" >/dev/null
-storage 'echo picture | aws --endpoint-url http://seaweedfs:8333 s3 cp - s3://botparty-thumbnails/test/picture.txt'
 (cd "$WORK/source" && echo '# next version' >> docker/nginx/common/http.conf \
   && git -c user.name=test -c user.email=test@example.com commit -qam 'Next version')
 # One service that is switched off by now, and one that no longer exists.
@@ -153,8 +172,15 @@ rm docker-compose.override.yml
 [[ "$(git rev-parse HEAD)" == "$(git -C "$WORK/source" rev-parse HEAD)" ]] || fail 'the update did not get the new version'
 docker compose exec -T nginx grep -q 'next version' /etc/nginx/common/http.conf || fail 'nginx uses the old files'
 [[ "$(status /)" == 200 ]] || fail 'the website does not answer after the update'
+./ops.sh check || fail 'check reports a problem after the update'
+
+part 'Update test passed.'
+exit 0
+fi
 
 part 'Backup'
+sql "UPDATE users SET \"displayName\" = 'Before the backup' WHERE email = 'admin@botparty.test'" >/dev/null
+storage 'echo picture | aws --endpoint-url http://seaweedfs:8333 s3 cp - s3://botparty-thumbnails/test/picture.txt'
 ./ops.sh backup "$WORK/backups"
 archive="$(find "$WORK/backups" -name '*.enc')"
 [[ -n "$archive" ]] || fail 'no backup file'
@@ -193,4 +219,4 @@ part 'Check'
 ./ops.sh stop >/dev/null 2>&1
 [[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$NAME-first")" ]] || fail 'something is still running'
 
-part 'Operations test passed.'
+part 'Restore test passed.'
