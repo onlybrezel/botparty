@@ -315,7 +315,7 @@ export default function SettingsPage() {
       <form onSubmit={handleSaveProfile} className="pb-7">
         <h2 className={headingClass}>Profile</h2>
         {loading ? (
-          <p className="text-sm text-[var(--muted-foreground)]">Loading…</p>
+          <p className="animate-late text-sm text-[var(--muted-foreground)]">Loading…</p>
         ) : (
           <>
             <Label htmlFor="display-name">Name</Label>

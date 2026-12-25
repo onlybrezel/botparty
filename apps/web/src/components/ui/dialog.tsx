@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { fadeAway } from '@/lib/fade-away';
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -29,6 +30,8 @@ export function Dialog({
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  useLayoutEffect(() => (open ? fadeAway(overlayRef.current) : undefined), [open]);
+
   useEffect(() => {
     if (!open) return;
     const previousFocus =
@@ -43,13 +46,16 @@ export function Dialog({
       inert: element.inert,
       ariaHidden: element.getAttribute('aria-hidden'),
     }));
-    const previousOverflow = document.body.style.overflow;
+    const { overflow: previousOverflow, paddingRight: previousPadding } = document.body.style;
+    const scrollbar = window.innerWidth - document.documentElement.clientWidth;
 
     for (const element of backgroundElements) {
       element.inert = true;
       element.setAttribute('aria-hidden', 'true');
     }
     document.body.style.overflow = 'hidden';
+    // The page keeps its width when the scrollbar goes away.
+    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`;
 
     const first = panel?.querySelector<HTMLElement>(FOCUSABLE);
     (first ?? panel)?.focus();
@@ -82,6 +88,7 @@ export function Dialog({
     return () => {
       document.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = previousOverflow;
+      document.body.style.paddingRight = previousPadding;
       for (const state of backgroundState) {
         state.element.inert = state.inert;
         if (state.ariaHidden === null) state.element.removeAttribute('aria-hidden');
@@ -96,7 +103,7 @@ export function Dialog({
   return createPortal(
     <div
       ref={overlayRef}
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 p-4"
+      className="animate-fade-in fixed inset-0 z-[100] flex items-center justify-center bg-black/65 p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -108,7 +115,7 @@ export function Dialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className="w-full max-w-lg rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl shadow-black/25"
+        className="animate-dialog w-full max-w-lg rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl shadow-black/25"
       >
         <div className="mb-4">
           <h2 id={titleId} className="text-lg font-bold text-[var(--foreground)]">

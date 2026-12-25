@@ -42,7 +42,7 @@ export default function RecordingsPage() {
       {failed ? (
         <p role="alert" className="mt-6 text-[var(--destructive)]">Recordings could not be loaded. Reload the page.</p>
       ) : sessions === null ? (
-        <p className="mt-6 text-[var(--muted-foreground)]">Loading…</p>
+        <p className="animate-late mt-6 text-[var(--muted-foreground)]">Loading…</p>
       ) : sessions.length === 0 ? (
         <p className="mt-6 text-[var(--muted-foreground)]">No recordings yet.</p>
       ) : (

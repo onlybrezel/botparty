@@ -195,6 +195,27 @@ textarea.touch-target {
   }
 }
 
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -214,6 +235,40 @@ textarea.touch-target {
 
 .animate-fade-in {
   animation: fade-in 0.2s ease-out;
+}
+
+/* Menus that hang below a button */
+.animate-panel {
+  animation: panel-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.animate-dialog {
+  animation: dialog-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.animate-toast {
+  animation: toast-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Loading texts only show up when loading takes a while. */
+.animate-late {
+  animation: fade-in 0.2s ease-out 0.35s backwards;
+}
+
+:root {
+  interpolate-size: allow-keywords;
+}
+
+details::details-content {
+  height: 0;
+  overflow: clip;
+  transition:
+    height 0.2s ease-out,
+    content-visibility 0.2s allow-discrete;
+}
+
+details[open]::details-content {
+  height: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {

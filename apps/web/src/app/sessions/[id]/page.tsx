@@ -46,7 +46,7 @@ export default function RecordingPage() {
       {failed ? (
         <p role="alert" className="mt-6 text-[var(--destructive)]">This recording could not be loaded.</p>
       ) : !session ? (
-        <p className="mt-6 text-[var(--muted-foreground)]">Loading…</p>
+        <p className="animate-late mt-6 text-[var(--muted-foreground)]">Loading…</p>
       ) : (
         <>
           <div className="mt-3 flex flex-wrap items-end justify-between gap-3">

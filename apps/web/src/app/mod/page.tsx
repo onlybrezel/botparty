@@ -52,7 +52,7 @@ export default function ModPage() {
     <div className="mx-auto max-w-5xl space-y-4 px-4 py-6 sm:py-8">
       <h1 className="text-[22px] font-bold leading-tight">Moderation</h1>
       {error ? <p role="alert">{error}</p> : null}
-      {!role && !error ? <p className="text-[var(--muted-foreground)]">Loading...</p> : null}
+      {!role && !error ? <p className="animate-late text-[var(--muted-foreground)]">Loading...</p> : null}
       {role ? (
         <>
           <nav aria-label="Moderation sections" className="flex flex-wrap gap-x-6 border-b border-[var(--border)]">
@@ -78,7 +78,7 @@ export default function ModPage() {
               </Link>
             ) : null}
           </nav>
-          <div>
+          <div key={view} className="animate-fade-in">
             {view === 'Needs attention' ? <NeedsAttention /> : null}
             {view === 'Robots' ? <RobotsView isAdmin={isAdmin} /> : null}
             {view === 'Users' ? <UsersView isAdmin={isAdmin} /> : null}

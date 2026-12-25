@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+import { fadeAway } from '@/lib/fade-away';
 import { subscribeToToasts, type ToastMessage } from '@/lib/toast';
 
 const styles: Record<ToastMessage['kind'], { icon: typeof Info; cls: string }> = {
@@ -42,9 +43,10 @@ export function ToastStack() {
         return (
           <div
             key={toast.id}
+            ref={fadeAway}
             role={toast.kind === 'error' ? 'alert' : 'status'}
             aria-atomic="true"
-            className={`pointer-events-auto flex items-start gap-2 rounded-xl border px-3 py-2 text-sm shadow-lg shadow-black/30 backdrop-blur-sm ${config.cls}`}
+            className={`animate-toast pointer-events-auto flex items-start gap-2 rounded-xl border px-3 py-2 text-sm shadow-lg shadow-black/30 backdrop-blur-sm ${config.cls}`}
           >
             <Icon className="mt-0.5 h-4 w-4 flex-shrink-0" />
             <p className="flex-1 leading-5">{toast.message}</p>

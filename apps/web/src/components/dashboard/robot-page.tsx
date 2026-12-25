@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { OctagonAlert, TriangleAlert } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { fadeAway } from '@/lib/fade-away';
 import { tabClass } from '@/components/ui/selected';
 import { api, type AllowedUserRecord } from '@/lib/api';
 import { ownerApi, readError, type OwnerRobot, type OwnerTelemetry, type RobotUpdate } from '@/lib/api/owner';
@@ -245,7 +246,7 @@ export function RobotPage({
         ))}
       </div>
 
-      <div id="robot-tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={tab === 'General' ? 'grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_20.5rem]' : 'max-w-3xl space-y-8'}>
+      <div key={tab} id="robot-tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={tab === 'General' ? 'grid animate-fade-in gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_20.5rem]' : 'max-w-3xl animate-fade-in space-y-8'}>
         {tab === 'Controls' ? (
           <ControlsTab robotId={robot.id} />
         ) : (
@@ -284,7 +285,7 @@ export function RobotPage({
               </p>
             ) : null}
             {changed ? (
-              <div className="safe-bottom sticky z-10 mt-4 flex items-center justify-end gap-2 rounded-[10px] bg-[var(--muted)] py-2.5 pl-4 pr-2.5">
+              <div ref={fadeAway} className="animate-slide-up safe-bottom sticky z-10 mt-4 flex items-center justify-end gap-2 rounded-[10px] bg-[var(--muted)] py-2.5 pl-4 pr-2.5">
                 <p className="mr-auto text-[15px]">You have unsaved changes.</p>
                 <Button type="button" variant="ghost" disabled={saving} onClick={discard}>
                   Discard

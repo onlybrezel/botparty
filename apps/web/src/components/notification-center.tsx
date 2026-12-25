@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { showBrowserNotification } from '@/lib/browser-notification';
 import type { NotificationRecord } from '@/lib/api/notifications';
+import { fadeAway } from '@/lib/fade-away';
+import { timeAgo } from '@/lib/relative-time';
 import { useVisibilityPolling } from '@/lib/use-visibility-polling';
 
 export function NotificationCenter({ enabled }: { enabled: boolean }) {
@@ -87,7 +89,7 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
         aria-expanded={open}
         aria-controls="notification-panel"
         onClick={() => setOpen((value) => !value)}
-        className="relative inline-flex h-11 w-11 items-center justify-center rounded-lg transition hover:bg-[var(--muted)]"
+        className="relative inline-flex h-11 w-11 items-center justify-center rounded-lg transition-colors hover:bg-[var(--muted)] aria-expanded:bg-[var(--muted)]"
       >
         <Bell className="h-[18px] w-[18px]" />
         {unread > 0 ? (
@@ -98,17 +100,18 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
       </button>
       {open ? (
         <div
+          ref={fadeAway}
           id="notification-panel"
           role="dialog"
           aria-label="Notifications"
-          className="absolute -right-12 top-full z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] lg:right-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-lg shadow-black/15"
+          className="animate-panel absolute -right-[3.75rem] top-full z-50 mt-3.5 w-[min(22rem,calc(100vw-2rem))] origin-top-right overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl shadow-black/20 lg:right-0 lg:mt-4"
         >
-          <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-2">
-            <span className="text-sm font-semibold">Notifications</span>
+          <div className="flex min-h-12 items-center justify-between border-b border-[var(--border)] pl-4 pr-2">
+            <span className="text-[15px] font-semibold">Notifications</span>
             {unread > 0 ? (
               <button
                 type="button"
-                className="px-2 text-xs font-medium text-[var(--link)]"
+                className="rounded-lg px-2 text-sm font-medium text-[var(--link)] transition-colors hover:bg-[var(--muted)]"
                 onClick={() => void api.notifications.markAllRead().then(() => {
                   setItems((current) => current.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })));
                   setUnread(0);
@@ -120,18 +123,26 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
               </button>
             ) : null}
           </div>
-          <div className="max-h-96 overflow-y-auto">
+          <div className="max-h-96 overflow-y-auto overscroll-contain">
             {items.length === 0 ? (
-              <p className="px-4 py-6 text-center text-sm text-[var(--muted-foreground)]">No notifications yet.</p>
+              <p className="px-4 py-8 text-center text-sm text-[var(--muted-foreground)]">No notifications yet.</p>
             ) : items.map((item) => (
               <Link
                 key={item.id}
                 href={item.actionUrl ?? '/'}
                 onClick={() => void markRead(item)}
-                className={`block border-b border-[var(--border)] px-4 py-3 last:border-0 ${item.readAt ? '' : 'bg-[var(--secondary)]'}`}
+                className="relative block border-b border-[var(--border)] py-3 pl-7 pr-4 transition-colors last:border-0 hover:bg-[var(--muted)]"
               >
-                <p className="text-sm font-semibold">{item.title}</p>
-                <p className="mt-1 text-xs text-[var(--muted-foreground)]">{item.body}</p>
+                {item.readAt ? null : (
+                  <span className="absolute left-3 top-[1.15rem] h-2 w-2 rounded-full bg-[var(--primary)]">
+                    <span className="sr-only">New: </span>
+                  </span>
+                )}
+                <p className="flex justify-between gap-3 text-sm">
+                  <span className={item.readAt ? 'font-medium' : 'font-semibold'}>{item.title}</span>
+                  <span className="shrink-0 text-[13px] text-[var(--muted-foreground)]">{timeAgo(item.createdAt)}</span>
+                </p>
+                <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">{item.body}</p>
               </Link>
             ))}
           </div>

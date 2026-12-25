@@ -8,13 +8,15 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Menu, X } from 'lucide-react';
 import { AUTH_SYNC_STORAGE_KEY, useAuth } from '@/lib/store';
 import { api } from '@/lib/api';
+import { fadeAway } from '@/lib/fade-away';
+import { HoverLink } from './hover-link';
 import { loginPath } from '@/lib/next-path';
 import { paymentsEnabled, recordingEnabled } from '@/lib/release-features';
 import { usePreferences } from '@/lib/preferences';
 
 const NotificationCenter = dynamic(
   () => import('./notification-center').then((module) => module.NotificationCenter),
-  { ssr: false },
+  { ssr: false, loading: () => <span className="h-11 w-11" /> },
 );
 const WebVitalsReporter = dynamic(
   () => import('./web-vitals-reporter').then((module) => module.WebVitalsReporter),
@@ -251,10 +253,9 @@ export default function Nav() {
 
           <nav aria-label="Main" className="hidden h-full items-center gap-1 lg:flex">
             {navLinks.map((item) => (
-              <Link
+              <HoverLink
                 key={item.label}
                 href={item.href}
-                prefetch={false}
                 aria-current={item.active ? 'page' : undefined}
                 className={`flex h-full items-center px-3 text-[15px] transition-colors ${
                   item.active
@@ -263,7 +264,7 @@ export default function Nav() {
                 }`}
               >
                 {item.label}
-              </Link>
+              </HoverLink>
             ))}
           </nav>
         </div>
@@ -272,50 +273,55 @@ export default function Nav() {
           {!mounted ? (
             <div className="h-9 w-20 animate-pulse rounded-lg bg-[var(--muted)]" />
           ) : signedIn && username ? (
-            <div className="relative flex items-center gap-2" ref={dropdownRef}>
+            <div className="flex animate-fade-in items-center gap-2" onClickCapture={() => setMenuOpen(false)}>
               <NotificationCenter enabled />
-              <button
-                ref={userMenuButtonRef}
-                type="button"
-                aria-label={`Open user menu for ${username}`}
-                aria-expanded={dropdownOpen}
-                aria-controls="user-navigation"
-                onClick={() => setDropdownOpen((open) => !open)}
-                className="hidden items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium transition hover:bg-[var(--muted)] lg:flex"
-              >
-                <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[var(--secondary)] text-sm font-bold uppercase text-[var(--secondary-foreground)]">
-                  {username[0]}
-                </span>
-                <span>{username}</span>
-                <ChevronDown aria-hidden className="h-4 w-4 text-[var(--muted-foreground)]" />
-              </button>
-
-              {dropdownOpen && (
-                <div
-                  id="user-navigation"
-                  className="absolute right-0 top-full mt-2 w-56 rounded-lg border border-[var(--border)] bg-[var(--card)] py-1 shadow-lg shadow-black/15 animate-fade-in"
+              <div className="relative" ref={dropdownRef}>
+                <button
+                  ref={userMenuButtonRef}
+                  type="button"
+                  aria-label={`Open user menu for ${username}`}
+                  aria-expanded={dropdownOpen}
+                  aria-controls="user-navigation"
+                  onClick={() => setDropdownOpen((open) => !open)}
+                  className="hidden items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--muted)] aria-expanded:bg-[var(--muted)] lg:flex"
                 >
-                  {accountLinks.map((item) => (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      prefetch={false}
-                      onClick={() => setDropdownOpen(false)}
-                      className="block px-4 py-2.5 text-sm transition hover:bg-[var(--muted)]"
-                    >
-                      {item.label}
-                    </Link>
-                  ))}
-                  <div className="my-1 border-t border-[var(--border)]" />
-                  <button
-                    type="button"
-                    onClick={signOut}
-                    className="block w-full px-4 py-2 text-left text-sm transition hover:bg-[var(--muted)]"
+                  <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[var(--secondary)] text-sm font-bold uppercase text-[var(--secondary-foreground)]">
+                    {username[0]}
+                  </span>
+                  <span>{username}</span>
+                  <ChevronDown
+                    aria-hidden
+                    className={`h-4 w-4 text-[var(--muted-foreground)] transition-transform duration-200 ${dropdownOpen ? 'rotate-180' : ''}`}
+                  />
+                </button>
+
+                {dropdownOpen && (
+                  <div
+                    ref={fadeAway}
+                    id="user-navigation"
+                    className="animate-panel absolute right-0 top-full mt-3.5 w-56 origin-top-right rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-xl shadow-black/20"
                   >
-                    Sign out
-                  </button>
-                </div>
-              )}
+                    {accountLinks.map((item) => (
+                      <HoverLink
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setDropdownOpen(false)}
+                        className="block rounded-lg px-3 py-2.5 text-[15px] transition-colors hover:bg-[var(--muted)]"
+                      >
+                        {item.label}
+                      </HoverLink>
+                    ))}
+                    <div className="mx-3 my-1.5 border-t border-[var(--border)]" />
+                    <button
+                      type="button"
+                      onClick={signOut}
+                      className="block w-full rounded-lg px-3 py-2 text-left text-[15px] transition-colors hover:bg-[var(--muted)]"
+                    >
+                      Sign out
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           ) : (
             <Link href="/login" prefetch={false} className={signInClass}>
@@ -329,32 +335,33 @@ export default function Nav() {
             aria-controls="mobile-navigation"
             aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             onClick={() => setMenuOpen((open) => !open)}
-            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--foreground)] transition hover:bg-[var(--muted)] lg:hidden"
+            className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] lg:hidden"
           >
-            {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            {menuOpen ? <X key="close" className="h-5 w-5 animate-fade-in" /> : <Menu key="open" className="h-5 w-5 animate-fade-in" />}
           </button>
         </div>
       </div>
 
       {menuOpen && (
-        <div
-          id="mobile-navigation"
-          className="safe-pb max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-t border-[var(--border)] bg-[var(--background)] px-4 py-3 shadow-xl shadow-black/20 lg:hidden"
-        >
-          <nav aria-label="Main" className="divide-y divide-[var(--border)]">
+        <div ref={fadeAway} className="absolute inset-x-0 top-full h-[calc(100dvh-3.5rem)] lg:hidden">
+          <div className="absolute inset-0 animate-fade-in bg-black/50" onClick={() => setMenuOpen(false)} />
+          <nav
+            id="mobile-navigation"
+            aria-label="Main"
+            className="safe-pb animate-panel relative max-h-full origin-top divide-y divide-[var(--border)] overflow-y-auto overscroll-contain rounded-b-xl bg-[var(--background)] px-4 pt-1 shadow-xl shadow-black/20"
+          >
             {[...navLinks, ...(signedIn ? accountLinks : [])].map((item) => (
-              <Link
+              <HoverLink
                 key={item.label}
                 href={item.href}
-                prefetch={false}
                 onClick={() => setMenuOpen(false)}
-                className="block px-1 py-3 text-sm font-medium"
+                className="block px-1 py-3.5 text-base font-medium"
               >
                 {item.label}
-              </Link>
+              </HoverLink>
             ))}
             {signedIn ? (
-              <button type="button" onClick={signOut} className="block w-full px-1 py-3 text-left text-sm font-medium">
+              <button type="button" onClick={signOut} className="block w-full px-1 py-3.5 text-left text-base font-medium">
                 Sign out
               </button>
             ) : null}
