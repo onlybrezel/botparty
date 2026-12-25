@@ -62,7 +62,7 @@ export function PricingPage() {
   if (!releaseFeatures.billing) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-        <h1 className="text-3xl font-bold tracking-tight">Pricing</h1>
+        <h1 className="text-[22px] font-bold leading-tight">Pricing</h1>
         <p className="mt-3 text-[var(--muted-foreground)]">Credit purchases are not available on this deployment.</p>
       </div>
     );
@@ -72,7 +72,7 @@ export function PricingPage() {
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
       <header className="border-b border-[var(--border)] pb-5">
         <div>
-          <h1 className="flex items-center gap-2 text-3xl font-bold tracking-tight">
+          <h1 className="flex items-center gap-2 text-[22px] font-bold leading-tight">
             <Coins className="h-6 w-6 text-[var(--primary)]" />
             Prepaid credits
           </h1>

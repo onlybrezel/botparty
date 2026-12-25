@@ -29,7 +29,7 @@ export default function TermsPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold">Terms of Service</h1>
+        <h1 className="text-[22px] font-bold leading-tight">Terms of Service</h1>
         <p className="mt-2 text-[15px] text-[var(--muted-foreground)]">
           These terms describe the basic rules for using BotParty, hosting robots, and participating in live shared-control sessions.
         </p>

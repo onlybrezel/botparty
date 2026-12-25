@@ -9,6 +9,7 @@ import { pushToast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { chipClass } from '@/components/ui/selected';
 import { Switch } from '@/components/ui/switch';
 import { Dialog } from '@/components/ui/dialog';
 import { usePreferences } from '@/lib/preferences';
@@ -309,7 +310,7 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
-      <h1 className="mb-6 text-2xl font-bold">Settings</h1>
+      <h1 className="mb-6 text-[22px] font-bold leading-tight">Settings</h1>
 
       <form onSubmit={handleSaveProfile} className="pb-7">
         <h2 className={headingClass}>Profile</h2>
@@ -366,15 +367,15 @@ export default function SettingsPage() {
         <h2 className={headingClass}>Theme</h2>
         <div className="flex flex-wrap gap-2">
           {(['system', 'dark', 'light'] as const).map((option) => (
-            <Button
+            <button
               key={option}
               type="button"
-              variant={theme === option ? 'default' : 'secondary'}
+              className={chipClass(theme === option)}
               onClick={() => updatePreference('theme', option)}
               aria-pressed={theme === option}
             >
               {option === 'system' ? 'System' : option === 'dark' ? 'Dark' : 'Light'}
-            </Button>
+            </button>
           ))}
         </div>
       </section>
@@ -434,7 +435,7 @@ export default function SettingsPage() {
                   const start = timeToMinutes(event.target.value);
                   setQuietHours(start, start === null ? null : notificationPreferences.quietEndMin ?? 480);
                 }}
-                className="mt-1"
+                className="mt-2"
               />
             </label>
             <label className="text-[15px] font-semibold">
@@ -446,7 +447,7 @@ export default function SettingsPage() {
                   const end = timeToMinutes(event.target.value);
                   setQuietHours(end === null ? null : notificationPreferences.quietStartMin ?? 1320, end);
                 }}
-                className="mt-1"
+                className="mt-2"
               />
             </label>
           </div>
@@ -475,7 +476,7 @@ export default function SettingsPage() {
           label="Share usage data"
           description="Robot views and finished turns, kept for 90 days. Turning this off deletes them."
         />
-        <Label htmlFor="export-password" className="mt-5 block">Your password</Label>
+        <Label htmlFor="export-password" className="mt-5">Your password</Label>
         <div className="mt-2 flex gap-2">
           <Input
             id="export-password"
