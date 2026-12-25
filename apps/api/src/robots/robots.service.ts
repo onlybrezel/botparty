@@ -16,7 +16,7 @@ import { RobotAccessService } from './robot-access.service';
 import { RobotWebhookService } from './robot-webhook.service';
 import { RobotDeviceService } from './robot-device.service';
 import { RobotSlugService } from './robot-slug.service';
-import { RobotInviteService } from './robot-invite.service';
+import { isJoinCode, RobotInviteService } from './robot-invite.service';
 import { ChatPersistenceService } from './chat-persistence.service';
 import { RobotCameraService } from './robot-camera.service';
 import { RobotActionQueueService } from './robot-action-queue.service';
@@ -134,6 +134,7 @@ export class RobotsService {
     private readonly access: Pick<
       RobotAccessService,
       | 'addAllowedUser'
+      | 'allowUsers'
       | 'getAccessPolicy'
       | 'getAllowedUsers'
       | 'getStreamPolicy'
@@ -179,7 +180,7 @@ export class RobotsService {
       'consumeActionsByRobotId' | 'enqueueAction' | 'enqueueActionForRobot'
     >,
     @Inject(LiveRobots)
-    private readonly connections: Pick<LiveRobots, 'accessChanged' | 'disconnectRobot'>,
+    private readonly connections: Pick<LiveRobots, 'accessChanged' | 'disconnectRobot' | 'viewers'>,
     @Inject(PlatformUserService)
     private readonly platformUser: Pick<PlatformUserService, 'getPlatformUserId'>,
     @Inject(NotificationsService)
@@ -590,22 +591,23 @@ export class RobotsService {
 
   async regenerateInviteCode(id: string, ownerId: string) {
     const robot = await this.findOwned(id, ownerId);
-    if (robot.accessMode !== 'LINK_ONLY') {
-      throw inputError('accessMode', 'Invite links are only used for “People with the link”.');
+    if (robot.accessMode !== 'LINK_ONLY' && robot.accessMode !== 'ALLOWED_USERS') {
+      throw inputError('accessMode', 'Everyone can enter this room, it has no invite link.');
     }
 
-    const result = await this.writeHelper.regenerateInviteCode(robot.id);
-    await this.connections.accessChanged(id);
+    const result = await this.writeHelper.regenerateInviteCode(robot);
+    // People on the list stay on it. Only the old link stops working.
+    if (robot.accessMode === 'LINK_ONLY') await this.connections.accessChanged(id);
     return result;
   }
 
   async ensureInviteCode(id: string, ownerId: string) {
     const robot = await this.findOwned(id, ownerId);
-    if (robot.inviteCode) {
+    if (robot.inviteCode && (robot.accessMode !== 'ALLOWED_USERS' || isJoinCode(robot.inviteCode))) {
       return { id: robot.id, inviteCode: robot.inviteCode };
     }
 
-    return this.writeHelper.regenerateInviteCode(robot.id);
+    return this.writeHelper.regenerateInviteCode(robot);
   }
 
   async saveRobotThumbnail(id: string, ownerId: string, dataUrl: string) {
@@ -653,7 +655,61 @@ export class RobotsService {
     ownerId: string,
     username: string,
   ): Promise<AllowedUserSummary> {
-    return this.access.addAllowedUser(robotId, ownerId, username);
+    const added = await this.access.addAllowedUser(robotId, ownerId, username);
+    const robot = await this.findById(robotId);
+    if (robot.visibility !== 'PRIVATE' && robot.accessMode === 'ALLOWED_USERS' && added.id !== ownerId) {
+      await this.notifications.publishSafely({
+        userId: added.id,
+        kind: 'ROBOT_INVITE',
+        category: 'ROBOT',
+        title: `${robot.owner.displayName ?? robot.owner.username} invited you to ${robot.name}`,
+        body: 'You can enter the room now. The robot is also on your start page.',
+        actionUrl: `/robot/${robot.owner.username}/${robot.slug}`,
+        dedupeKey: `robot-invite:${robotId}:${added.id}`,
+        email: false,
+      });
+    }
+    return added;
+  }
+
+  /** Robots of others that this person was added to. */
+  async findInvited(userId: string) {
+    const robots = await this.prisma.robot.findMany({
+      where: {
+        accessMode: 'ALLOWED_USERS',
+        visibility: { not: 'PRIVATE' },
+        takenOffline: false,
+        ownerId: { not: userId },
+        allowedUsers: { some: { userId } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        owner: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
+      },
+    });
+    return robots.map((robot) => toPublicRobot(robot));
+  }
+
+  /** Who is in the room now, asked before a robot becomes private. */
+  async peopleInRoom(id: string, ownerId: string): Promise<{ people: string[]; guests: number }> {
+    await this.findOwned(id, ownerId);
+    const others = this.connections.viewers(id).filter(({ userId }) => userId !== ownerId);
+    const people = others.filter(({ userId }) => !userId.startsWith('guest:'));
+    return { people: people.map(({ username }) => username), guests: others.length - people.length };
+  }
+
+  /** Only for invited people from now on. The signed-in people in the room are put on the list, guests leave. */
+  async keepPeopleInRoom(id: string, ownerId: string) {
+    const robot = await this.findOwned(id, ownerId);
+    await this.access.allowUsers(
+      id,
+      this.connections
+        .viewers(id)
+        .map(({ userId }) => userId)
+        .filter((userId) => userId !== ownerId && !userId.startsWith('guest:')),
+    );
+    return this.applyUpdate(robot, { visibility: 'UNLISTED', accessMode: 'ALLOWED_USERS' });
   }
 
   async removeAllowedUser(robotId: string, ownerId: string, userId: string) {

@@ -73,6 +73,31 @@ export class RobotsController {
     return this.robotsService.findByOwner(user.sub);
   }
 
+  @Get('invited')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Robots of others that I was added to' })
+  async getInvitedRobots(@CurrentUser() user: JwtPayload) {
+    return this.robotsService.findInvited(user.sub);
+  }
+
+  @Get(':id/people')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Who is in the room now (owner only)' })
+  async getPeopleInRoom(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.robotsService.peopleInRoom(id, user.sub);
+  }
+
+  @Post(':id/keep-people')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Close the room for everyone else and put the people in it on the allow list (owner only)' })
+  async keepPeopleInRoom(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    return this.robotsService.keepPeopleInRoom(id, user.sub);
+  }
+
   @Get('private/:slug')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
@@ -217,7 +242,7 @@ export class RobotsController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Remove a user from the robot allow list (owner only)' })
+  @ApiOperation({ summary: 'Remove a user from the robot allow list (owner, or the user)' })
   async removeAllowedUser(
     @Param('id') id: string,
     @Param('userId') targetUserId: string,

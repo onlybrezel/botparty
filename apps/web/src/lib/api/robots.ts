@@ -28,6 +28,11 @@ export class RobotsApi {
     return this.req<RobotManaged[]>('/robots/my');
   }
 
+  /** Robots of others this person may enter. */
+  async getInvitedRobots() {
+    return this.req<RobotPublic[]>('/robots/invited');
+  }
+
   async report(data: { robotId?: string; userId?: string; reason: string; details?: string }) {
     return this.req<{ id: string }>('/reports', { method: 'POST', body: JSON.stringify(data) });
   }

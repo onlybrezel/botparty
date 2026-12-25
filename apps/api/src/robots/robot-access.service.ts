@@ -11,7 +11,7 @@ import { hash, verify } from 'argon2';
 import { PrismaService } from '../prisma/prisma.service';
 type RobotAccessDatabase = {
   robot: Pick<PrismaService['robot'], 'findUnique' | 'update'>;
-  robotAllowedUser: Pick<PrismaService['robotAllowedUser'], 'deleteMany' | 'findMany' | 'upsert'>;
+  robotAllowedUser: Pick<PrismaService['robotAllowedUser'], 'createMany' | 'deleteMany' | 'findMany' | 'upsert'>;
   user: Pick<PrismaService['user'], 'findUnique'>;
 };
 import { RedisService } from '../redis/redis.service';
@@ -26,6 +26,7 @@ import type {
   GuestAccess,
 } from './robots.types';
 import { normalizeRobotMetadata } from './robot-metadata.schema';
+import { isJoinCode } from './robot-invite.service';
 
 type PolicyCacheEntry = {
   access: RobotAccessPolicy;
@@ -134,10 +135,18 @@ export class RobotAccessService implements OnModuleDestroy {
     };
   }
 
-  async removeAllowedUser(robotId: string, ownerId: string, userId: string) {
+  async allowUsers(robotId: string, userIds: string[]) {
+    await this.prisma.robotAllowedUser.createMany({
+      data: userIds.map((userId) => ({ robotId, userId })),
+      skipDuplicates: true,
+    });
+  }
+
+  /** The owner removes a person, or a person leaves. */
+  async removeAllowedUser(robotId: string, requesterId: string, userId: string) {
     const robot = await this.prisma.robot.findUnique({ where: { id: robotId }, select: { ownerId: true } });
     if (!robot) throw new NotFoundException('Robot not found');
-    if (robot.ownerId !== ownerId) throw new NotFoundException('Robot not found');
+    if (robot.ownerId !== requesterId && userId !== requesterId) throw new NotFoundException('Robot not found');
 
     await this.prisma.robotAllowedUser.deleteMany({ where: { robotId, userId } });
     return { ok: true };
@@ -166,7 +175,9 @@ export class RobotAccessService implements OnModuleDestroy {
     }
 
     if (robot.accessMode === 'ALLOWED_USERS' && !isAllowedUser) {
-      throw new ForbiddenException('You are not on the allow list for this robot');
+      const invited = isJoinCode(robot.inviteCode) && input.inviteCode?.trim() === robot.inviteCode;
+      if (invited && input.requesterUserId) await this.allowUsers(robot.id, [input.requesterUserId]);
+      else throw new ForbiddenException('You are not on the allow list for this robot');
     }
 
     if (robot.accessMode === 'PASSWORD' && !isOwner && !isStaff) {

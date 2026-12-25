@@ -313,7 +313,7 @@ export interface WsChatSystemPayload {
 }
 
 export type NotificationCategory = 'TURN' | 'ROBOT' | 'FINANCE';
-export type NotificationKind = 'TURN_SOON' | 'TURN_NOW' | 'ROBOT_OFFLINE' | 'ROBOT_STOPPED' | 'PAYMENT_FINAL' | 'PAYOUT_STATUS' | 'NEW_REPORT' | 'STAFF_MESSAGE';
+export type NotificationKind = 'TURN_SOON' | 'TURN_NOW' | 'ROBOT_OFFLINE' | 'ROBOT_STOPPED' | 'PAYMENT_FINAL' | 'PAYOUT_STATUS' | 'NEW_REPORT' | 'STAFF_MESSAGE' | 'ROBOT_INVITE';
 
 export interface NotificationPreferenceRecord {
   inAppEnabled: boolean;

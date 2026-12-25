@@ -12,6 +12,7 @@ import { pushToast } from '@/lib/toast';
 import { useVisibilityPolling } from '@/lib/use-visibility-polling';
 import { ActivityTab } from './activity-tab';
 import { AdvancedFields, AdvancedTools, sendAction } from './advanced-tab';
+import { useCloseRoom } from './close-room';
 import { ConnectRobot, OfflineRobot } from './connect-robot';
 import { ControlsTab } from './controls-tab';
 import { Section } from './field';
@@ -24,6 +25,7 @@ import {
   formFromRobot,
   isLive,
   missingStepsText,
+  publishedText,
   roomHref,
   updateFromForm,
   validateForm,
@@ -118,13 +120,26 @@ export function RobotPage({
     }
   };
 
+  const closing = useCloseRoom(robot, (updated) => {
+    onRobot(updated);
+    change({ entry: entryChoice(updated) });
+    pushToast(publishedText(updated), 'success', 3500);
+    void api.robots.getAllowedUsers(robot.id).then(setPeople, () => undefined);
+  });
+
   const save = async (event: FormEvent) => {
     event.preventDefault();
     const problems = validateForm(form, robot);
     showErrors(problems);
     if (Object.keys(problems).length > 0) return;
 
-    await send(updateFromForm(form, robot, people.length), formFromRobot);
+    const update = updateFromForm(form, robot, people.length);
+    const store = () => void send(update, formFromRobot);
+    // Everything else about the robot may change while people are in the room.
+    const forList = update.accessMode === 'ALLOWED_USERS' && robot.accessMode !== 'ALLOWED_USERS';
+    const closes = !isPrivate && (update.visibility === 'PRIVATE' || forList);
+    if (live && closes) await closing.closeRoom(store, forList);
+    else store();
   };
 
   const changed = JSON.stringify(form) !== JSON.stringify(formFromRobot(robot));
@@ -133,6 +148,9 @@ export function RobotPage({
     setErrors({});
     setFailure(null);
   };
+
+  const togglePublic = () =>
+    void publish(isPrivate).then((updated) => updated && change({ entry: entryChoice(updated) }));
 
   const letIn = () =>
     send(
@@ -165,17 +183,14 @@ export function RobotPage({
           <Button
             type="button"
             variant={isPrivate ? 'default' : 'secondary'}
-            disabled={publishing}
-            onClick={() =>
-              void publish(isPrivate).then(
-                (updated) => updated && change({ entry: entryChoice(updated) }),
-              )
-            }
+            disabled={publishing || closing.busy}
+            onClick={() => (live && !isPrivate ? void closing.closeRoom(togglePublic) : togglePublic())}
           >
             {isPrivate ? 'Make public' : 'Make private'}
           </Button>
         </div>
       </header>
+      {closing.dialog}
 
       {live && telemetry?.emergencyStopped && tab !== 'Activity' ? (
         <div

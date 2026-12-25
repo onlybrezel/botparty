@@ -1,11 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RobotStatus, RobotVisibility } from '@botparty/shared';
-import { createRobotManaged } from '@/test/robot-fixtures';
-import { OwnRobots } from './own-robots';
+import { createRobotManaged, createRobotPublic } from '@/test/robot-fixtures';
+import OwnRobots from './own-robots';
 
-const mocks = vi.hoisted(() => ({ accessToken: 'token' as string | null, getMyRobots: vi.fn() }));
-vi.mock('@/lib/store', () => ({ useAuth: () => ({ accessToken: mocks.accessToken, userId: 'owner-1' }) }));
-vi.mock('@/lib/api', () => ({ api: { robots: { getMyRobots: mocks.getMyRobots } } }));
+const mocks = vi.hoisted(() => ({ getMyRobots: vi.fn(), getInvitedRobots: vi.fn(), removeAllowedUser: vi.fn() }));
+vi.mock('@/lib/store', () => ({ useAuth: () => ({ userId: 'user-1' }) }));
+vi.mock('@/lib/api', () => ({ api: { robots: mocks } }));
 
 const robots = [
   createRobotManaged({ id: '1', name: 'Hidden Rover', visibility: RobotVisibility.PRIVATE }),
@@ -15,7 +15,7 @@ const robots = [
 
 describe('OwnRobots', () => {
   beforeEach(() => {
-    mocks.accessToken = 'token';
+    mocks.getInvitedRobots.mockReset().mockResolvedValue([]);
     mocks.getMyRobots.mockReset().mockResolvedValue(robots);
   });
 
@@ -32,10 +32,22 @@ describe('OwnRobots', () => {
     expect(screen.queryByText('Linked')).not.toBeInTheDocument();
   });
 
-  it('asks nothing for guests', async () => {
-    mocks.accessToken = null;
-    const { container } = render(<OwnRobots shown={[]} q="" tag="" />);
-    await waitFor(() => expect(container).toBeEmptyDOMElement());
-    expect(mocks.getMyRobots).not.toHaveBeenCalled();
+  it('lists robots of others this person was invited to', async () => {
+    mocks.getInvitedRobots.mockResolvedValue([createRobotPublic({ id: '9', name: 'Garden Crawler' })]);
+    render(<OwnRobots shown={[]} q="" tag="" />);
+    expect(await screen.findByRole('link', { name: /Garden Crawler.*by Owner.*Invited, live/ })).toBeInTheDocument();
+
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    mocks.removeAllowedUser.mockResolvedValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave Garden Crawler' }));
+    await waitFor(() => expect(screen.queryByText('Garden Crawler')).not.toBeInTheDocument());
+    expect(mocks.removeAllowedUser).toHaveBeenCalledWith('9', 'user-1');
+  });
+
+  it('still shows one list when the other cannot be loaded', async () => {
+    mocks.getInvitedRobots.mockRejectedValue(new Error('offline'));
+    render(<OwnRobots shown={[]} q="" tag="" />);
+    expect(await screen.findByText('Hidden Rover')).toBeInTheDocument();
+    expect(screen.queryByText('Shared with you')).not.toBeInTheDocument();
   });
 });

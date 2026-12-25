@@ -19,6 +19,9 @@ export type OwnerRobot = RobotManaged & {
   takenOffline?: boolean;
 };
 
+/** Without the owner */
+export type PeopleInRoom = { people: string[]; guests: number };
+
 export type Audience = 'ALL' | 'AUTHENTICATED' | 'DISABLED';
 
 export type RobotUpdate = {
@@ -103,6 +106,11 @@ export const ownerApi = {
 
   getTelemetry: (id: string) =>
     api.request<{ latest: OwnerTelemetry | null }>(`/robots/${id}/telemetry`),
+
+  getPeopleInRoom: (id: string) => api.request<PeopleInRoom>(`/robots/${id}/people`),
+
+  /** Closes the room for everyone else. The signed-in people in it go on the list. */
+  keepPeopleInRoom: (id: string) => api.request<OwnerRobot>(`/robots/${id}/keep-people`, send('POST')),
 
   getActivity: (id: string) => api.request<RobotActivity>(`/robots/${id}/activity`),
 

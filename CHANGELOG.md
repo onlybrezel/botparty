@@ -39,6 +39,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - The site can show a notice to all visitors. It can be closed.
 - Moderators can send you a message. It arrives in the notifications.
 - A message removed by a moderator disappears from the open chat at once.
+- Robots you were invited to are on your start page under **Shared with you**. You can leave them there again.
 
 ### For robot owners
 
@@ -61,6 +62,9 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - There you can end a turn, clear the line or remove someone from it, stop and release the robot, and time out or ban a driver.
 - A pause between chat messages, from 5 to 60 seconds.
 - Buttons can be copied from another of your robots.
+- Under **Who can enter**, "Only people I add" has an invite link. Whoever opens it and signs in is added to the list. People you add by name get a notification.
+- When you close a room with people in it, the page says who is there and asks whether signed-in people may stay.
+- The picture of a robot for invited people is only shown to them.
 
 ### For server operators
 
@@ -96,6 +100,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - A log shows what moderators and admins did. It is kept for 180 days.
 - Admins can stop new accounts, turn off the chat for guests, block words, show a notice on the site and sign a person out on all devices.
 - The update adds one database table.
+- The web server asks the API before each video connection. After a ban, or when a robot becomes private, an old video access stops working at once instead of after up to 15 minutes.
 
 ### Removed
 

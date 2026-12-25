@@ -15,6 +15,7 @@ import { CopyLine } from './copy-line';
 import { Field, Section } from './field';
 import {
   ENTRY_LABELS,
+  inviteHref,
   isLive,
   roomHref,
   type EntryChoice,
@@ -139,7 +140,9 @@ function InviteLink({
   onRobot: (robot: OwnerRobot) => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const needsCode = robot.accessMode === 'LINK_ONLY' && !robot.inviteCode;
+  const forList = robot.accessMode === 'ALLOWED_USERS';
+  const href = inviteHref(robot);
+  const needsCode = (robot.accessMode === 'LINK_ONLY' || forList) && !href;
   const unlisted = robot.visibility === 'UNLISTED' && robot.accessMode === 'OPEN';
 
   useEffect(() => {
@@ -156,7 +159,7 @@ function InviteLink({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [needsCode, robot.id]);
 
-  if (robot.accessMode !== 'LINK_ONLY' && !unlisted) {
+  if (robot.accessMode !== 'LINK_ONLY' && !forList && !unlisted) {
     return (
       <p className="text-sm text-[var(--muted-foreground)]">Save to get the invite link.</p>
     );
@@ -179,7 +182,12 @@ function InviteLink({
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">Invite link</p>
-      <CopyLine label="invite link" value={new URL(roomHref(robot), window.location.origin).toString()} />
+      <CopyLine label="invite link" value={new URL(href ?? roomHref(robot), window.location.origin).toString()} />
+      {forList ? (
+        <p className="text-sm text-[var(--muted-foreground)]">
+          Whoever opens it and signs in is added to the list.
+        </p>
+      ) : null}
       {unlisted ? null : (
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void renew()}>
           Create a new link
@@ -194,11 +202,13 @@ function People({
   people,
   onPeople,
   onLetIn,
+  onRobot,
 }: {
   robot: OwnerRobot;
   people: AllowedUserRecord[];
   onPeople: (people: AllowedUserRecord[]) => void;
   onLetIn: () => void;
+  onRobot: (robot: OwnerRobot) => void;
 }) {
   const [username, setUsername] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -282,13 +292,19 @@ function People({
           ))}
         </ul>
       ) : null}
-      {people.length > 0 && robot.visibility === 'PRIVATE' ? (
+      {robot.visibility === 'PRIVATE' ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span>The robot is private. They cannot enter yet.</span>
+          <span>
+            {people.length > 0
+              ? 'The robot is private. They cannot enter yet.'
+              : 'The robot is private. Only you can enter.'}
+          </span>
           <Button type="button" variant="secondary" size="sm" onClick={onLetIn}>
-            Let them in
+            {people.length > 0 ? 'Let them in' : 'Invite by link'}
           </Button>
         </div>
+      ) : robot.accessMode === 'ALLOWED_USERS' ? (
+        <InviteLink robot={robot} onRobot={onRobot} />
       ) : null}
     </div>
   );
@@ -389,7 +405,7 @@ export function GeneralFields({
       ) : null}
       {form.entry === 'LINK' ? <InviteLink robot={robot} onRobot={onRobot} /> : null}
       {form.entry === 'PEOPLE' ? (
-        <People robot={robot} people={people} onPeople={onPeople} onLetIn={onLetIn} />
+        <People robot={robot} people={people} onPeople={onPeople} onLetIn={onLetIn} onRobot={onRobot} />
       ) : null}
         <Field label="Who can watch" error={errors.watch}>
           {(props) => (

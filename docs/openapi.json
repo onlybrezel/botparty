@@ -806,6 +806,84 @@
         ]
       }
     },
+    "/robots/invited": {
+      "get": {
+        "operationId": "RobotsController_getInvitedRobots",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Robots of others that I was added to",
+        "tags": [
+          "robots"
+        ]
+      }
+    },
+    "/robots/{id}/people": {
+      "get": {
+        "operationId": "RobotsController_getPeopleInRoom",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Who is in the room now (owner only)",
+        "tags": [
+          "robots"
+        ]
+      }
+    },
+    "/robots/{id}/keep-people": {
+      "post": {
+        "operationId": "RobotsController_keepPeopleInRoom",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Close the room for everyone else and put the people in it on the allow list (owner only)",
+        "tags": [
+          "robots"
+        ]
+      }
+    },
     "/robots/private/{slug}": {
       "get": {
         "operationId": "RobotsController_findPrivateBySlug",
@@ -1224,7 +1302,7 @@
             "bearer": []
           }
         ],
-        "summary": "Remove a user from the robot allow list (owner only)",
+        "summary": "Remove a user from the robot allow list (owner, or the user)",
         "tags": [
           "robots"
         ]

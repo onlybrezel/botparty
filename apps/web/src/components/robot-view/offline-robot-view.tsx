@@ -1,6 +1,8 @@
+import { Suspense } from 'react';
 import type { RobotPublic } from '@botparty/shared';
 import { RobotPicture } from '@/components/robot-picture';
 import { timeAgo } from '@/lib/relative-time';
+import { OfflineInvite } from './offline-invite';
 import { OfflineRobotRefresh } from './offline-robot-refresh';
 import { RoomAbout } from './room-about';
 import { RoomHeader } from './room-header';
@@ -26,6 +28,9 @@ export function OfflineRobotView({ robot }: { robot: RobotPublic }) {
             action: { type: 'other-robots', label: 'See live robots' },
           }}
         />
+        <Suspense fallback={null}>
+          <OfflineInvite robot={robot} />
+        </Suspense>
       </div>
       <div className="mt-6 border-t border-[var(--border)] pt-5">
         <RoomAbout robot={robot} />

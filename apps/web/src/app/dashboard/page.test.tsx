@@ -22,6 +22,7 @@ vi.mock('@/lib/api', () => ({
     robots: {
       getMyRobots: mocks.getMyRobots,
       getAllowedUsers: vi.fn().mockResolvedValue([]),
+      ensureRobotInviteCode: vi.fn().mockResolvedValue({ inviteCode: 'join-1' }),
       getViewerToken: vi.fn().mockRejectedValue(new Error('no video')),
       getRobotIngressCameras: vi.fn().mockResolvedValue([]),
       listRobotWebhooks: vi.fn().mockResolvedValue([]),

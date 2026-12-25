@@ -2,6 +2,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 
+/** Marks links that put people on the list. Codes of “People with the link” never do that. */
+const JOIN_PREFIX = 'join-';
+
+export const isJoinCode = (code: string | null | undefined) => code?.startsWith(JOIN_PREFIX) ?? false;
+
 @Injectable()
 export class RobotInviteService {
   constructor(
@@ -9,9 +14,9 @@ export class RobotInviteService {
     private readonly prisma: { robot: Pick<PrismaService['robot'], 'findUnique' | 'update'> },
   ) {}
 
-  async generateUniqueInviteCode(): Promise<string> {
+  async generateUniqueInviteCode(accessMode = 'LINK_ONLY'): Promise<string> {
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      const inviteCode = randomBytes(12).toString('hex');
+      const inviteCode = `${accessMode === 'ALLOWED_USERS' ? JOIN_PREFIX : ''}${randomBytes(12).toString('hex')}`;
       const existing = await this.prisma.robot.findUnique({
         where: { inviteCode },
         select: { id: true },
@@ -30,6 +35,12 @@ export class RobotInviteService {
     currentInviteCode: string | null;
     nextAccessMode: string;
   }): Promise<string | null> {
+    if (input.nextAccessMode === 'ALLOWED_USERS') {
+      return input.currentAccessMode === 'ALLOWED_USERS' && isJoinCode(input.currentInviteCode)
+        ? input.currentInviteCode
+        : null;
+    }
+
     if (input.nextAccessMode !== 'LINK_ONLY') {
       return input.currentInviteCode ?? null;
     }

@@ -1,6 +1,6 @@
 import { Global, Injectable, Module } from '@nestjs/common';
 import { WS_EVENTS } from '@botparty/shared';
-import type { ActiveTurn, EmergencyStop } from './gateway-types';
+import type { ActiveTurn, EmergencyStop, PresenceRecord } from './gateway-types';
 
 export interface Restriction {
   action?: unknown;
@@ -11,6 +11,7 @@ export interface LiveGateway {
   chatRemoved(userId: string, robotId?: string): void;
   isInRoom(robotId: string, userId: string): boolean;
   viewerCount(robotId?: string): number;
+  viewers(robotId: string): PresenceRecord[];
   getStop(robotId: string): Promise<EmergencyStop | null>;
   stopRobot(robotId: string, by: string, userId: string): Promise<boolean>;
   removeFromLine(robotId: string, userId: string): Promise<void>;
@@ -43,6 +44,11 @@ export class LiveRobots {
   /** Open pages of one robot, or of all robots. */
   viewerCount(robotId?: string): number {
     return this.gateway?.viewerCount(robotId) ?? 0;
+  }
+
+  /** Everyone in the room once, guests too. */
+  viewers(robotId: string): PresenceRecord[] {
+    return this.gateway?.viewers(robotId) ?? [];
   }
 
   /** Who pressed the emergency stop that is still active. */

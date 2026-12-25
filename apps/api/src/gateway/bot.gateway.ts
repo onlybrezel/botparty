@@ -352,6 +352,10 @@ export class BotGateway
     return this.runtime.viewerCount(robotId);
   }
 
+  viewers(robotId: string) {
+    return this.runtime.viewers(robotId);
+  }
+
   getStop(robotId: string) {
     return this.emergencyStops.load(robotId);
   }

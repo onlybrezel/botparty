@@ -233,11 +233,18 @@ export function statusLabel(robot: Pick<OwnerRobot, 'status' | 'takenOffline'>) 
   return robot.status === 'ONLINE' ? 'Online' : 'Offline';
 }
 
+/** The invite link of a robot. It is empty until the robot has the right code. */
+export function inviteHref(robot: Pick<OwnerRobot, 'owner' | 'slug' | 'accessMode' | 'inviteCode'>) {
+  const code = robot.inviteCode;
+  if (!code || (robot.accessMode === 'ALLOWED_USERS' && !code.startsWith('join-'))) return null;
+  return `/robot/${robot.owner.username}/${robot.slug}?invite=${encodeURIComponent(code)}`;
+}
+
 export function roomHref(
   robot: Pick<OwnerRobot, 'owner' | 'slug' | 'accessMode' | 'inviteCode'>,
 ) {
-  const path = `/robot/${robot.owner.username}/${robot.slug}`;
-  return robot.accessMode === 'LINK_ONLY' && robot.inviteCode
-    ? `${path}?invite=${encodeURIComponent(robot.inviteCode)}`
-    : path;
+  return (
+    (robot.accessMode === 'LINK_ONLY' ? inviteHref(robot) : null)
+    ?? `/robot/${robot.owner.username}/${robot.slug}`
+  );
 }

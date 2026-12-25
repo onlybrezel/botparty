@@ -4,7 +4,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
 import { OfflineRobotRefresh } from '@/components/robot-view/offline-robot-refresh';
-import { OwnRobots } from '@/components/own-robots';
+import { OwnRobotsLoader } from '@/components/own-robots-loader';
 import RobotCard, { OfflineRobotRow } from '@/components/robot-card';
 import { isRobotPublic, parseJsonArray } from '@/lib/api-response-guards';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -105,7 +105,7 @@ export default async function HomePage({
           <p className="mt-8 text-[var(--muted-foreground)]">
             {filtered ? 'No public robots found.' : 'No public robots yet.'}
           </p>
-          <OwnRobots shown={[]} q={q} tag={tag} />
+          <OwnRobotsLoader shown={[]} q={q} tag={tag} />
         </>
       ) : (
         <>
@@ -118,7 +118,7 @@ export default async function HomePage({
           ) : filtered ? null : (
             <p className="mt-6 text-[var(--muted-foreground)]">No robot is live right now.</p>
           )}
-          <OwnRobots shown={robots.map(({ id }) => id)} q={q} tag={tag} />
+          <OwnRobotsLoader shown={robots.map(({ id }) => id)} q={q} tag={tag} />
           {offline.length > 0 ? (
             <section className="mt-9">
               <h2 className="text-[17px] font-bold">Offline</h2>
