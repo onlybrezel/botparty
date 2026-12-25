@@ -34,6 +34,8 @@ export type FormProps = {
   onChange: (change: Partial<RobotForm>) => void;
 };
 
+const CHAT_PAUSES = [0, 5, 10, 30, 60];
+
 const ENTRY_CHOICES: EntryChoice[] = ['EVERYONE', 'LINK', 'PASSWORD', 'PEOPLE'];
 
 export function Picture({
@@ -409,6 +411,23 @@ export function GeneralFields({
             />
           )}
         </Field>
+      {form.chat === 'DISABLED' ? null : (
+        <Field label="Pause between chat messages" error={errors.chatPause}>
+          {(props) => (
+            <Select
+              {...props}
+              value={form.chatPause}
+              onChange={(event) => onChange({ chatPause: Number(event.target.value) })}
+            >
+              {CHAT_PAUSES.map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {seconds === 0 ? 'Off' : `${seconds} seconds`}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      )}
       <Switch
         label="Driving"
         description="When off, visitors can only watch."

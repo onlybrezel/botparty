@@ -73,7 +73,7 @@ describe('dashboard', () => {
     mocks.getMyRobots.mockResolvedValue([robot({ name: 'Only One' })]);
     render(<DashboardPage />);
     expect(await screen.findByRole('heading', { level: 1, name: 'Only One' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'Controls', 'Advanced']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['General', 'Activity', 'Controls', 'Advanced']);
   });
 
   it('lists several robots with live ones first', async () => {
