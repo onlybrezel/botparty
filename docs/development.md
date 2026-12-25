@@ -34,6 +34,8 @@ is set. `SEED_DEMO_DATA=true` in `.env` adds example robots.
 | `apps/api/src/livekit`                       | Media tokens, ingress/egress integration, robot media runtime endpoints         |
 | `apps/api/src/wallet`, `billing`, `earnings` | Ledger, payments, donations, payouts, idempotency                               |
 | `apps/api/src/moderation`                    | Staff actions, audit records, runtime diagnostics and recording access          |
+| `apps/api/src/room`                          | Actions of owners and staff in a robot's room without joining it                |
+| `apps/api/src/site`                          | Settings of the whole site                                                      |
 | `apps/api/src/health`                        | Health HTTP boundary, dependency checks, public stats and Prometheus metrics    |
 | `apps/web/src/app`                           | Next.js App Router pages and route boundaries                                   |
 | `apps/web/src/components`                    | Product views; dashboard and robot-room workflows live in named feature folders |

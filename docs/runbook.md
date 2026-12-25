@@ -64,6 +64,12 @@ List them in `.env` and run `./ops.sh start`, for example `COMPOSE_PROFILES=lets
 
 `.env.example` lists all other settings.
 
+## Site settings
+
+Admins change these on the website, and they apply at once: new accounts, chat for guests, blocked
+words and the notice for all visitors. They are stored in the database table `site_settings` and are
+part of every backup.
+
 ## Update
 
 `./ops.sh update` saves a backup first. If the new version does not start, the previous one is
