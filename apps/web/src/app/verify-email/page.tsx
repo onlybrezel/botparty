@@ -3,11 +3,11 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { api } from '@/lib/api';
+import { AccountCard, AccountNotice, SignInLink } from '@/components/account-card';
+import { Field } from '@/components/dashboard/field';
 import { Button, buttonVariants } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { api } from '@/lib/api';
 import { loginPath, readRememberedNextPath } from '@/lib/next-path';
 
 type VerifyState = 'idle' | 'verifying' | 'success' | 'error';
@@ -89,64 +89,42 @@ export default function VerifyEmailPage() {
   };
 
   return (
-    <div className="mx-auto flex min-h-[calc(100vh-10rem)] max-w-xl items-start px-4 py-12">
-      <Card className="w-full border-[var(--border)] bg-[var(--card)]">
-        <CardContent className="p-6 sm:p-8">
-          <div className="mb-6">
-            <h1 className="text-2xl font-bold">{heading}</h1>
-            {state === 'idle' && !message ? (
-              <p className="mt-2 text-sm text-[var(--muted-foreground)]">{intro}</p>
-            ) : null}
-          </div>
-
-          {message ? (
-            <div
-              role={state === 'error' ? 'alert' : 'status'}
-              className={`mb-5 rounded-xl border px-4 py-3 text-sm ${
-                state === 'success'
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
-                  : state === 'error'
-                    ? 'border-[var(--destructive)]/40 bg-[var(--destructive)]/10 text-[var(--destructive)]'
-                    : 'border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]'
-              }`}
-            >
-              {message}
-            </div>
-          ) : null}
-
-          {state === 'verifying' ? null : state === 'success' ? (
-            <div className="flex flex-wrap gap-3">
-              <Link href={signInPath} className={buttonVariants({ variant: 'default' })}>
-                Sign in
-              </Link>
-            </div>
-          ) : (
-            <form onSubmit={handleResend} className="space-y-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="verify-email-address">Email</Label>
+    <AccountCard title={heading}>
+      {state === 'idle' && !message ? (
+        <p className="mt-2 text-sm text-[var(--muted-foreground)]">{intro}</p>
+      ) : null}
+      {message ? (
+        <div className="mt-6">
+          <AccountNotice tone={state === 'success' || state === 'error' ? state : 'info'}>{message}</AccountNotice>
+        </div>
+      ) : null}
+      {state === 'verifying' ? null : state === 'success' ? (
+        <Link href={signInPath} className={buttonVariants({ className: 'mt-6 h-11 w-full' })}>
+          Sign in
+        </Link>
+      ) : (
+        <>
+          <form onSubmit={handleResend} className="mt-6 space-y-4">
+            <Field label="Email">
+              {(props) => (
                 <Input
-                  id="verify-email-address"
+                  {...props}
                   type="email"
                   autoComplete="email"
                   required
+                  placeholder="you@example.com"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@example.com"
                 />
-              </div>
-
-              <div className="flex flex-wrap gap-3">
-                <Button type="submit" disabled={sending}>
-                  {sending ? 'Sending…' : 'Send a new link'}
-                </Button>
-                <Link href={signInPath} className={buttonVariants({ variant: 'secondary' })}>
-                  Sign in
-                </Link>
-              </div>
-            </form>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+              )}
+            </Field>
+            <Button type="submit" className="h-11 w-full" disabled={sending}>
+              {sending ? 'Sending…' : 'Send a new link'}
+            </Button>
+          </form>
+          <SignInLink href={signInPath} />
+        </>
+      )}
+    </AccountCard>
   );
 }

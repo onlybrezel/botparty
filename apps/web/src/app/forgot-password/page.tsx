@@ -1,8 +1,11 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
 import { emailSchema } from '@botparty/shared/schemas/auth';
+import { AccountCard, AccountNotice, SignInLink } from '@/components/account-card';
+import { Field } from '@/components/dashboard/field';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 
 export default function ForgotPasswordPage() {
@@ -36,67 +39,32 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="mx-auto max-w-xl px-4 py-12">
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 sm:p-8">
-        <h1 className="text-2xl font-bold tracking-tight">Forgot your password?</h1>
-        <p className="mt-3 text-sm leading-6 text-[var(--muted-foreground)]">
-          Enter your email and we will send you a link to choose a new password.
-        </p>
-
-        <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
-          <div>
-            <label htmlFor="email" className="text-sm font-medium">
-              Email
-            </label>
-            <input
-              id="email"
+    <AccountCard title="Forgot your password?">
+      <p className="mt-2 text-sm text-[var(--muted-foreground)]">
+        Enter your email and we will send you a link to choose a new password.
+      </p>
+      <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
+        <Field label="Email" error={emailError}>
+          {(props) => (
+            <Input
+              {...props}
               type="email"
               required
               autoComplete="email"
+              placeholder="you@example.com"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               onBlur={() => setTouched(true)}
-              aria-invalid={Boolean(emailError)}
-              className={`mt-1 w-full rounded-lg border bg-[var(--background)] px-3 py-2.5 text-base outline-none sm:text-sm transition ${
-                emailError
-                  ? 'border-[var(--destructive)] focus:border-[var(--destructive)]'
-                  : 'border-[var(--border)] focus:border-[var(--primary)]'
-              }`}
-              placeholder="you@example.com"
             />
-            {emailError ? <p className="mt-1 text-xs text-[var(--destructive)]">{emailError}</p> : null}
-          </div>
-
-          {error && (
-            <div role="alert" className="rounded-lg border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive)]">
-              {error}
-            </div>
           )}
-
-          {message && (
-            <div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">
-              {message}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading || !email.trim() || !emailResult.success}
-            className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {loading ? 'Sending…' : 'Send link'}
-          </button>
-        </form>
-
-        <div className="mt-6 flex flex-wrap gap-3">
-          <Link
-            href="/login"
-            className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium"
-          >
-            Back to sign in
-          </Link>
-        </div>
-      </div>
-    </div>
+        </Field>
+        {error ? <AccountNotice tone="error">{error}</AccountNotice> : null}
+        {message ? <AccountNotice tone="success">{message}</AccountNotice> : null}
+        <Button type="submit" className="h-11 w-full" disabled={loading || !emailResult.success}>
+          {loading ? 'Sending…' : 'Send link'}
+        </Button>
+      </form>
+      <SignInLink />
+    </AccountCard>
   );
 }
