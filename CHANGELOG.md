@@ -36,6 +36,9 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - Menus, dialogs and messages open and close softly. Notifications show when they arrived and which are new.
 - On phones, the menu opens over the page instead of pushing it down.
 - Changing pages no longer flashes a loading circle when the page is there quickly.
+- The site can show a notice to all visitors. It can be closed.
+- Moderators can send you a message. It arrives in the notifications.
+- A message removed by a moderator disappears from the open chat at once.
 
 ### For robot owners
 
@@ -53,6 +56,10 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - In the list of controls, each button is one line. Tap it to edit or delete it.
 - The emergency stop says that it stops the robot for everyone.
 - More text for a report you already sent is added to it.
+- New tab **Activity** for each robot: who drives, who waits, the turns of this week, the last drivers, bans and timeouts.
+- There you can end a turn, clear the line or remove someone from it, stop and release the robot, and time out or ban a driver.
+- A pause between chat messages, from 5 to 60 seconds.
+- Buttons can be copied from another of your robots.
 
 ### For server operators
 
@@ -80,6 +87,14 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - Paid commands that got stuck are refunded within about two minutes.
 - `./ops.sh setup` prints the line for nightly backups.
 - A failed `update` also brings back the previous version of the robot football.
+- Moderation opens with an overview of all live rooms. Turns, lines and the emergency stop can be handled there.
+- The chat of all rooms that are not private can be read and searched, and single messages can be removed.
+- Timeouts from 10 minutes to 30 days. The chat messages of the person can be removed in the same step.
+- A page for every person with robots, bans and reports. People and robot owners can be sent a message.
+- Closed reports can be opened again.
+- A log shows what moderators and admins did. It is kept for 180 days.
+- Admins can stop new accounts, turn off the chat for guests, block words, show a notice on the site and sign a person out on all devices.
+- The update adds one database table.
 
 ### Removed
 
