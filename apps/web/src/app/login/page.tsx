@@ -328,7 +328,7 @@ export default function LoginPage() {
                 </label>
               ) : null}
 
-              {schemaLoading && <p role="status" className="text-sm text-[var(--muted-foreground)]">Loading...</p>}
+              {schemaLoading && <p role="status" className="animate-late text-sm text-[var(--muted-foreground)]">Loading...</p>}
               {schemaError && (
                 <div role="alert" className="text-sm text-[var(--destructive)]">
                   The form could not be loaded.

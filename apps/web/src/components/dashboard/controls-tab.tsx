@@ -238,7 +238,7 @@ export function ControlsTab({ robotId }: { robotId: string }) {
   if (!buttons) {
     return (
       <Section title="Buttons">
-        <p className="text-sm text-[var(--muted-foreground)]">Loading...</p>
+        <p className="animate-late text-sm text-[var(--muted-foreground)]">Loading...</p>
       </Section>
     );
   }

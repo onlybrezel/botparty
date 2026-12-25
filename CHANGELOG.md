@@ -33,6 +33,9 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - Rooms with a password or an invite show the picture of the robot.
 - Guests can create an account from the robot page and come back to it.
 - The start page updates itself. Robots without a working picture show their first letter.
+- Menus, dialogs and messages open and close softly. Notifications show when they arrived and which are new.
+- On phones, the menu opens over the page instead of pushing it down.
+- Changing pages no longer flashes a loading circle when the page is there quickly.
 
 ### For robot owners
 

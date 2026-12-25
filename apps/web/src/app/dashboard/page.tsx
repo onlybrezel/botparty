@@ -99,7 +99,7 @@ export default function DashboardPage() {
             </Button>
           </div>
         ) : (
-          <p className="text-[var(--muted-foreground)]">Loading...</p>
+          <p className="animate-late text-[var(--muted-foreground)]">Loading...</p>
         )}
       </div>
     );

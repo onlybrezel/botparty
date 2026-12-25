@@ -52,7 +52,7 @@ function List<T>({
   return (
     <Section title={title}>
       {!state ? (
-        <p className="text-sm text-[var(--muted-foreground)]">Loading...</p>
+        <p className="animate-late text-sm text-[var(--muted-foreground)]">Loading...</p>
       ) : 'error' in state ? (
         <p role="alert" className="text-sm">
           {state.error}
