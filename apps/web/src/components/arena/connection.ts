@@ -74,6 +74,12 @@ export class ArenaConnection {
     this.socket.send(bytes);
   }
 
+  /** Lets go of everything, at once. */
+  releaseInput(): void {
+    this.lastSent = 0;
+    this.sendInput({ throttle: 0, steer: 0, jump: false, boost: false, use: false });
+  }
+
   get latest(): ArenaSnapshot | undefined {
     return this.snapshots.at(-1);
   }
