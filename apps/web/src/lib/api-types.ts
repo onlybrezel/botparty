@@ -30,6 +30,7 @@ export interface RobotManaged extends RobotPublic {
       control?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
       chat?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
       estop?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
+      chatPauseSec?: number;
     };
     stream?: {
       targetBitrateKbps?: number | null;

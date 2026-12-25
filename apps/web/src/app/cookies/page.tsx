@@ -25,6 +25,12 @@ const cookieRows = [
     lifetime: '7 days',
   },
   {
+    name: 'bp_notice',
+    purpose: 'Keeps a site notice closed after you close it',
+    storage: 'Cookie',
+    lifetime: '30 days',
+  },
+  {
     name: 'botparty.auth.session.v1',
     purpose: 'Restores account display state after a page reload',
     storage: 'Session storage',

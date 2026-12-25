@@ -1,4 +1,4 @@
-import { formatCountdown } from './controls';
+import { formatCountdown } from '@/lib/utils';
 import type { Restriction } from './types';
 
 export type RoomAccess = 'open' | 'checking' | 'password' | 'sign-in' | 'no-link' | 'denied';

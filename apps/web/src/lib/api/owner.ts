@@ -1,5 +1,11 @@
-import type { CameraPicture, RobotStreamCameraConfig, RobotTelemetryPoint } from '@botparty/shared';
-import { api, type RobotManaged } from '@/lib/api';
+import type {
+  CameraPicture,
+  RobotActivity,
+  RobotStreamCameraConfig,
+  RobotTelemetryPoint,
+  RoomAction,
+} from '@botparty/shared';
+import { api, type ControlButtonRecord, type RobotManaged } from '@/lib/api';
 
 // Calls and types used by the owner dashboard, the staff pages and the help page.
 
@@ -25,7 +31,7 @@ export type RobotUpdate = {
   queueMode?: 'FIRST_COME' | 'VOTING' | 'DISABLED';
   maxTurnTime?: number;
   tags?: string[];
-  acl?: { video: Audience; control: Audience; chat: Audience };
+  acl?: { video: Audience; control: Audience; chat: Audience; chatPauseSec?: number };
   stream?: {
     targetBitrateKbps?: number | null;
     activeCameraId?: string;
@@ -97,6 +103,17 @@ export const ownerApi = {
 
   getTelemetry: (id: string) =>
     api.request<{ latest: OwnerTelemetry | null }>(`/robots/${id}/telemetry`),
+
+  getActivity: (id: string) => api.request<RobotActivity>(`/robots/${id}/activity`),
+
+  runRoomAction: (id: string, action: RoomAction) =>
+    api.request<unknown>(`/robots/${id}/room/${action}`, send('POST')),
+
+  removeFromLine: (id: string, userId: string) =>
+    api.request<unknown>(`/robots/${id}/line/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
+
+  copyControls: (id: string, fromRobotId: string) =>
+    api.request<ControlButtonRecord[]>(`/controls/robot/${id}/copy`, send('POST', { fromRobotId })),
 
   createWebhook: (id: string, data: { url: string; events: string[] }) =>
     api.request<{ id: string; url: string; events: string[]; secret: string }>(

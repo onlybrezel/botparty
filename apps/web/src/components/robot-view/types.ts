@@ -14,6 +14,8 @@ export interface ControlButton {
 }
 
 export interface ChatMsg {
+  /** Only messages from the older pages have one. */
+  id?: string;
   userId: string;
   username: string;
   content: string;

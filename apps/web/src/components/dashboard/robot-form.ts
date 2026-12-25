@@ -12,6 +12,7 @@ export type RobotForm = {
   watch: Audience;
   driving: boolean;
   chat: Audience;
+  chatPause: number;
   turnSeconds: string;
   slug: string;
   tags: string;
@@ -65,6 +66,7 @@ const API_FIELDS: Record<string, keyof RobotForm> = {
   'acl.video': 'watch',
   'acl.control': 'driving',
   'acl.chat': 'chat',
+  'acl.chatPauseSec': 'chatPause',
   stream: 'pictures',
   'stream.sendCameras': 'onlyCamera',
   'stream.activeCameraId': 'onlyCamera',
@@ -156,6 +158,7 @@ export function formFromRobot(robot: OwnerRobot): RobotForm {
     watch: access?.video ?? 'AUTHENTICATED',
     driving: access?.control !== 'DISABLED',
     chat: access?.chat ?? 'AUTHENTICATED',
+    chatPause: access?.chatPauseSec ?? 0,
     turnSeconds: String(robot.maxTurnTime / 1000),
     slug: robot.slug,
     tags: robot.tags.join(', '),
@@ -208,6 +211,7 @@ export function updateFromForm(form: RobotForm, robot: OwnerRobot, peopleCount: 
       video: form.watch,
       control: form.driving ? openControl : 'DISABLED',
       chat: form.chat,
+      chatPauseSec: form.chatPause,
     },
     stream: videoUpdate(form, robot),
   };

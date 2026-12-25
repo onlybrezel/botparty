@@ -65,7 +65,7 @@ for (const viewport of viewports) {
       await expect(page.locator('main')).toBeVisible();
       await expectNoPageOverflow(page);
       if (route === '/dashboard') {
-        for (const tab of ['General', 'Controls', 'Advanced']) {
+        for (const tab of ['General', 'Activity', 'Controls', 'Advanced']) {
           await page.getByRole('tab', { name: tab }).click();
           await expectNoPageOverflow(page);
         }

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import * as schemas from '@botparty/shared/schemas/auth';
 import { ApiError } from '@/lib/api';
 import { readRememberedNextPath } from '@/lib/next-path';
-import LoginPage from './page';
+import { LoginForm } from './login-form';
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(), login: vi.fn(), register: vi.fn(), setToken: vi.fn(), storeLogin: vi.fn(), router: { push: vi.fn(), replace: vi.fn() },
@@ -37,7 +37,7 @@ function submit() {
 }
 
 test('loads no validation on mount; keyboard focus loads the original schemas', async () => {
-  render(<LoginPage />);
+  render(<LoginForm registrationOpen />);
   expect(mocks.load).not.toHaveBeenCalled();
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeDisabled();
   fireEvent.focus(screen.getByLabelText('Email'));
@@ -49,7 +49,7 @@ test('loads no validation on mount; keyboard focus loads the original schemas', 
 test('autofill changes trigger loading; concurrent submits wait and send only one validated request', async () => {
   let ready!: (value: typeof schemas) => void;
   mocks.load.mockReturnValue(new Promise<typeof schemas>((resolve) => { ready = resolve; }));
-  render(<LoginPage />);
+  render(<LoginForm registrationOpen />);
   fillLogin();
   submit();
   submit();
@@ -64,7 +64,7 @@ test('autofill changes trigger loading; concurrent submits wait and send only on
 
 test('loading failure sends nothing, displays a retry, and recovers without dropping validation', async () => {
   mocks.load.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(schemas);
-  render(<LoginPage />);
+  render(<LoginForm registrationOpen />);
   fillLogin('invalid');
   submit();
   expect(await screen.findByRole('alert')).toHaveTextContent('form could not be loaded');
@@ -81,7 +81,7 @@ test('loading failure sends nothing, displays a retry, and recovers without drop
 });
 
 test('registration cannot submit without valid username, password and legal consent', async () => {
-  render(<LoginPage />);
+  render(<LoginForm registrationOpen />);
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
   fillLogin();
   fireEvent.change(screen.getByLabelText('Username'), { target: { value: '!' } });
@@ -92,7 +92,7 @@ test('registration cannot submit without valid username, password and legal cons
 });
 
 test('valid registration fields still cannot bypass missing legal consent by submitting the form', async () => {
-  render(<LoginPage />);
+  render(<LoginForm registrationOpen />);
   fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
   fillLogin();
   fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'viewer' } });
@@ -105,14 +105,14 @@ test('valid registration fields still cannot bypass missing legal consent by sub
 
 test('goes back to the robot after signing in, but never to another site', async () => {
   window.history.replaceState(null, '', '/login?next=%2Frobot%2Folivia%2Frover%3Fdrive%3D1');
-  const view = render(<LoginPage />);
+  const view = render(<LoginForm registrationOpen />);
   fillLogin();
   submit();
   await waitFor(() => expect(mocks.router.push).toHaveBeenCalledWith('/robot/olivia/rover?drive=1'));
   view.unmount();
 
   window.history.replaceState(null, '', '/login?next=%2F%2Fevil.test');
-  render(<LoginPage />);
+  render(<LoginForm registrationOpen />);
   fillLogin();
   submit();
   await waitFor(() => expect(mocks.router.push).toHaveBeenLastCalledWith('/'));
@@ -122,7 +122,7 @@ test('an unconfirmed email keeps the robot for after the confirmation', async ()
   window.history.replaceState(null, '', '/login?next=%2Frobot%2Folivia%2Frover%3Fdrive%3D1');
   const TestError = ApiError as unknown as new (message: string, status: number) => Error;
   mocks.login.mockRejectedValue(new TestError('Email address not verified.', 403));
-  render(<LoginPage />);
+  render(<LoginForm registrationOpen />);
   fillLogin();
   submit();
   await waitFor(() => expect(mocks.router.push).toHaveBeenCalledWith('/verify-email?email=viewer%40example.com&confirm=1'));
@@ -132,8 +132,19 @@ test('an unconfirmed email keeps the robot for after the confirmation', async ()
 test('wrong credentials show one plain message', async () => {
   const TestError = ApiError as unknown as new (message: string, status: number) => Error;
   mocks.login.mockRejectedValue(new TestError('Invalid credentials', 401));
-  render(<LoginPage />);
+  render(<LoginForm registrationOpen />);
   fillLogin();
   submit();
   expect(await screen.findByRole('alert')).toHaveTextContent('Email or password is wrong.');
+});
+
+test('closed registration shows no fields, signing in still works', async () => {
+  window.history.replaceState(null, '', '/login?mode=register');
+  render(<LoginForm registrationOpen={false} />);
+  expect(await screen.findByText('New accounts are not possible at the moment.')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  fillLogin();
+  submit();
+  await waitFor(() => expect(mocks.login).toHaveBeenCalledTimes(1));
 });

@@ -10,6 +10,7 @@ import { api, type AllowedUserRecord } from '@/lib/api';
 import { ownerApi, readError, type OwnerRobot, type OwnerTelemetry, type RobotUpdate } from '@/lib/api/owner';
 import { pushToast } from '@/lib/toast';
 import { useVisibilityPolling } from '@/lib/use-visibility-polling';
+import { ActivityTab } from './activity-tab';
 import { AdvancedFields, AdvancedTools, sendAction } from './advanced-tab';
 import { ConnectRobot, OfflineRobot } from './connect-robot';
 import { ControlsTab } from './controls-tab';
@@ -32,17 +33,20 @@ import {
 import { RobotStatusBadge } from './robot-list';
 import { VideoFields } from './video-fields';
 
-const TABS = ['General', 'Controls', 'Advanced'] as const;
+const TABS = ['General', 'Activity', 'Controls', 'Advanced'] as const;
 type Tab = (typeof TABS)[number];
 
 export function RobotPage({
   robot,
+  others,
   code,
   onCode,
   onRobot,
   onDeleted,
 }: {
   robot: OwnerRobot;
+  /** The other robots of this owner. */
+  others: OwnerRobot[];
   code: string | null;
   onCode: (code: string) => void;
   onRobot: (robot: OwnerRobot) => void;
@@ -173,7 +177,7 @@ export function RobotPage({
         </div>
       </header>
 
-      {live && telemetry?.emergencyStopped ? (
+      {live && telemetry?.emergencyStopped && tab !== 'Activity' ? (
         <div
           role="alert"
           className="flex flex-wrap items-center gap-3 rounded-lg border border-red-600/40 bg-red-500/10 p-4"
@@ -248,7 +252,9 @@ export function RobotPage({
 
       <div key={tab} id="robot-tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={tab === 'General' ? 'grid animate-fade-in gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_20.5rem]' : 'max-w-3xl animate-fade-in space-y-8'}>
         {tab === 'Controls' ? (
-          <ControlsTab robotId={robot.id} />
+          <ControlsTab robotId={robot.id} others={others} />
+        ) : tab === 'Activity' ? (
+          <ActivityTab robot={robot} />
         ) : (
           <form
             noValidate

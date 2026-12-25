@@ -105,7 +105,7 @@ export class ReportsService {
       category: 'ROBOT',
       title: `New report about ${about}`,
       body: reason,
-      actionUrl: '/mod',
+      actionUrl: '/mod?view=reports',
       dedupeKey: `report:${reportId}:${id}`,
     })));
   }

@@ -80,7 +80,7 @@ describe('ReportsService', () => {
     }));
     expect(notifications.publishSafely.mock.calls.map(([input]) => input.userId)).toEqual(['mod-1', 'admin-1']);
     expect(notifications.publishSafely).toHaveBeenCalledWith(expect.objectContaining({
-      kind: 'NEW_REPORT', title: 'New report about Rover', body: 'Dangerous', actionUrl: '/mod',
+      kind: 'NEW_REPORT', title: 'New report about Rover', body: 'Dangerous', actionUrl: '/mod?view=reports',
     }));
   });
 
