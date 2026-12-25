@@ -1627,126 +1627,6 @@
         ]
       }
     },
-    "/sessions/robot/{robotId}": {
-      "get": {
-        "operationId": "SessionsController_getByRobot",
-        "parameters": [
-          {
-            "name": "robotId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "cookie",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "roomAccessToken",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "guestSessionId",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "summary": "Get session history for a robot",
-        "tags": [
-          "sessions"
-        ]
-      }
-    },
-    "/sessions/robot/{robotId}/active": {
-      "get": {
-        "operationId": "SessionsController_getActiveSession",
-        "parameters": [
-          {
-            "name": "robotId",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "authorization",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "cookie",
-            "required": true,
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "roomAccessToken",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "guestSessionId",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "summary": "Get active session for a robot",
-        "tags": [
-          "sessions"
-        ]
-      }
-    },
     "/moderation/robot/{robotId}": {
       "post": {
         "operationId": "ModerationController_moderate",
@@ -1823,6 +1703,36 @@
         ]
       }
     },
+    "/moderation/chat/remove": {
+      "post": {
+        "operationId": "ModerationController_removeChat",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveChatDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove the chat messages of a person, in one room or in all (staff only)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
     "/moderation/robots/{id}/offline": {
       "post": {
         "operationId": "ModerationController_takeRobotOffline",
@@ -1884,16 +1794,7 @@
     "/moderation/admin/overview": {
       "get": {
         "operationId": "ModerationController_getAdminOverview",
-        "parameters": [
-          {
-            "name": "robotId",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+        "parameters": [],
         "responses": {
           "200": {
             "description": ""
@@ -2520,35 +2421,6 @@
           }
         ],
         "summary": "Send an action to the robot (owner; staff may reset an emergency stop)",
-        "tags": [
-          "robots"
-        ]
-      }
-    },
-    "/robots/{id}/actions/pending": {
-      "get": {
-        "operationId": "RobotRuntimeController_getPendingActions",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "List pending remote robot actions (owner only)",
         "tags": [
           "robots"
         ]
@@ -3258,26 +3130,6 @@
         ]
       }
     },
-    "/earnings/me": {
-      "get": {
-        "operationId": "EarningsController_me",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Get earnings summary for the current creator",
-        "tags": [
-          "earnings"
-        ]
-      }
-    },
     "/payouts": {
       "post": {
         "operationId": "PayoutsController_create",
@@ -3532,6 +3384,10 @@
         "properties": {}
       },
       "ModerateUserDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "RemoveChatDto": {
         "type": "object",
         "properties": {}
       },
