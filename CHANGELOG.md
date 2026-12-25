@@ -84,6 +84,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - LiveKit 1.14.1 with a single UDP port (50000) for all viewers. Needs Docker Engine 28.1.
 - The addresses in `.env` have no path any more; the update corrects them.
 - OBS can use `https://DOMAIN/whip` directly.
+- The key of an OBS camera no longer appears in the logs.
 - Settings that had no effect are gone, the retention periods now work.
 - Pictures and recordings are always kept on the server; other S3 storage is no longer supported.
 
