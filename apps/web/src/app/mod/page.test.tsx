@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getModerationOverview: vi.fn(),
   getGlobalProfanityOverview: vi.fn(),
   moderateRobotUser: vi.fn(),
+  removeChatMessages: vi.fn(),
   listAdminRecordings: vi.fn(),
 }));
 
@@ -39,6 +40,7 @@ vi.mock('@/lib/api', () => ({
       getModerationOverview: mocks.getModerationOverview,
       getGlobalProfanityOverview: mocks.getGlobalProfanityOverview,
       moderateRobotUser: mocks.moderateRobotUser,
+      removeChatMessages: mocks.removeChatMessages,
       listAdminRecordings: mocks.listAdminRecordings,
     },
     robots: {},
@@ -121,6 +123,39 @@ describe('moderation page', () => {
         body: '{"status":"RESOLVED"}',
       }),
     );
+  });
+
+  it('acts on the reported person from the report', async () => {
+    mocks.request.mockResolvedValue([{ ...report, user: { id: 'u9', username: 'noisy' } }]);
+    mocks.removeChatMessages.mockResolvedValue({ removed: 2 });
+    await open('MOD');
+    expect(await screen.findByRole('link', { name: 'Open room' })).toHaveAttribute('href', '/robot/loud');
+
+    const remove = screen.getByRole('button', { name: 'Remove chat messages' });
+    fireEvent.click(remove);
+    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('from noisy in Loud Bot?'));
+    expect(mocks.removeChatMessages).toHaveBeenCalledWith({ userId: 'u9', robotId: 'r2' });
+    await waitFor(() => expect(remove).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Time out 10 minutes' }));
+    expect(mocks.moderateRobotUser).toHaveBeenLastCalledWith('r2', {
+      targetUserId: 'u9', action: 'TIMEOUT', reason: 'Unsafe', durationSec: 600,
+    });
+    await waitFor(() => expect(remove).toBeEnabled());
+
+    vi.mocked(window.confirm).mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Ban' }));
+    expect(mocks.moderateRobotUser).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes messages in all rooms when the report names no robot', async () => {
+    mocks.request.mockResolvedValue([{ ...report, robot: null, user: { id: 'u9', username: 'noisy' } }]);
+    mocks.removeChatMessages.mockResolvedValue({ removed: 0 });
+    await open('MOD');
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove chat messages' }));
+    expect(window.confirm).toHaveBeenLastCalledWith(expect.stringContaining('in all rooms'));
+    expect(mocks.removeChatMessages).toHaveBeenCalledWith({ userId: 'u9' });
+    expect(screen.queryByRole('button', { name: 'Ban' })).not.toBeInTheDocument();
   });
 
   it('does not offer to take a robot offline twice', async () => {

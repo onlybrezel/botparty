@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { Section } from '@/components/dashboard/field';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { ownerApi, readError, type RobotReport } from '@/lib/api/owner';
 import { pushToast } from '@/lib/toast';
@@ -11,6 +12,9 @@ import { useVisibilityPolling } from '@/lib/use-visibility-polling';
 type Overview = Awaited<ReturnType<typeof api.moderation.getModerationOverview>>;
 type Blocked = Awaited<ReturnType<typeof api.moderation.getGlobalProfanityOverview>>;
 type Loaded<T> = { data: T } | { error: string } | null;
+
+type Person = { userId: string; username: string };
+type Room = { robotId: string; robotName: string };
 
 const TIMEOUT_SECONDS = 10 * 60;
 
@@ -85,11 +89,15 @@ export function NeedsAttention() {
   const [blocked, loadBlocked] = useLoad(getBlocked);
   const [busy, setBusy] = useState(false);
 
-  const run = async (task: () => Promise<unknown>, done: string, reload: () => Promise<void>) => {
+  const run = async <T,>(
+    task: () => Promise<T>,
+    done: string | ((result: T) => string),
+    reload: () => Promise<void>,
+  ) => {
     setBusy(true);
     try {
-      await task();
-      pushToast(done, 'success');
+      const result = await task();
+      pushToast(typeof done === 'string' ? done : done(result), 'success');
       await reload();
     } catch (error) {
       pushToast(readError(error, 'That did not work.').message, 'error', 3200);
@@ -98,22 +106,38 @@ export function NeedsAttention() {
     }
   };
 
-  const restrict = (event: Blocked['events'][number], action: 'TIMEOUT' | 'BAN') =>
-    run(
+  const restrict = (target: Person & Room, action: 'TIMEOUT' | 'BAN', reason: string) => {
+    const { userId, username, robotId, robotName } = target;
+    if (action === 'BAN' && !window.confirm(`Ban ${username} from ${robotName}?`)) return;
+    void run(
       () =>
-        api.moderation.moderateRobotUser(event.robotId, {
-          targetUserId: event.userId,
+        api.moderation.moderateRobotUser(robotId, {
+          targetUserId: userId,
           action,
-          reason: 'Blocked message',
+          reason,
           ...(action === 'TIMEOUT' ? { durationSec: TIMEOUT_SECONDS } : {}),
         }),
       action === 'BAN'
-        ? `${event.username} is banned from ${event.robotName}.`
-        : `${event.username} is timed out for 10 minutes.`,
+        ? `${username} is banned from ${robotName}.`
+        : `${username} is timed out for 10 minutes.`,
       async () => {
         await Promise.all([loadOverview(), loadBlocked()]);
       },
     );
+  };
+
+  const removeMessages = ({ userId, username }: Person, room: Room | null) => {
+    const where = room ? `in ${room.robotName}` : 'in all rooms';
+    if (!window.confirm(`Remove all chat messages from ${username} ${where}? This cannot be undone.`)) return;
+    void run(
+      () => api.moderation.removeChatMessages({ userId, ...(room ? { robotId: room.robotId } : {}) }),
+      ({ removed }) =>
+        removed === 0
+          ? `${username} has no chat messages ${where}.`
+          : `${removed} ${removed === 1 ? 'message' : 'messages'} from ${username} removed.`,
+      async () => undefined,
+    );
+  };
 
   const takeOffline = (robot: NonNullable<RobotReport['robot']>) => {
     if (!window.confirm(`Take ${robot.name} offline? It is disconnected and hidden until you allow it again.`)) {
@@ -125,18 +149,74 @@ export function NeedsAttention() {
   return (
     <div className="space-y-4">
       <List title="Open reports" state={reports} empty="No open reports.">
-        {(report) => (
-          <Row
-            key={report.id}
-            actions={
-              <>
-                {report.robot && !report.robot.takenOffline ? (
+        {(report) => {
+          const { robot, user } = report;
+          const room = robot && { robotId: robot.id, robotName: robot.name };
+          const person = user && { userId: user.id, username: user.username };
+          return (
+            <li key={report.id} className="space-y-3 py-4 text-sm first:pt-0 last:pb-0">
+              <div className="min-w-0">
+                <p className="break-words font-semibold">
+                  {[robot?.name, user?.username].filter(Boolean).join(', ') || 'Deleted'}: {report.reason}
+                </p>
+                {report.details ? (
+                  <p className="mt-1 max-w-prose whitespace-pre-line break-words">{report.details}</p>
+                ) : null}
+                <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+                  {report.reporter ? `From ${report.reporter.username}, ` : ''}
+                  {time(report.createdAt)}
+                  {robot?.takenOffline ? ', robot taken offline' : ''}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {robot ? (
+                  <Link
+                    href={`/robot/${robot.slug}`}
+                    className={buttonVariants({ variant: 'secondary', size: 'sm', className: 'touch-target' })}
+                  >
+                    Open room
+                  </Link>
+                ) : null}
+                {person && room ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => restrict({ ...person, ...room }, 'TIMEOUT', report.reason)}
+                    >
+                      Time out 10 minutes
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => restrict({ ...person, ...room }, 'BAN', report.reason)}
+                    >
+                      Ban
+                    </Button>
+                  </>
+                ) : null}
+                {person ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => removeMessages(person, room ?? null)}
+                  >
+                    Remove chat messages
+                  </Button>
+                ) : null}
+                {robot && !robot.takenOffline ? (
                   <Button
                     type="button"
                     variant="destructive"
                     size="sm"
                     disabled={busy}
-                    onClick={() => report.robot && takeOffline(report.robot)}
+                    onClick={() => takeOffline(robot)}
                   >
                     Take robot offline
                   </Button>
@@ -152,21 +232,10 @@ export function NeedsAttention() {
                 >
                   Close report
                 </Button>
-              </>
-            }
-          >
-            <p className="font-semibold">
-              {[report.robot?.name, report.user?.username].filter(Boolean).join(', ') || 'Deleted'}:{' '}
-              {report.reason}
-            </p>
-            {report.details ? <p className="mt-1 break-words">{report.details}</p> : null}
-            <p className="mt-1 text-xs text-[var(--muted-foreground)]">
-              {report.reporter ? `From ${report.reporter.username}, ` : ''}
-              {time(report.createdAt)}
-              {report.robot?.takenOffline ? ', robot taken offline' : ''}
-            </p>
-          </Row>
-        )}
+              </div>
+            </li>
+          );
+        }}
       </List>
 
       <List title="Bans and timeouts" state={restrictionsOf(overview)} empty="No active bans or timeouts.">
@@ -221,7 +290,7 @@ export function NeedsAttention() {
                   variant="secondary"
                   size="sm"
                   disabled={busy}
-                  onClick={() => void restrict(event, 'TIMEOUT')}
+                  onClick={() => restrict(event, 'TIMEOUT', 'Blocked message')}
                 >
                   Time out 10 minutes
                 </Button>
@@ -230,7 +299,7 @@ export function NeedsAttention() {
                   variant="destructive"
                   size="sm"
                   disabled={busy}
-                  onClick={() => void restrict(event, 'BAN')}
+                  onClick={() => restrict(event, 'BAN', 'Blocked message')}
                 >
                   Ban
                 </Button>
