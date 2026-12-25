@@ -95,6 +95,26 @@ test('a person drives and is replaced when nothing is pressed', () => {
   room.close();
 });
 
+test('keys count as released a second after the browser went quiet', () => {
+  const room = new Room(1);
+  const person = guest();
+  room.enter(person.entry);
+  room.sit(person.entry);
+  const robot = room.world.robots[room.seatOf(person.entry)!]!;
+  while (room.phase !== ArenaPhase.Play) room.step();
+  const held = { throttle: 1, steer: 0, jump: false, boost: true, use: false };
+  room.input(person.entry, held);
+  for (let tick = 0; tick < 0.9 * ARENA.tickRate; tick += 1) room.step();
+  assert.deepEqual(robot.input, held, 'a short gap changes nothing');
+  room.input(person.entry, held);
+  for (let tick = 0; tick < 1.1 * ARENA.tickRate; tick += 1) room.step();
+  assert.deepEqual(robot.input, NO_INPUT);
+  room.input(person.entry, held);
+  room.step();
+  assert.deepEqual(robot.input, held);
+  room.close();
+});
+
 test('input survives the way over the network and rejects nonsense', () => {
   const input = { throttle: -1, steer: 0.5, jump: true, boost: false, use: false };
   assert.deepEqual(decodeArenaInput(encodeArenaInput(input)), input);

@@ -13,7 +13,7 @@ import {
   type ArenaServerMessage,
 } from '@botparty/shared/arena';
 import { BotDriver } from './bots.js';
-import { ArenaWorld } from './world.js';
+import { ArenaWorld, NO_INPUT } from './world.js';
 
 const seconds = (value: number) => Math.round(value * ARENA.tickRate);
 const COUNTDOWN = seconds(3);
@@ -25,6 +25,8 @@ const SPECIAL_ROUNDS = [ArenaMode.LowGravity, ArenaMode.TwoBalls, ArenaMode.BigB
 const SPECIAL_CHANCE = 0.45;
 const AFTER_MATCH = seconds(9);
 const IDLE_LIMIT = seconds(75);
+/** A browser repeats held keys four times a second. A hidden tab or a lost connection does not. */
+const INPUT_VALID = seconds(1);
 const BOT_NAMES = ['Sprocket', 'Diode', 'Gizmo', 'Rivet', 'Solder', 'Ratchet'];
 
 /** One connected browser. */
@@ -39,6 +41,8 @@ interface Seat {
   goals: number;
   wrecks: number;
   idleTicks: number;
+  /** When the browser last said what is pressed */
+  inputTick: number;
 }
 
 export class Room {
@@ -47,7 +51,7 @@ export class Room {
   score: [number, number] = [0, 0];
   phase: ArenaPhaseValue = ArenaPhase.Countdown;
   private readonly bots = new BotDriver();
-  private readonly seats = Array.from({ length: ARENA.seats }, (): Seat => ({ guest: null, goals: 0, wrecks: 0, idleTicks: 0 }));
+  private readonly seats = Array.from({ length: ARENA.seats }, (): Seat => ({ guest: null, goals: 0, wrecks: 0, idleTicks: 0, inputTick: 0 }));
   private tick = 0;
   private phaseTicks = COUNTDOWN;
   private matchTicks = seconds(ARENA.matchSeconds);
@@ -88,7 +92,7 @@ export class Room {
     const free = this.seats.flatMap((seat, index) => (seat.guest ? [] : [index]));
     const index = free.find((entry) => arenaTeamOf(entry) === wanted) ?? free[0];
     if (index === undefined) return false;
-    this.seats[index] = { guest, goals: 0, wrecks: 0, idleTicks: 0 };
+    this.seats[index] = { guest, goals: 0, wrecks: 0, idleTicks: 0, inputTick: this.tick };
     this.welcome(guest);
     this.announce(guest);
     return true;
@@ -97,7 +101,7 @@ export class Room {
   stand(guest: Guest): void {
     const index = this.seatOf(guest);
     if (index === null) return;
-    this.seats[index] = { guest: null, goals: 0, wrecks: 0, idleTicks: 0 };
+    this.seats[index] = { guest: null, goals: 0, wrecks: 0, idleTicks: 0, inputTick: 0 };
     if (this.guests.has(guest)) this.welcome(guest);
     this.announce(guest);
   }
@@ -108,11 +112,13 @@ export class Room {
     const robot = index === null ? undefined : this.world.robots[index];
     if (!seat || !robot) return;
     if (input.throttle !== 0 || input.steer !== 0 || input.jump || input.boost || input.use) seat.idleTicks = 0;
+    seat.inputTick = this.tick;
     robot.input = input;
   }
 
   step(): void {
     this.tick += 1;
+    this.releaseKeys();
     const playing = this.phase === ArenaPhase.Play;
     if (playing) {
       const free = new Set(this.seats.flatMap((seat, index) => (seat.guest ? [] : [index])));
@@ -225,6 +231,13 @@ export class Room {
     for (const robot of this.world.robots) robot.item = ArenaItem.None;
     this.announce();
     this.kickOff(ArenaMode.Normal);
+  }
+
+  private releaseKeys(): void {
+    this.seats.forEach((seat, index) => {
+      const robot = this.world.robots[index];
+      if (seat.guest && robot && this.tick - seat.inputTick > INPUT_VALID) robot.input = NO_INPUT;
+    });
   }
 
   private dropIdle(): void {
