@@ -370,6 +370,8 @@ export interface AnalyticsDashboard {
     damagedPercent?: number | undefined;
     /** Why there is no picture. */
     error?: string | undefined;
+    /** Off because nobody is watching. */
+    paused?: boolean | undefined;
   }
 
   export interface RobotTelemetryPoint {
@@ -391,6 +393,8 @@ export interface AnalyticsDashboard {
     /** Missing with robot clients before 0.4. */
     cameras?: RobotCameraReport[];
     emergencyStopped: boolean;
+    /** Why the motors do not work, in the words of the robot client. */
+    motorProblem?: string | null;
   }
 
   export interface RobotCameraIngress {

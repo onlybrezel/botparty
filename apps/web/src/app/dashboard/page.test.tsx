@@ -213,6 +213,14 @@ describe('robot page', () => {
     expect(mocks.request).toHaveBeenCalledWith('/robots/robot-1/emergency-stop-tested', expect.anything());
   });
 
+  it('says why the motors do not work', async () => {
+    mocks.request.mockImplementation((path: string) =>
+      Promise.resolve(path.endsWith('/telemetry') ? { latest: { motorProblem: 'No Arduino found.' } } : {}),
+    );
+    await show(robot({ goLive: ready }));
+    expect(await screen.findByText('No Arduino found.')).toBeInTheDocument();
+  });
+
   it('resets an active emergency stop', async () => {
     mocks.request.mockImplementation((path: string) =>
       Promise.resolve(path.endsWith('/telemetry') ? { latest: { emergencyStopped: true } } : {}),

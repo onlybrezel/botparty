@@ -15,6 +15,7 @@ const cameraReportSchema = z.object({
   fps: measured,
   damagedPercent: measured,
   error: z.string().max(300).optional().catch(undefined),
+  paused: z.boolean().optional().catch(undefined),
 });
 
 /** Undefined for older robots that do not report their cameras. */
@@ -84,6 +85,7 @@ export class RobotTelemetryService {
       cameraFrames: count('cameraFrames'),
       cameras: readCameras(payload['cameras']),
       emergencyStopped: payload['emergencyStopped'] === true,
+      motorProblem: text('motorProblem', 300),
     };
 
     const latestKey = `robot:telemetry:${robotId}:latest`;

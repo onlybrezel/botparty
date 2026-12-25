@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ControlKey, SliderControl, XYPadControl, formatCountdown } from './controls';
 
 describe('robot-view controls', () => {
@@ -40,8 +40,6 @@ describe('robot-view controls', () => {
           step: 10,
           direction: 'vertical',
           returnMode: 'center',
-          resetOnQueueLoss: false,
-          resetOnOffline: false,
           resetAfterMs: null,
         }}
         color={null}
@@ -76,8 +74,6 @@ describe('robot-view controls', () => {
           yMax: 100,
           yStart: 0,
           returnMode: 'center',
-          resetOnQueueLoss: false,
-          resetOnOffline: false,
           resetAfterMs: null,
         }}
         color={null}
@@ -123,6 +119,34 @@ describe('robot-view controls', () => {
     expect(onSendValue).toHaveBeenNthCalledWith(2, { x: 0, y: 0 });
   });
 
+  it('repeats a held movement and lets go when the page loses the focus', () => {
+    vi.useFakeTimers();
+    const onSendValue = vi.fn();
+    const config = {
+      kind: 'slider', min: -100, max: 100, start: 0, step: 1,
+      direction: 'horizontal', returnMode: 'center', resetAfterMs: null,
+    } as const;
+    const { rerender } = render(
+      <SliderControl label="Gas" command="throttle" config={config} color={null} onSendValue={onSendValue} />,
+    );
+    const slider = screen.getByLabelText('Gas slider');
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '60' } });
+    act(() => vi.advanceTimersByTime(850));
+    expect(onSendValue.mock.calls).toEqual([[60], [60], [60]]);
+    fireEvent.blur(window);
+    act(() => vi.advanceTimersByTime(850));
+    expect(onSendValue.mock.calls).toEqual([[60], [60], [60], [0]]);
+
+    // Anything else is only sent when it changes.
+    rerender(<SliderControl label="Gas" command="speed" config={config} color={null} onSendValue={onSendValue} />);
+    fireEvent.pointerDown(slider);
+    fireEvent.change(slider, { target: { value: '60' } });
+    act(() => vi.advanceTimersByTime(850));
+    expect(onSendValue).toHaveBeenCalledTimes(5);
+    vi.useRealTimers();
+  });
+
   it('supports arrow-key movement and keyboard reset on the XY pad', () => {
     const onSendValue = vi.fn();
 
@@ -139,8 +163,6 @@ describe('robot-view controls', () => {
           yMax: 100,
           yStart: 0,
           returnMode: 'center',
-          resetOnQueueLoss: false,
-          resetOnOffline: false,
           resetAfterMs: null,
         }}
         color={null}

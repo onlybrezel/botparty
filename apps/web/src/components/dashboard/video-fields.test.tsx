@@ -45,6 +45,11 @@ describe('video settings', () => {
     expect(onChange).toHaveBeenLastCalledWith({ onlyCamera: 'rear' });
   });
 
+  it('explains a camera that rests', () => {
+    show([{ ...front, state: 'off', fps: undefined, paused: true }]);
+    expect(screen.getByText(/nobody is watching/)).toBeInTheDocument();
+  });
+
   it('warns before two large pictures are saved', () => {
     show([front, rear], { pictures: { front: 'SHARP', rear: 'BALANCED' } });
     expect(screen.getByRole('status')).toHaveTextContent(/do not fit through one USB connection/);

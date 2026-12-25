@@ -18,6 +18,7 @@ describe('RobotTelemetryService', () => {
       cpuPercent: 140,
       cameraFrames: 12,
       emergencyStopped: true,
+      motorProblem: ' No Arduino found. ',
       somethingNew: { nested: true },
     });
 
@@ -29,6 +30,7 @@ describe('RobotTelemetryService', () => {
       cameraFrames: 12,
       commandsReceived: 0,
       emergencyStopped: true,
+      motorProblem: 'No Arduino found.',
     });
     expect(stored()).not.toHaveProperty('somethingNew');
     expect(stored()).not.toHaveProperty('cameras');

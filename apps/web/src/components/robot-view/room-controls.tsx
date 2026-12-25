@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from 'lucide-react';
 import { releaseFeatures } from '@/lib/release-features';
-import { ControlKey, SliderControl, XYPadControl } from './controls';
+import { ControlKey, SliderControl, XYPadControl, holdHandlers } from './controls';
 import {
+  canBeHeld,
   findDriveControl,
   type ControlButton,
   type DriveDirection,
@@ -81,10 +82,17 @@ export function ExtraButtons({ state }: { state: RobotViewState }) {
         <button
           key={button.id}
           type="button"
-          onClick={() => state.sendCommand(button.command, { button })}
+          {...(state.isDriver && canBeHeld(button)
+            ? holdHandlers(
+                () => state.press(`touch:${button.id}`, { command: button.command, button }),
+                () => state.release(`touch:${button.id}`),
+              )
+            : { onClick: () => state.sendCommand(button.command, { button }) })}
           title={button.hotKey ? `${button.label} [${button.hotKey}]` : button.label}
           style={button.color ? { borderColor: button.color } : undefined}
-          className="flex min-h-11 min-w-11 select-none items-center justify-center gap-1.5 rounded-lg border border-[var(--control-border)] bg-[var(--card)] px-3.5 text-[15px] font-semibold transition-colors hover:bg-[var(--muted)] active:bg-[var(--secondary)]"
+          className={`flex min-h-11 min-w-11 select-none items-center justify-center gap-1.5 rounded-lg border border-[var(--control-border)] bg-[var(--card)] px-3.5 text-[15px] font-semibold transition-colors hover:bg-[var(--muted)] active:bg-[var(--secondary)] ${
+            state.isDriver && canBeHeld(button) ? 'touch-none' : ''
+          }`}
         >
           {button.icon && <span aria-hidden="true">{button.icon}</span>}
           {button.label}

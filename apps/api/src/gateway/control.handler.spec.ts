@@ -275,6 +275,22 @@ describe('ControlHandler', () => {
       expect(coolingDown.ctx.broadcastToRoom).not.toHaveBeenCalled();
     });
 
+    it('passes the position of a pad on and gives its values room to arrive close together', async () => {
+      const { handler, ctx } = buildHandler();
+      const send = jest.fn();
+      ctx.getOpenRobotClient.mockReturnValue({ send });
+      await handler.handle(createClient(), payload());
+      await handler.handle(createClient(), payload({ value: { x: 10, y: -20.5, extra: 1 } }));
+
+      const [usual, forValues] = ctx.consumeControlCooldown.mock.calls.map((call: unknown[]) => Number(call[3]));
+      expect(forValues).toBe(Number(usual) / 2);
+      expect(JSON.parse(send.mock.calls[1][0]).data.value).toEqual({ x: 10, y: -20.5 });
+
+      const client = createClient();
+      await handler.handle(client, payload({ value: { x: 'left', y: 0 } }));
+      expectError(client, 'Invalid control command payload');
+    });
+
     it('needs no turn in disabled queue mode', async () => {
       const { handler, ctx, robotsService } = buildHandler();
       robotsService.findByIdCached.mockResolvedValue({

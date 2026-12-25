@@ -176,6 +176,33 @@ describe('RobotView', () => {
     expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
   });
 
+  it('holds own movement buttons and delivers the last value of a slider', async () => {
+    const button = {
+      id: 'arm', label: 'Arm up', command: 'arm_up', hotKey: null, icon: null, color: null,
+      cooldownMs: 100, costCredits: 0, access: 'QUEUE_TURN', position: 0,
+    };
+    const speed = { ...button, id: 'speed', label: 'Speed', command: 'speed', icon: 'widget:s:min=0:max=100:r=n' };
+    mocks.api.controls.getControls.mockResolvedValue([button, speed]);
+    await openRoom(robot, { turn: myTurn });
+    const arm = await screen.findByRole('button', { name: 'Arm up' });
+    fireEvent.pointerDown(arm);
+    fireEvent.pointerUp(arm);
+    expect(FakeSocket.last.commands()).toEqual(['arm_up', 'stop']);
+
+    const slider = screen.getByLabelText('Speed slider');
+    for (const value of ['10', '20', '30']) fireEvent.change(slider, { target: { value } });
+    const values = () =>
+      FakeSocket.last.sent.filter(({ data }) => data['command'] === 'speed').map(({ data }) => data['value']);
+    expect(values()).toEqual([10]);
+    await waitFor(() => expect(values()).toEqual([10, 30]));
+
+    // Nothing may follow once the turn is over.
+    fireEvent.change(slider, { target: { value: '40' } });
+    FakeSocket.last.receive('queue:turn-end', { userId: 'me' });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(values()).toEqual([10, 30]);
+  });
+
   it('keeps the running turn after a reload', async () => {
     await openRoom(robot, { turn: myTurn });
     expect(status()).toHaveTextContent('Your turn');

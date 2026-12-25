@@ -150,6 +150,11 @@ export function VideoFields({
                       Now: {camera.width}×{camera.height}, {Math.round(camera.fps)} pictures per second
                     </p>
                   ) : null}
+                  {camera.paused ? (
+                    <p className="text-sm">
+                      Paused because nobody is watching. Open the room to see how many pictures arrive.
+                    </p>
+                  ) : null}
                   {problem ? <p className={WARNING}>{problem}</p> : null}
                 </>
               }

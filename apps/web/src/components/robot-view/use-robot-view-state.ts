@@ -42,6 +42,8 @@ const TURN_OVER_SHOWN_MS = 60_000;
 /** The new queue arrives within this time after a reconnect. */
 const RECONNECT_SETTLE_MS = 10_000;
 const DEFAULT_COOLDOWN_MS = 150;
+/** The server measures the cooldown too, so a waiting value is sent a little later. */
+const COOLDOWN_MARGIN_MS = 30;
 
 type AccessMode = 'ALL' | 'AUTHENTICATED' | 'DISABLED';
 
@@ -116,6 +118,7 @@ export function useRobotViewState(robot: RobotPublic) {
   const reconnectedAtRef = useRef(0);
   const lastErrorToastRef = useRef<ToastThrottleState | null>(null);
   const cooldownMap = useRef(new Map<string, number>());
+  const waitingValues = useRef(new Map<string, number>());
 
   const isOnline = isRobotOnline(robotStatus);
   const banned = restriction?.action === 'BAN';
@@ -312,19 +315,36 @@ export function useRobotViewState(robot: RobotPublic) {
     ) => {
       const { button, value, repeat } = options;
       const lastAt = cooldownMap.current.get(command) ?? 0;
-      if (!repeat && Date.now() - lastAt < (button?.cooldownMs ?? DEFAULT_COOLDOWN_MS)) return;
-      cooldownMap.current.set(command, Date.now());
-      sendToRoom('control:command', {
-        commandId: crypto.randomUUID(),
-        robotId: robot.id,
-        command,
-        timestamp: Date.now(),
-        ...(button ? { buttonId: button.id } : {}),
-        ...(value === undefined ? {} : { value }),
-      });
+      const waitMs = lastAt + (button?.cooldownMs ?? DEFAULT_COOLDOWN_MS) - Date.now();
+      const send = () => {
+        waitingValues.current.delete(command);
+        cooldownMap.current.set(command, Date.now());
+        sendToRoom('control:command', {
+          commandId: crypto.randomUUID(),
+          robotId: robot.id,
+          command,
+          timestamp: Date.now(),
+          ...(button ? { buttonId: button.id } : {}),
+          ...(value === undefined ? {} : { value }),
+        });
+      };
+      window.clearTimeout(waitingValues.current.get(command));
+      if (repeat || waitMs <= 0) send();
+      // Where a slider or pad ends up must always reach the robot.
+      else if (value !== undefined) {
+        waitingValues.current.set(command, window.setTimeout(send, waitMs + COOLDOWN_MARGIN_MS));
+      }
     },
     [robot.id, sendToRoom],
   );
+
+  useEffect(() => {
+    const waiting = waitingValues.current;
+    return () => {
+      for (const timer of waiting.values()) window.clearTimeout(timer);
+      waiting.clear();
+    };
+  }, [isDriver, ready]);
 
   const sendStop = useCallback(() => {
     sendToRoom('control:command', {
@@ -365,6 +385,7 @@ export function useRobotViewState(robot: RobotPublic) {
 
   useControlKeyboard({
     enabled: isDriver ? controlsLoaded : usableButtons.length > 0,
+    canHold: isDriver,
     canUseEscape: isDriver,
     controlButtons: driveButtons,
     press,

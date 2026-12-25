@@ -16,6 +16,8 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - On iPhones, **Open room**, the back button and other links work again on pages with a video. The video player kept the browser busy all the time.
 - While you wait or drive, the phone screen stays on, and the browser tab says when it is your turn. One click in the line turns on a notification.
 - If you lose your place because the connection was gone, the room says so. Before, it could keep showing the old place.
+- Own movement buttons such as `arm_up` work like the arrows: the robot moves as long as the driver holds them.
+- XY pads work. Sliders and pads always deliver the last value, and keep the robot moving while they are held.
 - If one of two cameras shows nothing, the other stays usable and the missing one is requested again.
 
 ### For robot owners
@@ -23,7 +25,8 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - Robot settings are one simple list. Unsaved changes are shown and can be discarded.
 - Under **Advanced**, choose the picture of each camera (Smooth, Balanced, Sharp or Data saver) and whether all cameras are sent or only one. Each choice says what it costs. Needs robot client 0.4.
 - The same place shows how many pictures per second really arrive, and says so when cameras get in each other's way on USB, the processor is busy or the room is too dark.
-- If a camera shows no picture, the reason is shown next to it.
+- If a camera shows no picture, or the motors do not work, the robot page says why.
+- Robots with client 0.4 pause the video while nobody is watching. It starts again when someone opens the room.
 - You get a notification when someone else presses the emergency stop.
 - A robot that was online before shows since when it is offline and what to check, instead of the install steps.
 - The old "Video quality" is gone. "High" never had an effect, because the robot kept to its own lower limit.

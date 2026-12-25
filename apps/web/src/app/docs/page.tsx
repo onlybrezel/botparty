@@ -79,7 +79,8 @@ export default function DocsPage() {
         <Step number={4} title="Test with the wheels up">
           <p>
             Setup asks you to lift the robot so the wheels turn freely. It turns them for a moment
-            and asks what you saw. If a side runs the wrong way, it corrects that.
+            and asks what you saw. If a side runs the wrong way, it corrects that or
+            tells you which wires to swap.
           </p>
         </Step>
         <Step number={5} title="Drive and go public">

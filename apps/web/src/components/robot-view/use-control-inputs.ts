@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { findDriveControl, type ControlButton, type DriveDirection } from './types';
+import { canBeHeld, findDriveControl, isMovement, type ControlButton, type DriveDirection } from './types';
 
 export type DriveControl = { command: string; button: ControlButton | null };
 
@@ -10,8 +10,7 @@ type SendCommand = (
   options?: { button?: ControlButton | null; value?: unknown; repeat?: boolean },
 ) => void;
 
-const REPEATED_COMMANDS = new Set(['forward', 'backward', 'left', 'right']);
-const REPEAT_MS = 400;
+export const REPEAT_MS = 400;
 const GAMEPAD_POLL_MS = 100;
 
 const KEY_DIRECTION: Record<string, DriveDirection> = {
@@ -85,7 +84,7 @@ export function useHeldControls({
     const interval = window.setInterval(() => {
       const sent = new Set<string>();
       for (const { command, button } of heldRef.current.values()) {
-        if (!REPEATED_COMMANDS.has(command) || sent.has(command)) continue;
+        if (!isMovement(command) || sent.has(command)) continue;
         sent.add(command);
         sendCommand(command, { button, repeat: true });
       }
@@ -116,6 +115,7 @@ export function useHeldControls({
 
 export function useControlKeyboard({
   enabled,
+  canHold,
   canUseEscape,
   controlButtons,
   press,
@@ -124,6 +124,8 @@ export function useControlKeyboard({
   onEmergencyStop,
 }: {
   enabled: boolean;
+  /** Only the driver may send the stop that follows when a button is let go. */
+  canHold: boolean;
   canUseEscape: boolean;
   controlButtons: ControlButton[];
   press: (source: string, control: DriveControl) => void;
@@ -159,7 +161,9 @@ export function useControlKeyboard({
       }
       if (own) {
         event.preventDefault();
-        if (!event.repeat) sendCommand(own.command, { button: own });
+        if (event.repeat) return;
+        if (canHold && canBeHeld(own)) press(`key:${key}`, { command: own.command, button: own });
+        else sendCommand(own.command, { button: own });
       }
     };
     const onKeyUp = (event: KeyboardEvent) => release(`key:${event.key.toLowerCase()}`);
@@ -170,7 +174,7 @@ export function useControlKeyboard({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [canUseEscape, controlButtons, enabled, onEmergencyStop, press, release, sendCommand]);
+  }, [canHold, canUseEscape, controlButtons, enabled, onEmergencyStop, press, release, sendCommand]);
 }
 
 function readGamepad(): Set<DriveDirection> {

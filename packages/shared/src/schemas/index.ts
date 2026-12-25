@@ -96,7 +96,9 @@ export const controlCommandSchema = z.object({
   commandId: z.string().uuid(),
   buttonId: z.string().uuid().nullish(),
   command: z.string().min(1).max(64),
-  value: z.union([z.number(), z.string(), z.boolean()]).nullish(),
+  value: z
+    .union([z.number(), z.string(), z.boolean(), z.object({ x: z.number().finite(), y: z.number().finite() })])
+    .nullish(),
 });
 
 // ─── Chat Schemas ────────────────────────────────────

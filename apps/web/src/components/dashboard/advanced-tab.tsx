@@ -348,7 +348,7 @@ const LOG_SECONDS = 120;
 const RESTARTS: ReadonlyArray<{ type: OwnerActionType; label: string; done: string }> = [
   { type: 'restart_video', label: 'Restart video', done: 'Restarting the video.' },
   { type: 'restart_control', label: 'Restart controls', done: 'Restarting the controls.' },
-  { type: 'restart_chat', label: 'Restart chat', done: 'Restarting the chat.' },
+  { type: 'restart_chat', label: 'Restart speech', done: 'Restarting the speech.' },
 ];
 
 export async function sendAction(robotId: string, type: OwnerActionType, done: string, seconds?: number) {

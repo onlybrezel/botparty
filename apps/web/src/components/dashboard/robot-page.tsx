@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
-import { OctagonAlert } from 'lucide-react';
+import { OctagonAlert, TriangleAlert } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { api, type AllowedUserRecord } from '@/lib/api';
 import { ownerApi, readError, type OwnerRobot, type OwnerTelemetry, type RobotUpdate } from '@/lib/api/owner';
@@ -185,6 +185,16 @@ export function RobotPage({
           >
             Allow driving again
           </Button>
+        </div>
+      ) : null}
+
+      {live && telemetry?.motorProblem ? (
+        <div role="status" className="flex gap-3 rounded-lg border border-amber-600/40 bg-amber-500/10 p-4">
+          <TriangleAlert className="h-5 w-5 shrink-0 text-amber-800 dark:text-amber-300" aria-hidden="true" />
+          <div className="min-w-0 text-sm">
+            <p className="font-semibold">The motors do not work.</p>
+            <p className="break-words">{telemetry.motorProblem}</p>
+          </div>
         </div>
       ) : null}
 

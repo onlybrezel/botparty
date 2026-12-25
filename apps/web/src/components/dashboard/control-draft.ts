@@ -19,8 +19,6 @@ export type ControlDraft = {
   step: string;
   vertical: boolean;
   returnToStart: boolean;
-  resetOnTurnEnd: boolean;
-  resetOnOffline: boolean;
   resetAfterMs: string;
   yFrom: string;
   yTo: string;
@@ -43,8 +41,6 @@ export const EMPTY_DRAFT: ControlDraft = {
   step: '1',
   vertical: false,
   returnToStart: false,
-  resetOnTurnEnd: true,
-  resetOnOffline: true,
   resetAfterMs: '',
   yFrom: '-100',
   yTo: '100',
@@ -86,8 +82,6 @@ export function draftFromControl(button: ControlButtonRecord): ControlDraft {
   const shared = {
     ...draft,
     returnToStart: widget.returnMode === 'center',
-    resetOnTurnEnd: widget.resetOnQueueLoss,
-    resetOnOffline: widget.resetOnOffline,
     resetAfterMs: widget.resetAfterMs === null ? '' : String(widget.resetAfterMs),
   };
   if (widget.kind === 'slider') {
@@ -143,8 +137,6 @@ function widgetText(draft: ControlDraft) {
   return [
     ...range,
     !draft.returnToStart && 'r=n',
-    draft.resetOnTurnEnd && 'rq=1',
-    !draft.resetOnOffline && 'ro=0',
     resetAfterMs >= 100 && `ttl=${resetAfterMs}`,
   ]
     .filter(Boolean)

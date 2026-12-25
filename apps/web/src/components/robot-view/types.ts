@@ -43,8 +43,6 @@ export type SliderWidgetConfig = {
   step: number;
   direction: 'horizontal' | 'vertical';
   returnMode: 'center' | 'none';
-  resetOnQueueLoss: boolean;
-  resetOnOffline: boolean;
   resetAfterMs: number | null;
 };
 
@@ -57,8 +55,6 @@ export type XYWidgetConfig = {
   yMax: number;
   yStart: number;
   returnMode: 'center' | 'none';
-  resetOnQueueLoss: boolean;
-  resetOnOffline: boolean;
   resetAfterMs: number | null;
 };
 
@@ -113,6 +109,20 @@ export function resolveWsUrl(): string {
   } catch {
     return `${window.location.origin.replace(/^https?/, (m) => (m === 'https' ? 'wss' : 'ws'))}/ws`;
   }
+}
+
+/** The rule of the robot client: whatever has such a name stops by itself after a second. */
+const MOVEMENT =
+  /(^|_)(forwards?|backwards?|back|reverse|left|right|up|down|drive|move|turn|rotate|spin|strafe|steer|throttle|joystick|go|run)(_|$)/;
+
+export function isMovement(command: string): boolean {
+  const name = command.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  return /^[fblr]$/.test(name) || MOVEMENT.test(name);
+}
+
+/** Works like the arrows: it moves as long as the driver holds it. Paid buttons are pressed once. */
+export function canBeHeld(button: ControlButton): boolean {
+  return button.costCredits === 0 && isMovement(button.command);
 }
 
 export type DriveDirection = 'w' | 'a' | 's' | 'd';
@@ -202,21 +212,8 @@ export function parseWidgetConfig(icon: string | null): WidgetConfig | null {
     return fallback;
   };
 
-  const bool = (keys: string[], fallback: boolean) => {
-    for (const key of keys) {
-      const value = kv.get(key);
-      if (value === undefined) continue;
-      const normalized = value.toLowerCase();
-      if (['1', 'true', 'yes', 'y', 'on'].includes(normalized)) return true;
-      if (['0', 'false', 'no', 'n', 'off'].includes(normalized)) return false;
-    }
-    return fallback;
-  };
-
   const returnRaw = (kv.get('r') ?? kv.get('return') ?? kv.get('mode') ?? 'c').toLowerCase();
   const returnMode: 'center' | 'none' = returnRaw === 'n' || returnRaw === 'none' ? 'none' : 'center';
-  const resetOnQueueLoss = bool(['rq', 'resetqueue', 'reset_on_queue'], false);
-  const resetOnOffline = bool(['ro', 'resetoffline', 'reset_on_offline'], true);
   const resetAfterRaw = num(['ttl', 'resetafter', 'reset_after_ms'], -1);
   const resetAfterMs = resetAfterRaw >= 100 ? Math.round(resetAfterRaw) : null;
 
@@ -228,7 +225,7 @@ export function parseWidgetConfig(icon: string | null): WidgetConfig | null {
     const step = Math.max(0.01, num(['step', 'st'], 1));
     const dirRaw = (kv.get('dir') ?? kv.get('d') ?? 'h').toLowerCase();
     const direction: 'horizontal' | 'vertical' = dirRaw === 'v' || dirRaw === 'vertical' ? 'vertical' : 'horizontal';
-    return { kind: 'slider', min, max, start, step, direction, returnMode, resetOnQueueLoss, resetOnOffline, resetAfterMs };
+    return { kind: 'slider', min, max, start, step, direction, returnMode, resetAfterMs };
   }
 
   if (kind === 'xy' || kind === 'xypad') {
@@ -239,7 +236,7 @@ export function parseWidgetConfig(icon: string | null): WidgetConfig | null {
     if (xMax <= xMin || yMax <= yMin) return null;
     const xStart = clamp(num(['xstart', 'x0'], 0), xMin, xMax);
     const yStart = clamp(num(['ystart', 'y0'], 0), yMin, yMax);
-    return { kind: 'xy', xMin, xMax, xStart, yMin, yMax, yStart, returnMode, resetOnQueueLoss, resetOnOffline, resetAfterMs };
+    return { kind: 'xy', xMin, xMax, xStart, yMin, yMax, yStart, returnMode, resetAfterMs };
   }
 
   return null;
