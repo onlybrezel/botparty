@@ -235,16 +235,16 @@ export default function Nav() {
     'rounded-lg bg-[var(--primary)] px-4 py-2.5 text-center text-sm font-semibold text-white transition hover:bg-[var(--primary-hover)]';
 
   const webVitals = mounted && accessToken && productAnalyticsEnabled ? <WebVitalsReporter /> : null;
-  // The room has its own header, so the video gets the whole height.
-  if (pathname.startsWith('/robot/')) return webVitals;
+  // On phones the room has only its own header, so the video and the controls fit on the screen.
+  const inRoom = pathname.startsWith('/robot/');
 
   return (
     <header
       data-site-header
-      className="sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)]"
+      className={`sticky top-0 z-50 border-b border-[var(--border)] bg-[var(--background)] ${inRoom ? 'max-lg:hidden' : ''}`}
     >
       {webVitals}
-      <div className="mx-auto flex h-14 w-full max-w-[90rem] items-center justify-between px-4 sm:px-7 lg:h-[60px]">
+      <div className={`mx-auto flex h-14 w-full items-center justify-between px-4 sm:px-7 lg:h-[60px] ${inRoom ? '' : 'max-w-[90rem]'}`}>
         <div className="flex h-full items-center gap-6">
           <Link href="/" prefetch={false} className="flex items-center gap-2 text-[17px] font-bold">
             <Image src="/brand/icon-64.png" alt="" width={30} height={30} className="h-[30px] w-[30px] rounded-md" priority />

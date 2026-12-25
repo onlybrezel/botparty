@@ -6,7 +6,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 
 ### For viewers
 
-- New look for the whole site, light and dark. The room has no menu bar any more, so the video is as large as the screen allows, with the line and the chat next to it.
+- New look for the whole site, light and dark. In the room, the video is as large as the screen allows, with the line and the chat next to it. On phones, the room has no menu bar.
 - On phones, the video, the controls and the chat are on one page instead of behind tabs.
 - Robot football at `/arena`: three against three, live in the browser, without an account. Computer players fill the free places.
 - In the arena, power-ups (magnet, boxing glove, ice, giant), wrecking opponents at full boost, flips, special rounds and a replay after every goal.
@@ -40,7 +40,8 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - On phones, the menu opens over the page instead of pushing it down.
 - Changing pages no longer flashes a loading circle when the page is there quickly.
 - The site can show a notice to all visitors. It can be closed.
-- **Stream stats** next to the sound button shows picture size, frames, bitrate, ping, buffer and lost packets of the video.
+- The room shows the names of the people who are watching. **Invite friends** copies the link of an open robot, and owners find **Edit robot** next to it.
+- **Stream stats** next to the sound button shows frames, bitrate, buffer and lost packets of the last two minutes as graphs, with picture size, ping and how often the picture froze.
 - Moderators can send you a message. It arrives in the notifications.
 - A message removed by a moderator disappears from the open chat at once.
 - Robots you were invited to are on your start page under **Shared with you**. You can leave them there again.
@@ -84,6 +85,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - LiveKit 1.14.1 with a single UDP port (50000) for all viewers. Needs Docker Engine 28.1.
 - The addresses in `.env` have no path any more; the update corrects them.
 - OBS can use `https://DOMAIN/whip` directly.
+- The key of an OBS camera no longer appears in the logs.
 - Settings that had no effect are gone, the retention periods now work.
 - Pictures and recordings are always kept on the server; other S3 storage is no longer supported.
 

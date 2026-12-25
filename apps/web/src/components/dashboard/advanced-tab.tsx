@@ -173,6 +173,12 @@ function ExtraCameras({ robot }: { robot: OwnerRobot }) {
           <CopyLine label={`OBS server for ${nameOf(camera)}`} value={camera.endpointUrl} />
         </div>
       ))}
+      {cameras.length > 0 ? (
+        <p className="text-sm text-[var(--muted-foreground)]">
+          If the picture freezes or falls behind, set this in OBS under Settings, Output, Advanced:
+          H.264, CBR, 2500 kbps, keyframe interval 1 s, no B-frames.
+        </p>
+      ) : null}
       <Field label="Camera name">
         {(props) => (
           <Input

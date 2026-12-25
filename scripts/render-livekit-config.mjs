@@ -56,7 +56,8 @@ const configurations = {
     api_secret: apiSecret,
     ws_url: 'ws://livekit:7880',
     redis,
-    log_level: 'info',
+    // Its info messages contain the key of the camera.
+    logging: { level: 'warn' },
     health_port: 9091,
     whip_port: 8080,
     rtc_config: { ...address, tcp_port: port('LIVEKIT_INGRESS_TCP_PORT'), udp_port: port('LIVEKIT_INGRESS_UDP_PORT') },
