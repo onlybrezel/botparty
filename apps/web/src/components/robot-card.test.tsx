@@ -21,11 +21,11 @@ describe('RobotCard', () => {
       viewerCount: 42,
       owner: { id: 'user-1', username: 'julien', displayName: 'Julien', avatarUrl: null },
     });
-    const { rerender } = render(<RobotCard robot={robot} />);
+    const { container, rerender } = render(<RobotCard robot={robot} />);
 
     expect(screen.getByText('Mars Rover')).toBeInTheDocument();
     expect(screen.getByText('42 watching')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Mars Rover' })).toBeInTheDocument();
+    expect(container.querySelector('img')).toHaveAttribute('src', '/api/v1/files/rover.webp');
     expect(screen.getByRole('link')).toHaveAttribute('href', '/robot/julien/mars-rover');
     expect(screen.queryByText(/queue|open room/i)).not.toBeInTheDocument();
 

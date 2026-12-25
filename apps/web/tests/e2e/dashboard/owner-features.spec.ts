@@ -17,7 +17,7 @@ test('robot owners can manage people, buttons, the picture, cameras, webhooks an
   await expect(panel.getByRole('button', { name: 'Remove e2e_viewer' })).toHaveCount(0);
 
   await panel.getByLabel('Picture file').setInputFiles('public/brand/favicon-32x32.png');
-  const picture = panel.getByRole('img', { name: 'Owner Test Robot' });
+  const picture = panel.locator('img');
   await expect(picture).toBeVisible();
   await panel.getByRole('button', { name: 'Remove picture' }).click();
   await expect(picture).toHaveCount(0);
