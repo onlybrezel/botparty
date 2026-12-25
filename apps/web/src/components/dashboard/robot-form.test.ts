@@ -1,4 +1,5 @@
 import { QueueMode, RobotAccessMode, RobotVisibility } from '@botparty/shared';
+import type { OwnerRobot } from '@/lib/api/owner';
 import { createRobotManaged } from '@/test/robot-fixtures';
 import {
   entryChoice,
@@ -6,6 +7,7 @@ import {
   formFieldFromApi,
   formFromRobot,
   missingStepsText,
+  publishedText,
   roomHref,
   statusLabel,
   updateFromForm,
@@ -19,6 +21,18 @@ const robot = createRobotManaged({
     access: { video: 'ALL', control: 'ALL', chat: 'DISABLED' },
     stream: { targetBitrateKbps: 1800 },
   },
+});
+
+describe('publishedText', () => {
+  it('says who can enter when it is not everyone', () => {
+    const text = (visibility: 'PUBLIC' | 'UNLISTED' | 'PRIVATE', accessMode: 'OPEN' | 'PASSWORD' | 'LINK_ONLY' | 'ALLOWED_USERS') =>
+      publishedText({ name: 'Rover', visibility, accessMode } as OwnerRobot);
+    expect(text('PUBLIC', 'OPEN')).toBe('Rover is public.');
+    expect(text('PUBLIC', 'PASSWORD')).toBe('Rover is public. Visitors need the password.');
+    expect(text('UNLISTED', 'LINK_ONLY')).toBe('People with the invite link can enter Rover.');
+    expect(text('UNLISTED', 'ALLOWED_USERS')).toBe('Only you and the people you added can enter Rover.');
+    expect(text('PRIVATE', 'PASSWORD')).toBe('Rover is private. Only you can enter.');
+  });
 });
 
 describe('robot form', () => {

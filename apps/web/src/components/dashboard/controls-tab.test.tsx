@@ -46,7 +46,7 @@ describe('ControlsTab', () => {
 
   it('does not give one key to two buttons', async () => {
     render(<ControlsTab robotId="robot-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit Back/ }));
     fireEvent.change(screen.getByLabelText('Key'), { target: { value: 'W' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save button' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The key W is already used by Forward.');
@@ -55,7 +55,7 @@ describe('ControlsTab', () => {
 
   it('shows From and To only for a slider', async () => {
     render(<ControlsTab robotId="robot-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Forward' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit Forward/ }));
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'slider' } });
     expect(screen.getByLabelText('From')).toHaveValue(-100);
     expect(screen.getByLabelText('To')).toHaveValue(100);
@@ -64,7 +64,7 @@ describe('ControlsTab', () => {
   it('shows the message from the server and keeps the editor open', async () => {
     controls.updateControl.mockRejectedValue(new Error('This command is already used.'));
     render(<ControlsTab robotId="robot-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit Forward' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit Forward/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save button' }));
     expect(await screen.findByText('This command is already used.')).toBeInTheDocument();
     expect(screen.getByLabelText('Text')).toHaveValue('Forward');
@@ -82,11 +82,33 @@ describe('ControlsTab', () => {
     await waitFor(() => expect(labels()).toEqual(['Forward', 'Back']));
   });
 
+  it('keeps the keyboard on the moved button', async () => {
+    controls.reorderControls.mockResolvedValue(undefined);
+    render(<ControlsTab robotId="robot-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Move Forward down' }));
+    // Forward is last now, so only its way up is left.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Move Forward up' })).toHaveFocus());
+    expect(labels()).toEqual(['Back', 'Forward']);
+  });
+
+  it('shows a hidden button again from its editor', async () => {
+    controls.getAllControls.mockResolvedValue([forward, { ...back, isEnabled: false }]);
+    controls.updateControl.mockResolvedValue(back);
+    render(<ControlsTab robotId="robot-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Edit Back, Hidden/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show in the room' }));
+    expect(controls.updateControl).toHaveBeenCalledWith('b', { isEnabled: true });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Show in the room' })).not.toBeInTheDocument());
+  });
+
   it('deletes a button after asking', async () => {
     controls.deleteControl.mockResolvedValue(undefined);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<ControlsTab robotId="robot-1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete Back' }));
+    expect(await screen.findByRole('button', { name: /^Edit Back/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Edit Back/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(controls.deleteControl).toHaveBeenCalledWith('b'));
     expect(labels()).toEqual(['Forward']);
   });

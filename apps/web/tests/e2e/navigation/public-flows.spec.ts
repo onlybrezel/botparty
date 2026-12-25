@@ -17,7 +17,7 @@ test('hosting a robot asks guests to create an account', async ({ page }) => {
 test('search, clear and room navigation are usable', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Search robots').fill('Test Robot');
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByLabel('Search robots').press('Enter');
 
   await expect(page).toHaveURL(/\/\?q=Test(?:\+|%20)Robot$/);
   const robotLink = page.getByRole('link', { name: /Test Robot by Administrator/ });

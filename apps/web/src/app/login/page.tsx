@@ -227,7 +227,7 @@ export default function LoginPage() {
   return (
     <div className="min-h-[calc(100vh-8rem)] px-4 py-10 sm:px-6 sm:py-16 lg:px-8">
       <div className="mx-auto w-full max-w-md">
-        <h1 className="mb-6 text-center text-2xl font-bold">
+        <h1 className="mb-6 text-center text-[22px] font-bold leading-tight">
           Watch and drive real robots.
         </h1>
 
@@ -245,7 +245,7 @@ export default function LoginPage() {
               )}
 
               {mode === 'register' && (
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label htmlFor="username">Username</Label>
                   <Input
                     id="username"
@@ -270,7 +270,7 @@ export default function LoginPage() {
                 </div>
               )}
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
                 <Input
                   id="email"
@@ -289,7 +289,7 @@ export default function LoginPage() {
                 ) : null}
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="password">Password</Label>
                   {mode === 'login' && (

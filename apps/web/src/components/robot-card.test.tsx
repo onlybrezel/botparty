@@ -1,5 +1,4 @@
-import { createElement } from 'react';
-import type { AnchorHTMLAttributes, ImgHTMLAttributes } from 'react';
+import type { AnchorHTMLAttributes } from 'react';
 import { render, screen } from '@testing-library/react';
 import { RobotAccessMode } from '@botparty/shared';
 import { createRobotPublic } from '@/test/robot-fixtures';
@@ -10,12 +9,6 @@ vi.mock('next/link', () => ({
     <a href={href} {...props}>
       {children}
     </a>
-  ),
-}));
-
-vi.mock('next/image', () => ({
-  default: ({ priority: _priority, ...props }: ImgHTMLAttributes<HTMLImageElement> & { priority?: boolean }) => (
-    createElement('img', { ...props, alt: props.alt ?? '' })
   ),
 }));
 

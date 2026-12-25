@@ -90,7 +90,7 @@ export default function DashboardPage() {
   if (!robots) {
     return (
       <div className="mx-auto max-w-[70rem] space-y-4 px-4 py-8" aria-busy={error ? undefined : true}>
-        <h1 className="text-[22px] font-bold leading-tight">Robots</h1>
+        <h1 className="text-[22px] font-bold leading-tight">My robots</h1>
         {error ? (
           <div role="alert" className="space-y-3">
             <p>{error}</p>
@@ -113,11 +113,11 @@ export default function DashboardPage() {
     const onCode = (next: string) => keepCode(robot.id, next);
     return (
       <div className="mx-auto max-w-[70rem] space-y-4 px-4 pb-12 pt-4 sm:px-7 sm:pt-5">
-        <nav aria-label="Robots" className="flex items-center justify-between gap-3">
+        <nav aria-label="My robots" className="flex items-center justify-between gap-3">
           {robots.length > 1 ? (
             <Link href="/dashboard" className={linkClass}>
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              All robots
+              My robots
             </Link>
           ) : (
             <span />
@@ -155,7 +155,7 @@ export default function DashboardPage() {
   return (
     <div className="mx-auto max-w-[70rem] space-y-4 px-4 pb-12 pt-4 sm:px-7 sm:pt-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[22px] font-bold leading-tight">{adding ? 'Add robot' : 'Robots'}</h1>
+        <h1 className="text-[22px] font-bold leading-tight">{adding ? 'Add robot' : 'My robots'}</h1>
         {adding ? (
           robots.length > 0 && (
             <Button type="button" variant="ghost" onClick={() => goTo('/dashboard')}>

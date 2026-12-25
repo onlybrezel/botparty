@@ -101,6 +101,28 @@ export function entryFields(
   }
 }
 
+/** Hiding a robot or showing it again. Who may enter stays as it was, and only open robots are listed. */
+export function publishFields(
+  robot: Pick<OwnerRobot, 'visibility' | 'accessMode'>,
+  makePublic: boolean,
+): Required<Pick<RobotUpdate, 'visibility' | 'accessMode'>> {
+  if (makePublic) {
+    const listed = robot.accessMode === 'OPEN' || robot.accessMode === 'PASSWORD';
+    return { visibility: listed ? 'PUBLIC' : 'UNLISTED', accessMode: robot.accessMode };
+  }
+  // Unlisted and open: only the address let people in, so they need the link again later.
+  const byAddress = robot.visibility === 'UNLISTED' && robot.accessMode === 'OPEN';
+  return { visibility: 'PRIVATE', accessMode: byAddress ? 'LINK_ONLY' : robot.accessMode };
+}
+
+export function publishedText(robot: Pick<OwnerRobot, 'name' | 'visibility' | 'accessMode'>) {
+  if (robot.visibility === 'PRIVATE') return `${robot.name} is private. Only you can enter.`;
+  if (robot.accessMode === 'PASSWORD') return `${robot.name} is public. Visitors need the password.`;
+  if (robot.accessMode === 'LINK_ONLY') return `People with the invite link can enter ${robot.name}.`;
+  if (robot.accessMode === 'ALLOWED_USERS') return `Only you and the people you added can enter ${robot.name}.`;
+  return `${robot.name} is public.`;
+}
+
 function videoOf(robot: OwnerRobot): Pick<RobotForm, 'onlyCamera' | 'pictures' | 'efficiencyMode'> {
   const stream = robot.metadata?.stream;
   return {

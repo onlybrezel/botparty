@@ -60,7 +60,7 @@ export default function CookieNoticePage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold">Cookie Notice</h1>
+        <h1 className="text-[22px] font-bold leading-tight">Cookie Notice</h1>
         <p className="mt-2 text-[15px] text-[var(--muted-foreground)]">
           What BotParty stores in your browser and for how long.
         </p>

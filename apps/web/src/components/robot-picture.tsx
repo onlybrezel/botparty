@@ -1,24 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { cn } from '@/lib/utils';
 
-/** The picture of a robot, or its initial when there is none or it cannot be loaded. */
-export function RobotPicture({
-  src,
-  name,
-  className = '',
-}: {
-  src: string | null;
-  name: string;
-  className?: string;
-}) {
-  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
+/** The picture of a robot, or its initial when there is none or it cannot be loaded. The name is always next to it. */
+export function RobotPicture({ src, name, className }: { src: string | null; name: string; className?: string }) {
+  const image = useRef<HTMLImageElement>(null);
+  const [failed, setFailed] = useState<string | null>(null);
 
-  if (!src || src === brokenSrc) {
+  // A picture that failed before the page was interactive sent its error to nobody: load it again.
+  useEffect(() => {
+    const node = image.current;
+    if (src && node?.complete && node.naturalWidth === 0) node.src = src;
+  }, [src]);
+
+  if (!src || failed === src) {
     return (
       <span
         aria-hidden="true"
-        className={`flex items-center justify-center bg-[var(--muted)] text-5xl font-semibold text-[var(--muted-foreground)] ${className}`}
+        className={cn(
+          'flex h-full w-full items-center justify-center bg-[var(--muted)] text-2xl font-semibold text-[var(--muted-foreground)]',
+          className,
+        )}
       >
         {name.trim().charAt(0).toUpperCase() || 'R'}
       </span>
@@ -27,14 +30,13 @@ export function RobotPicture({
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      // It may have failed before the page was ready to notice.
-      ref={(image) => {
-        if (image?.complete && image.naturalWidth === 0) setBrokenSrc(src);
-      }}
+      ref={image}
       src={src}
       alt=""
-      onError={() => setBrokenSrc(src)}
-      className={`object-cover ${className}`}
+      loading="lazy"
+      decoding="async"
+      className={cn('h-full w-full object-cover', className)}
+      onError={() => setFailed(src)}
     />
   );
 }

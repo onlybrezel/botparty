@@ -60,7 +60,7 @@ function PayoutRequests() {
   if (!accessToken || role !== 'ADMIN') {
     return (
       <div className="mx-auto max-w-3xl px-4 py-12">
-        <h1 className="mb-4 text-2xl font-semibold">Payouts</h1>
+        <h1 className="mb-4 text-[22px] font-bold leading-tight">Payouts</h1>
         <p className="text-[var(--muted-foreground)]">Admins only.</p>
       </div>
     );
@@ -69,7 +69,7 @@ function PayoutRequests() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
       <header className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Payouts</h1>
+        <h1 className="text-[22px] font-bold leading-tight">Payouts</h1>
         <div className="flex gap-2">
           <Link
             href="/mod"

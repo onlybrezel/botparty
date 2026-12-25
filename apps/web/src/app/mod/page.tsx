@@ -7,7 +7,7 @@ import { NeedsAttention } from '@/components/mod/needs-attention';
 import { RobotsView } from '@/components/mod/robots-view';
 import { SystemView } from '@/components/mod/system-view';
 import { UsersView } from '@/components/mod/users-view';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { tabClass } from '@/components/ui/selected';
 import { api } from '@/lib/api';
 import { readError } from '@/lib/api/owner';
 import { releaseFeatures } from '@/lib/release-features';
@@ -50,38 +50,40 @@ export default function ModPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 px-4 py-6 sm:py-8">
-      <h1 className="text-2xl font-bold">Moderation</h1>
+      <h1 className="text-[22px] font-bold leading-tight">Moderation</h1>
       {error ? <p role="alert">{error}</p> : null}
       {!role && !error ? <p className="text-[var(--muted-foreground)]">Loading...</p> : null}
       {role ? (
         <>
-          <nav aria-label="Moderation sections" className="flex flex-wrap gap-2">
+          <nav aria-label="Moderation sections" className="flex flex-wrap gap-x-6 border-b border-[var(--border)]">
             {VIEWS.filter((name) => name !== 'System' || isAdmin).map((name) => (
-              <Button
+              <button
                 key={name}
                 type="button"
-                variant={view === name ? 'default' : 'secondary'}
+                className={tabClass(view === name)}
                 aria-current={view === name ? 'page' : undefined}
                 onClick={() => setView(name)}
               >
                 {name}
-              </Button>
+              </button>
             ))}
             {isAdmin && releaseFeatures.billing ? (
-              <Link href="/mod/billing" className={buttonVariants({ variant: 'secondary', className: 'touch-target' })}>
+              <Link href="/mod/billing" className={tabClass(false)}>
                 Billing
               </Link>
             ) : null}
             {isAdmin && releaseFeatures.payouts ? (
-              <Link href="/mod/payouts" className={buttonVariants({ variant: 'secondary', className: 'touch-target' })}>
+              <Link href="/mod/payouts" className={tabClass(false)}>
                 Payouts
               </Link>
             ) : null}
           </nav>
-          {view === 'Needs attention' ? <NeedsAttention /> : null}
-          {view === 'Robots' ? <RobotsView isAdmin={isAdmin} /> : null}
-          {view === 'Users' ? <UsersView isAdmin={isAdmin} /> : null}
-          {view === 'System' && isAdmin ? <SystemView /> : null}
+          <div>
+            {view === 'Needs attention' ? <NeedsAttention /> : null}
+            {view === 'Robots' ? <RobotsView isAdmin={isAdmin} /> : null}
+            {view === 'Users' ? <UsersView isAdmin={isAdmin} /> : null}
+            {view === 'System' && isAdmin ? <SystemView /> : null}
+          </div>
         </>
       ) : null}
     </div>

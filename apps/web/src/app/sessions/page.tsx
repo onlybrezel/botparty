@@ -38,7 +38,7 @@ export default function RecordingsPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8">
-      <h1 className="text-3xl font-bold tracking-tight">My recordings</h1>
+      <h1 className="text-[22px] font-bold leading-tight">My recordings</h1>
       {failed ? (
         <p role="alert" className="mt-6 text-[var(--destructive)]">Recordings could not be loaded. Reload the page.</p>
       ) : sessions === null ? (
