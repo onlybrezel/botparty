@@ -17,7 +17,7 @@ test('robot owners can manage people, buttons, the picture, cameras, webhooks an
   await expect(panel.getByRole('button', { name: 'Remove e2e_viewer' })).toHaveCount(0);
 
   await panel.getByLabel('Picture file').setInputFiles('public/brand/favicon-32x32.png');
-  const picture = panel.getByRole('img', { name: 'Picture of Owner Test Robot' });
+  const picture = panel.getByRole('img', { name: 'Owner Test Robot' });
   await expect(picture).toBeVisible();
   await panel.getByRole('button', { name: 'Remove picture' }).click();
   await expect(picture).toHaveCount(0);
@@ -34,7 +34,8 @@ test('robot owners can manage people, buttons, the picture, cameras, webhooks an
   await panel.getByLabel('Text', { exact: true }).fill(`${label} 2`);
   await panel.getByRole('button', { name: 'Save button' }).click();
   page.once('dialog', async (dialog) => dialog.accept());
-  await panel.getByRole('button', { name: `Delete ${label} 2` }).click();
+  await panel.getByRole('button', { name: `Edit ${label} 2` }).click();
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(panel.getByText(`${label} 2`, { exact: true })).toHaveCount(0);
 
   await page.getByRole('tab', { name: 'Advanced' }).click();

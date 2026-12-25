@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
 import type { ControlButtonAccess } from '@botparty/shared';
 import { Button } from '@/components/ui/button';
@@ -27,14 +27,22 @@ import { Field, Section } from './field';
 type TextKey = { [K in keyof ControlDraft]: ControlDraft[K] extends string ? K : never }[keyof ControlDraft];
 
 export function ButtonEditor({
+  title,
   start,
   onSave,
   onCancel,
+  actions,
 }: {
+  title: string;
   start: ControlDraft;
   onSave: (draft: ControlDraft) => Promise<string | null>;
   onCancel: () => void;
+  actions?: ReactNode;
 }) {
+  const form = useRef<HTMLFormElement>(null);
+  // The line that was pressed is gone, so the keyboard goes on from here.
+  useEffect(() => form.current?.focus({ preventScroll: true }), []);
+
   const [draft, setDraft] = useState(start);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,9 +75,12 @@ export function ButtonEditor({
 
   return (
     <form
+      ref={form}
+      tabIndex={-1}
+      aria-label={title}
       noValidate
       onSubmit={(event) => void save(event)}
-      className="space-y-4 rounded-lg border border-[var(--border)] bg-[var(--background)] p-4"
+      className="space-y-4 rounded-lg border border-[var(--border)] bg-[var(--background)] p-4 outline-none"
     >
       <div className="grid gap-4 sm:grid-cols-2">
         {text('Text', 'text', { maxLength: 32 })}
@@ -171,23 +182,40 @@ export function ButtonEditor({
           {error}
         </p>
       ) : null}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy}>
           {busy ? 'Saving...' : 'Save button'}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
+        {actions}
       </div>
     </form>
   );
 }
+
+const describe = (button: ControlButtonRecord) =>
+  `${button.isEnabled === false ? 'Hidden, ' : ''}${describeControl(button)}`;
 
 export function ControlsTab({ robotId }: { robotId: string }) {
   const [buttons, setButtons] = useState<ControlButtonRecord[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const focusNext = useRef<string[]>([]);
+
+  // Moving a line or closing its editor takes the pressed button away or switches it off for a moment.
+  useEffect(() => {
+    if (busy) return;
+    for (const id of focusNext.current.splice(0)) {
+      const target = document.getElementById(id);
+      if (target instanceof HTMLButtonElement && !target.disabled) {
+        target.focus();
+        return;
+      }
+    }
+  }, [busy, editing]);
 
   useEffect(() => {
     let active = true;
@@ -214,6 +242,11 @@ export function ControlsTab({ robotId }: { robotId: string }) {
       </Section>
     );
   }
+
+  const close = (id: string) => {
+    focusNext.current = [`edit-${id}`];
+    setEditing(null);
+  };
 
   const keyTaken = (draft: ControlDraft, ownId?: string) => {
     const key = draft.key.trim().toLowerCase();
@@ -244,7 +277,7 @@ export function ControlsTab({ robotId }: { robotId: string }) {
         color: draft.colour || null,
       });
       setButtons(buttons.map((button) => (button.id === id ? updated : button)));
-      setEditing(null);
+      close(id);
       return null;
     } catch (error) {
       return readError(error, 'Could not save the button.').message;
@@ -270,6 +303,8 @@ export function ControlsTab({ robotId }: { robotId: string }) {
     const [moved] = next.splice(index, 1);
     if (!moved) return;
     next.splice(index + by, 0, moved);
+    const arrows = [`up-${moved.id}`, `down-${moved.id}`];
+    focusNext.current = by === -1 ? arrows : arrows.reverse();
     void change(next, () =>
       api.controls.reorderControls(robotId, next.map(({ id }, position) => ({ id, position }))),
     );
@@ -277,108 +312,94 @@ export function ControlsTab({ robotId }: { robotId: string }) {
 
   const remove = (button: ControlButtonRecord) => {
     if (!window.confirm(`Delete the button ${button.label}?`)) return;
+    setEditing(null);
     void change(
       buttons.filter((entry) => entry.id !== button.id),
       () => api.controls.deleteControl(button.id),
     );
   };
 
+  const show = (button: ControlButtonRecord) =>
+    void change(
+      buttons.map((entry) => (entry.id === button.id ? { ...entry, isEnabled: true } : entry)),
+      () => api.controls.updateControl(button.id, { isEnabled: true }),
+    );
+
   return (
     <Section title="Buttons">
       {buttons.length === 0 ? (
         <p className="text-sm text-[var(--muted-foreground)]">No buttons yet.</p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
           {buttons.map((button, index) =>
             editing === button.id ? (
-              <li key={button.id}>
+              <li key={button.id} className="py-3">
                 <ButtonEditor
+                  title={`Edit ${button.label}`}
                   start={draftFromControl(button)}
                   onSave={(draft) => update(button.id, draft)}
-                  onCancel={() => setEditing(null)}
+                  onCancel={() => close(button.id)}
+                  actions={
+                    <>
+                      {button.isEnabled === false ? (
+                        <Button type="button" variant="secondary" disabled={busy} onClick={() => show(button)}>
+                          Show in the room
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        className="ml-auto"
+                        disabled={busy}
+                        onClick={() => remove(button)}
+                      >
+                        Delete
+                      </Button>
+                    </>
+                  }
                 />
               </li>
             ) : (
-              <li
-                key={button.id}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[var(--border)] py-2 pl-3 pr-2"
-              >
-                <div className="min-w-0 flex-1 basis-40">
-                  <p className="truncate text-sm font-semibold">
+              <li key={button.id} className="flex items-center">
+                <button
+                  id={`edit-${button.id}`}
+                  type="button"
+                  className="flex min-w-0 flex-1 items-baseline gap-2 rounded-lg px-1 py-2.5 text-left hover:bg-[var(--muted)]"
+                  aria-label={`Edit ${button.label}, ${describe(button)}`}
+                  onClick={() => setEditing(button.id)}
+                >
+                  <span className="max-w-[65%] shrink-0 truncate text-[15px] font-semibold">
                     {button.label}
-                    {button.isEnabled === false ? ' (hidden)' : ''}
-                  </p>
-                  <p className="truncate text-xs text-[var(--muted-foreground)]">
-                    {button.command} · {describeControl(button)}
-                  </p>
-                </div>
-                <div className="flex items-center">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Move ${button.label} up`}
-                    disabled={busy || index === 0}
-                    onClick={() => move(index, -1)}
-                  >
-                    <ArrowUp className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Move ${button.label} down`}
-                    disabled={busy || index === buttons.length - 1}
-                    onClick={() => move(index, 1)}
-                  >
-                    <ArrowDown className="h-4 w-4" />
-                  </Button>
-                  {button.isEnabled === false ? (
+                  </span>
+                  <span className="min-w-0 truncate text-sm text-[var(--muted-foreground)]">
+                    {describe(button)}
+                    <span className="max-sm:hidden"> · {button.command}</span>
+                  </span>
+                </button>
+                {([-1, 1] as const).map((by) => {
+                  const Arrow = by === -1 ? ArrowUp : ArrowDown;
+                  return (
                     <Button
+                      key={by}
+                      id={`${by === -1 ? 'up' : 'down'}-${button.id}`}
                       type="button"
                       variant="ghost"
-                      size="sm"
-                      aria-label={`Show ${button.label}`}
-                      disabled={busy}
-                      onClick={() =>
-                        void change(
-                          buttons.map((entry) =>
-                            entry.id === button.id ? { ...entry, isEnabled: true } : entry,
-                          ),
-                          () => api.controls.updateControl(button.id, { isEnabled: true }),
-                        )
-                      }
+                      size="icon"
+                      aria-label={`Move ${button.label} ${by === -1 ? 'up' : 'down'}`}
+                      disabled={busy || !buttons[index + by]}
+                      onClick={() => move(index, by)}
                     >
-                      Show
+                      <Arrow className="h-4 w-4" aria-hidden="true" />
                     </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Edit ${button.label}`}
-                    onClick={() => setEditing(button.id)}
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={`Delete ${button.label}`}
-                    disabled={busy}
-                    onClick={() => remove(button)}
-                  >
-                    Delete
-                  </Button>
-                </div>
+                  );
+                })}
               </li>
             ),
           )}
         </ul>
       )}
       {editing === 'new' ? (
-        <ButtonEditor start={EMPTY_DRAFT} onSave={create} onCancel={() => setEditing(null)} />
+        <ButtonEditor title="New button" start={EMPTY_DRAFT} onSave={create} onCancel={() => setEditing(null)} />
       ) : (
         <Button type="button" variant="secondary" onClick={() => setEditing('new')}>
           <Plus className="h-4 w-4" />
