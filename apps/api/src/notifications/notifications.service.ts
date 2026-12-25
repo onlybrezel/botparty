@@ -27,6 +27,8 @@ export interface PublishNotificationInput {
   body: string;
   actionUrl?: string;
   dedupeKey: string;
+  /** false: only on the website, whatever the person has chosen */
+  email?: false;
 }
 
 const DEFAULT_PREFERENCES = {
@@ -102,6 +104,7 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
 
     const preferences = user.notificationPreference ?? DEFAULT_PREFERENCES;
     const emailEnabled =
+      input.email !== false &&
       this.emailEnabled(preferences, input.category) && user.emailVerified && this.mail.isEnabled();
     const nextEmailAttemptAt = emailEnabled
       ? this.nextAllowedDelivery(

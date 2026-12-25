@@ -3,6 +3,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { isStaffRole } from '../common/robot-access';
 import { parseJsonRecord } from '../common/json-value';
+import { SiteSettingsService } from '../site/site-settings.service';
+import { escapeProfanityTerm, normalizeProfanityText } from './chat-text';
 
 type ProfanityEvent = { ts: number; userId: string; username: string; content: string };
 
@@ -161,10 +163,14 @@ const SEVERE_COMPACT_TERMS = [
   'пизда',
 ].map((term) => normalizeCompactProfanityText(term));
 
-const PROFANITY_REGEX = new RegExp(
-  `(?:^|[^\\p{L}\\p{N}])(${PROFANITY_BASE_TERMS.map((term) => escapeProfanityTerm(term)).join('|')})(?=$|[^\\p{L}\\p{N}])`,
-  'giu',
-);
+const PROFANITY_REGEX = wholeWords(PROFANITY_BASE_TERMS, 'giu');
+
+function wholeWords(terms: string[], flags: string): RegExp {
+  return new RegExp(
+    `(?:^|[^\\p{L}\\p{N}])(${terms.map((term) => escapeProfanityTerm(term)).join('|')})(?=$|[^\\p{L}\\p{N}])`,
+    flags,
+  );
+}
 
 const FORBIDDEN_SYMBOL_PATTERNS = [
   /[\u5350\u534D]/u,
@@ -192,44 +198,6 @@ const FORBIDDEN_HATE_COMPACT_TERMS = [
   'bloodandsoil',
 ].map((term) => normalizeCompactProfanityText(term));
 
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function escapeProfanityTerm(term: string): string {
-  return term
-    .split(/\s+/)
-    .map((part) => escapeRegex(part))
-    .join('\\s+');
-}
-
-function normalizeProfanityText(value: string): string {
-  return value
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/ß/g, 'ss')
-    .replace(/ł/g, 'l')
-    .replace(/đ/g, 'd')
-    .replace(/þ/g, 'th')
-    .replace(/æ/g, 'ae')
-    .replace(/œ/g, 'oe')
-    .replace(/[@4]/g, 'a')
-    .replace(/[8]/g, 'b')
-    .replace(/[€3]/g, 'e')
-    .replace(/[!1|]/g, 'i')
-    .replace(/[0]/g, 'o')
-    .replace(/[5$]/g, 's')
-    .replace(/[7+]/g, 't')
-    .replace(/[2]/g, 'z')
-    .replace(/[9]/g, 'g')
-    .replace(/ph/g, 'f')
-    .replace(/[_./\\-]+/g, ' ')
-    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 function normalizeCompactProfanityText(value: string): string {
   return normalizeProfanityText(value).replace(/[\s_]+/g, '');
 }
@@ -245,6 +213,8 @@ function replaceControlCharacters(value: string): string {
 
 @Injectable()
 export class ModerationAuditService {
+  private siteWords: { words: readonly string[]; pattern: RegExp | null } = { words: [], pattern: null };
+
   constructor(
     @Inject(PrismaService)
     private readonly prisma: {
@@ -253,6 +223,7 @@ export class ModerationAuditService {
     },
     @Inject(RedisService)
     private readonly redis: Pick<RedisService, 'get' | 'hgetall' | 'lrange' | 'pipeline'>,
+    @Inject(SiteSettingsService) private readonly site: Pick<SiteSettingsService, 'current'>,
   ) {}
 
   sanitizeChatContent(raw: string): { sanitized: string; hasIllegalChars: boolean } {
@@ -274,7 +245,7 @@ export class ModerationAuditService {
     }
 
     PROFANITY_REGEX.lastIndex = 0;
-    if (PROFANITY_REGEX.test(normalized)) {
+    if (PROFANITY_REGEX.test(normalized) || this.containsSiteWord(content, normalized)) {
       return true;
     }
 
@@ -284,6 +255,20 @@ export class ModerationAuditService {
     }
 
     return SEVERE_COMPACT_TERMS.some((term) => compact.includes(term));
+  }
+
+  /** The words blocked by the admins of this site. */
+  private containsSiteWord(content: string, normalized: string): boolean {
+    const words = this.site.current.blockedWords;
+    if (this.siteWords.words !== words) {
+      const terms = words.map((word) => normalizeProfanityText(word));
+      this.siteWords = { words, pattern: terms.length > 0 ? wholeWords(terms, 'iu') : null };
+    }
+    const { pattern } = this.siteWords;
+    if (!pattern) return false;
+    // The normalised text reads "word!" as "wordi".
+    const withoutMarks = content.replace(/(?<![\p{L}\p{N}])[!|+]+|[!|+]+(?![\p{L}\p{N}])/gu, ' ');
+    return pattern.test(normalized) || pattern.test(normalizeProfanityText(withoutMarks));
   }
 
   containsForbiddenSymbols(content: string): boolean {

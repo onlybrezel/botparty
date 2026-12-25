@@ -5,6 +5,7 @@ import { RobotsService } from '../robots/robots.service';
 import { normalizePublicRobotStatus } from '../robots/robot-public-state';
 import type { RobotActionPayload } from '../robots/robots.types';
 import { isStaffRole } from '../common/robot-access';
+import { StaffLogService } from './staff-log.service';
 
 @Injectable()
 export class ModerationOverviewService {
@@ -12,6 +13,7 @@ export class ModerationOverviewService {
     private readonly prisma: PrismaService,
     private readonly robotsService: RobotsService,
     private readonly recordingAdmin: RecordingAdminService,
+    private readonly log: StaffLogService,
   ) {}
 
   async getAdminOverview() {
@@ -59,13 +61,12 @@ export class ModerationOverviewService {
   /** Staff hide and disconnect a robot, or allow it again. */
   async setRobotTakenOffline(robotId: string, takenOffline: boolean, requesterId: string) {
     const robot = await this.robotsService.setTakenOffline(robotId, takenOffline);
-    await this.prisma.adminAuditLog.create({
-      data: {
-        actorId: requesterId,
-        action: takenOffline ? 'take_robot_offline' : 'allow_robot_again',
-        targetType: 'robot',
-        targetId: robotId,
-      },
+    await this.log.record({
+      actorId: requesterId,
+      action: takenOffline ? 'take_robot_offline' : 'allow_robot_again',
+      targetType: 'robot',
+      targetId: robotId,
+      target: robot.name,
     });
     return robot;
   }
@@ -82,7 +83,7 @@ export class ModerationOverviewService {
     if (!requester || !isStaffRole(requester.role)) {
       throw new ForbiddenException('Access denied');
     }
-    return this.robotsService.enqueueActionForRobot(robotId, payload);
+    return this.robotsService.enqueueActionByStaff(robotId, requesterId, payload);
   }
 
   async getAdminRobotRecordingStatus(robotId: string, requesterId: string) {

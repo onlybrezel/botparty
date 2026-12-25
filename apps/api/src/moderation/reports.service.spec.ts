@@ -17,7 +17,8 @@ function setup() {
     },
   };
   const notifications = { publishSafely: jest.fn().mockResolvedValue(null) };
-  return { prisma, notifications, service: new ReportsService(prisma, notifications) };
+  const log = { record: jest.fn().mockResolvedValue(undefined) };
+  return { prisma, notifications, log, service: new ReportsService(prisma, notifications, log) };
 }
 
 describe('ReportsService', () => {
@@ -90,11 +91,27 @@ describe('ReportsService', () => {
   });
 
   it('remembers who resolved a report', async () => {
-    const { service, prisma } = setup();
-    await expect(service.resolve('report-1', 'mod-1')).resolves.toMatchObject({ status: 'RESOLVED' });
+    const { service, prisma, log } = setup();
+    prisma.report.findUnique.mockResolvedValue({ id: 'report-1', status: 'RESOLVED', reason: 'Spam', user: { username: 'eve' }, robot: { name: 'Rover' } });
+    await expect(service.setStatus('report-1', 'RESOLVED', 'mod-1')).resolves.toMatchObject({ status: 'RESOLVED' });
     expect(prisma.report.updateMany).toHaveBeenCalledWith({
       where: { id: 'report-1', status: 'OPEN' },
       data: { status: 'RESOLVED', resolvedAt: expect.any(Date), resolvedById: 'mod-1' },
     });
+    expect(log.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'close_report', target: 'eve on Rover', detail: 'Spam' }));
+  });
+
+  it('opens a report again', async () => {
+    const { service, prisma, log } = setup();
+    await service.setStatus('report-1', 'OPEN', 'mod-1');
+    expect(prisma.report.updateMany).toHaveBeenCalledWith({
+      where: { id: 'report-1', status: 'RESOLVED' },
+      data: { status: 'OPEN', resolvedAt: null, resolvedById: null },
+    });
+    expect(log.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'reopen_report' }));
+
+    prisma.report.updateMany.mockResolvedValue({ count: 0 });
+    await service.setStatus('report-1', 'OPEN', 'mod-1');
+    expect(log.record).toHaveBeenCalledTimes(1);
   });
 });

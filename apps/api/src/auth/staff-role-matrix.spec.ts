@@ -6,11 +6,13 @@ import { BillingController } from '../billing/billing.controller';
 import { PayoutsController } from '../earnings/payouts.controller';
 import { ReportsController } from '../moderation/reports.controller';
 import { ModerationController } from '../moderation/moderation.controller';
+import { StaffController } from '../moderation/staff.controller';
+import { SiteController } from '../site/site.controller';
 
 function roles(controller: { prototype: object }, method: string): Role[] {
   const handler: unknown = Reflect.get(controller.prototype, method);
   if (typeof handler !== 'function') throw new Error(`Missing controller method: ${method}`);
-  return Reflect.getMetadata(ROLES_KEY, handler) ?? [];
+  return Reflect.getMetadata(ROLES_KEY, handler) ?? Reflect.getMetadata(ROLES_KEY, controller) ?? [];
 }
 
 describe('staff capability matrix', () => {
@@ -30,6 +32,9 @@ describe('staff capability matrix', () => {
     [ModerationController, 'startAdminRobotRecording'],
     [ModerationController, 'stopAdminRobotRecording'],
     [ModerationController, 'listAdminRecordings'],
+    [StaffController, 'signOut'],
+    [SiteController, 'getSettings'],
+    [SiteController, 'saveSettings'],
   ])('%s.%s is restricted to administrators', (controller, method) => {
     expect(roles(controller, method)).toEqual([Role.ADMIN]);
   });
@@ -41,7 +46,14 @@ describe('staff capability matrix', () => {
     [ModerationController, 'takeRobotOffline'],
     [ModerationController, 'allowRobotAgain'],
     [ReportsController, 'list'],
-    [ReportsController, 'resolve'],
+    [ReportsController, 'setStatus'],
+    [StaffController, 'getSummary'],
+    [StaffController, 'listChat'],
+    [StaffController, 'removeMessage'],
+    [StaffController, 'getPerson'],
+    [StaffController, 'messagePerson'],
+    [StaffController, 'messageOwner'],
+    [StaffController, 'getLog'],
     [ModerationController, 'getAdminProfanityOverview'],
   ])('%s.%s remains available to the moderation role', (controller, method) => {
     expect(roles(controller, method)).toEqual([Role.ADMIN, Role.MOD]);

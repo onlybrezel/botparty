@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { CreateReportInput } from '@botparty/shared';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { StaffLogService, personLabel } from './staff-log.service';
 
 const MAX_DETAILS = 1000;
 // Holds the site's credits and cannot sign in.
@@ -32,6 +33,7 @@ export class ReportsService {
     },
     @Inject(NotificationsService)
     private readonly notifications: Pick<NotificationsService, 'publishSafely'>,
+    @Inject(StaffLogService) private readonly log: Pick<StaffLogService, 'record'>,
   ) {}
 
   async create(reporterId: string, input: CreateReportInput) {
@@ -117,13 +119,25 @@ export class ReportsService {
     });
   }
 
-  async resolve(id: string, staffId: string) {
-    await this.prisma.report.updateMany({
-      where: { id, status: 'OPEN' },
-      data: { status: 'RESOLVED', resolvedAt: new Date(), resolvedById: staffId },
+  async setStatus(id: string, status: 'OPEN' | 'RESOLVED', staffId: string) {
+    const resolved = status === 'RESOLVED';
+    const { count } = await this.prisma.report.updateMany({
+      where: { id, status: resolved ? 'OPEN' : 'RESOLVED' },
+      data: { status, resolvedAt: resolved ? new Date() : null, resolvedById: resolved ? staffId : null },
     });
     const report = await this.prisma.report.findUnique({ where: { id }, select: REPORT_SELECT });
     if (!report) throw new NotFoundException('Report not found');
+    if (count > 0) {
+      const subjects = [report.user && personLabel(report.user), report.robot?.name].filter(Boolean);
+      await this.log.record({
+        actorId: staffId,
+        action: resolved ? 'close_report' : 'reopen_report',
+        targetType: 'report',
+        targetId: id,
+        ...(subjects.length > 0 ? { target: subjects.join(' on ') } : {}),
+        detail: report.reason,
+      });
+    }
     return report;
   }
 }

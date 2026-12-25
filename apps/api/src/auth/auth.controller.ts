@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Query, Body, HttpCode, HttpStatus, Headers, Req, Res, UseGuards, Inject } from '@nestjs/common';
+import { Controller, ForbiddenException, Post, Get, Query, Body, HttpCode, HttpStatus, Headers, Req, Res, UseGuards, Inject } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
@@ -34,6 +34,7 @@ import {
   type ResetPasswordInput,
 } from '@botparty/shared';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { SiteSettingsService } from '../site/site-settings.service';
 
 const CSRF_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
@@ -51,6 +52,7 @@ export class AuthController {
   constructor(
     @Inject(AuthService) private readonly authService: Pick<AuthService, 'changePassword' | 'login' | 'refreshToken' | 'register' | 'requestPasswordReset' | 'resendEmailVerification' | 'resetPassword' | 'revokeRefreshTokens' | 'signOutDevice' | 'verifyEmail'>,
     @Inject(ConfigService) private readonly configService: Pick<ConfigService, 'get'>,
+    @Inject(SiteSettingsService) private readonly site: Pick<SiteSettingsService, 'current'>,
   ) {}
 
   @Post('register')
@@ -60,6 +62,9 @@ export class AuthController {
     @Body(new ZodValidationPipe(registerSchema)) body: RegisterInput,
     @Res({ passthrough: true }) reply: AuthReply,
   ) {
+    if (!this.site.current.registrationOpen) {
+      throw new ForbiddenException('New accounts are not possible at the moment.');
+    }
     const result = await this.authService.register(body);
     if (result.accessToken && result.refreshToken) {
       this.applyAuthCookies(reply, result.accessToken, result.refreshToken);

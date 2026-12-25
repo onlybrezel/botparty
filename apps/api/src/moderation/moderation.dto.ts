@@ -1,24 +1,31 @@
-import { IsString, IsOptional, IsEnum, IsInt, IsUUID, Matches, Max, Min, MaxLength } from 'class-validator';
-import { ModerationActionType } from '@botparty/shared';
+import { IsIn, IsString, IsOptional, IsInt, IsUUID, Matches, Max, Min, MaxLength } from 'class-validator';
+import { LIMITS, ModerationActionType } from '@botparty/shared';
+
+const ACTIONS = [
+  ModerationActionType.TIMEOUT,
+  ModerationActionType.KICK,
+  ModerationActionType.BAN,
+  ModerationActionType.UNBAN,
+] as const;
 
 export class ModerateUserDto {
   @IsString()
   @MaxLength(128)
   declare targetUserId: string;
 
-  @IsEnum(ModerationActionType)
-  declare action: ModerationActionType;
+  @IsIn(ACTIONS)
+  declare action: (typeof ACTIONS)[number];
 
   @IsOptional()
   @IsString()
   @MaxLength(500)
   reason?: string;
 
-  /** Duration in seconds. Required for TIMEOUT, ignored for BAN/KICK/WARN */
+  /** Duration in seconds. Required for TIMEOUT, ignored for the other actions */
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(3600)
+  @Max(LIMITS.MOD_TIMEOUT_MAX_SEC)
   durationSec?: number;
 }
 
