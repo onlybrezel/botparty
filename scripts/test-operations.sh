@@ -106,10 +106,11 @@ part 'Start'
 [[ "$(status /api/v1/health/ready)" == 200 ]] || fail 'the API does not answer'
 [[ "$(sign_in)" == 20* ]] || fail 'the admin cannot sign in'
 if [[ "$PART" == update ]]; then
-# LiveKit answers without a token with 401. The doubled path is what an address ending in /rtc leads to.
-[[ "$(status /rtc/validate)" == 401 ]] || fail "video address: $(status /rtc/validate)"
-[[ "$(status /rtc/rtc/validate)" == 401 ]] || fail 'video address of older installations'
-[[ "$(status /rtc/v1/validate)" == 401 ]] || fail 'video address of newer clients'
+# The API refuses video without a token, LiveKit refuses a wrong one with 401. The doubled path is what an address ending in /rtc leads to.
+[[ "$(status /rtc/validate)" == 403 ]] || fail 'video without a token'
+[[ "$(status '/rtc/validate?access_token=x')" == 401 ]] || fail 'video address'
+[[ "$(status '/rtc/rtc/validate?access_token=x')" == 401 ]] || fail 'video address of older installations'
+[[ "$(status '/rtc/v1/validate?access_token=x')" == 401 ]] || fail 'video address of newer clients'
 [[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$HTTP_PORT/")" == 301 ]] || fail 'HTTP does not lead to HTTPS'
 [[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$HTTP_PORT/.well-known/acme-challenge/none")" == 404 ]] \
   || fail 'certificate checks do not reach their folder'

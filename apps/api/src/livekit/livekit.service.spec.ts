@@ -269,6 +269,18 @@ describe('LivekitService', () => {
       await expect(service.removeViewer(robotId, 'user-1')).resolves.toBeUndefined();
     });
 
+    it('does not wait for a viewer LiveKit takes long to remove, and removes the others meanwhile', async () => {
+      mockRoomService.listParticipants.mockResolvedValueOnce([
+        { identity: 'user-a:1-x', tracks: [] },
+        { identity: 'user-b:1-x', tracks: [] },
+      ]);
+      mockRoomService.removeParticipant.mockReturnValueOnce(new Promise(() => undefined));
+      const before = Date.now();
+      await service.removeViewers(robotId);
+      expect(Date.now() - before).toBeLessThan(3_000);
+      expect(mockRoomService.removeParticipant).toHaveBeenCalledWith(roomName, 'user-b:1-x');
+    });
+
     it('finds the video of a banned guest', async () => {
       await service.generateViewerToken(robotId, 'guest:browser-1', 'Guest', 1_000);
       const identity = String(mockTokens[0]?.options['identity']);

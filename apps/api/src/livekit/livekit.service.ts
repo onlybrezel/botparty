@@ -221,7 +221,11 @@ export class LivekitService {
       .catch((error: unknown) => {
         this.logger.error(`Old video tokens of ${robotId} stay valid: ${(error as Error).message}`);
       });
-    await this.removeParticipants(robotId, prefix);
+    // LiveKit answers late for someone who is leaving anyway. The old tokens are blocked already.
+    let timer: NodeJS.Timeout | undefined;
+    const enough = new Promise<void>((resolve) => (timer = setTimeout(resolve, 1_000)));
+    await Promise.race([this.removeParticipants(robotId, prefix), enough]);
+    clearTimeout(timer);
     // Somebody may have been let in at the very moment of the change.
     setTimeout(() => void this.removeParticipants(robotId, prefix, endedAt), 3_000).unref();
   }
@@ -238,10 +242,13 @@ export class LivekitService {
 
   private async removeParticipants(robotId: string, prefix: string, askedUntil = Infinity): Promise<void> {
     const roomName = `robot-${robotId}`;
-    for (const { identity } of await this.safeListParticipants(roomName)) {
-      const askedAt = Number(/:(\d+)-[^:]*$/.exec(identity)?.[1] ?? 0);
-      if (identity.startsWith(prefix) && askedAt <= askedUntil) await this.removeParticipant(roomName, identity);
-    }
+    const participants = await this.safeListParticipants(roomName);
+    await Promise.all(
+      participants.map(async ({ identity }) => {
+        const askedAt = Number(/:(\d+)-[^:]*$/.exec(identity)?.[1] ?? 0);
+        if (identity.startsWith(prefix) && askedAt <= askedUntil) await this.removeParticipant(roomName, identity);
+      }),
+    );
   }
 
   private async removeParticipant(roomName: string, identity: string): Promise<void> {

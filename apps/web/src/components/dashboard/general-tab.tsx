@@ -236,6 +236,8 @@ function People({
     setBusy(true);
     try {
       await api.robots.removeAllowedUser(robot.id, person.id);
+      // The server made a new link, because this person knows the old one.
+      if (robot.inviteCode?.startsWith('join-')) onRobot({ ...robot, inviteCode: null });
       onPeople(people.filter((entry) => entry.id !== person.id));
     } catch (failure) {
       pushToast(readError(failure, 'Could not remove this person.').message, 'error', 3200);

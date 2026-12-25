@@ -869,7 +869,8 @@ describe('RobotsService invited people', () => {
     const update = jest.fn(({ data }: { data: Record<string, unknown> }) =>
       Promise.resolve({ ...robot, ...data }),
     );
-    const built = buildService({ robot: { findUnique: jest.fn().mockResolvedValue(robot), update } });
+    const findUnique = jest.fn(({ where }: { where: { id?: string } }) => Promise.resolve(where.id ? robot : null));
+    const built = buildService({ robot: { findUnique, update } });
     built.mockConnections.viewers.mockReturnValue(inRoom);
     return { ...built, update };
   }
@@ -892,6 +893,20 @@ describe('RobotsService invited people', () => {
     expect(mockAccess.allowUsers).toHaveBeenCalledWith('robot-1', ['anna']);
     expect(update).toHaveBeenCalledTimes(1);
     expect(order).toEqual(['list', 'closed']);
+  });
+
+  it('gives the robot a new invite link when the owner removes a person, not when a person leaves', async () => {
+    const { service, update, mockAccess, mockConnections } = withRobot({ accessMode: 'ALLOWED_USERS', inviteCode: 'join-1' });
+    mockAccess.removeAllowedUser.mockResolvedValue({ ok: true });
+    await service.removeAllowedUser('robot-1', 'anna', 'anna');
+    expect(update).not.toHaveBeenCalled();
+
+    await service.removeAllowedUser('robot-1', 'owner-1', 'anna');
+    const inviteCode = update.mock.calls[0]?.[0].data['inviteCode'];
+    expect(inviteCode).toMatch(/^join-/);
+    expect(inviteCode).not.toBe('join-1');
+    // The others keep their video.
+    expect(mockConnections.accessChanged).toHaveBeenLastCalledWith('robot-1', 'anna');
   });
 
   it('tells a person about the invite only when they can enter', async () => {

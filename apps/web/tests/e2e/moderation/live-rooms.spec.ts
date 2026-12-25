@@ -190,12 +190,23 @@ test('an owner closes a live room, keeps people in it and invites by link', asyn
     await room.goto(invite);
     await expect(drive).toBeVisible();
 
+    // Whoever is removed cannot come back with the old link.
+    await own.reload();
+    await own.getByRole('button', { name: 'Remove e2e_viewer' }).click();
+    await expect(room.getByText('Only invited people can enter this room.').first()).toBeVisible();
+    await expect(own.getByText('?invite=')).not.toContainText(new URL(link).search);
+    await room.goto(invite);
+    await expect(room.getByText('Only invited people can enter this room.').first()).toBeVisible();
+    const next = new URL(await own.getByText('?invite=').innerText());
+    await room.goto(next.pathname + next.search);
+    await expect(drive).toBeVisible();
+
     const invited = await askForVideo(robot.id, 'viewer');
     await own.getByRole('button', { name: 'Make private' }).click();
     await expect(dialog).toContainText('1 person is in the room: e2e_viewer.');
     await expect(dialog.getByRole('button', { name: 'Keep signed-in people' })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Remove everyone' }).click();
-    await expect(own.getByText('They cannot enter yet.')).toBeVisible();
+    await expect(own.getByText('The robot is private.')).toBeVisible();
     await expect(drive).toHaveCount(0);
     expect(await videoOpens(invited)).toBe(false);
     await expect(askForVideo(robot.id, 'viewer')).rejects.toThrow('404');

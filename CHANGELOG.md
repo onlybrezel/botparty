@@ -62,7 +62,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - There you can end a turn, clear the line or remove someone from it, stop and release the robot, and time out or ban a driver.
 - A pause between chat messages, from 5 to 60 seconds.
 - Buttons can be copied from another of your robots.
-- Under **Who can enter**, "Only people I add" has an invite link. Whoever opens it and signs in is added to the list. People you add by name get a notification.
+- Under **Who can enter**, "Only people I add" has an invite link. Whoever opens it and signs in is added to the list. People you add by name get a notification. When you remove someone, the link changes.
 - When you close a room with people in it, the page says who is there and asks whether signed-in people may stay.
 - The picture of a robot for invited people is only shown to them.
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useState, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { OctagonAlert, TriangleAlert } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -65,16 +65,12 @@ export function RobotPage({
   const isPrivate = robot.visibility === 'PRIVATE';
   const live = isLive(robot);
 
-  useEffect(() => {
-    let active = true;
-    api.robots
-      .getAllowedUsers(robot.id)
-      .then((rows) => active && setPeople(rows))
-      .catch(() => undefined);
-    return () => {
-      active = false;
-    };
-  }, [robot.id]);
+  const loadPeople = useCallback(
+    () => api.robots.getAllowedUsers(robot.id).then(setPeople, () => undefined),
+    [robot.id],
+  );
+  // People also come onto the list by the invite link.
+  useVisibilityPolling(loadPeople, { intervalMs: 15_000 });
 
   useVisibilityPolling(
     async () => setTelemetry((await ownerApi.getTelemetry(robot.id)).latest),
@@ -124,7 +120,7 @@ export function RobotPage({
     onRobot(updated);
     change({ entry: entryChoice(updated) });
     pushToast(publishedText(updated), 'success', 3500);
-    void api.robots.getAllowedUsers(robot.id).then(setPeople, () => undefined);
+    void loadPeople();
   });
 
   const save = async (event: FormEvent) => {

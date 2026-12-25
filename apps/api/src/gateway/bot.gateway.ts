@@ -395,12 +395,14 @@ export class BotGateway
     await this.turnHandler.sync(robotId);
   }
 
-  async accessChanged(robotId: string) {
+  /** With a person: only their access changed, the video of the others goes on. */
+  async accessChanged(robotId: string, userId?: string) {
     for (const userId of await this.roomHandler.removeRefused(robotId)) {
       await this.removeFromLine(robotId, userId);
     }
     // Everyone still allowed gets a new video token.
-    await this.livekitService.removeViewers(robotId);
+    if (userId) await this.livekitService.removeViewer(robotId, userId);
+    else await this.livekitService.removeViewers(robotId);
   }
 
   async accountChanged(userId: string) {

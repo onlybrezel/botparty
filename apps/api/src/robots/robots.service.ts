@@ -712,9 +712,14 @@ export class RobotsService {
     return this.applyUpdate(robot, { visibility: 'UNLISTED', accessMode: 'ALLOWED_USERS' });
   }
 
-  async removeAllowedUser(robotId: string, ownerId: string, userId: string) {
-    const result = await this.access.removeAllowedUser(robotId, ownerId, userId);
-    await this.connections.accessChanged(robotId);
+  /** Someone the owner removed knows the invite link, so it gets a new one. */
+  async removeAllowedUser(robotId: string, requesterId: string, userId: string) {
+    const robot = await this.findById(robotId);
+    if (robot.ownerId === requesterId && isJoinCode(robot.inviteCode)) {
+      await this.writeHelper.regenerateInviteCode({ id: robotId, accessMode: 'ALLOWED_USERS' });
+    }
+    const result = await this.access.removeAllowedUser(robotId, requesterId, userId);
+    await this.connections.accessChanged(robotId, userId);
     return result;
   }
 
