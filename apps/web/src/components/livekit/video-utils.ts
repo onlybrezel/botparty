@@ -140,19 +140,26 @@ export function saveMuted(storageKey: string, isMuted: boolean) {
 }
 
 const SHOW_BOTH_KEY = 'botparty:show-second-camera';
+const SHOW_STATS_KEY = 'botparty:show-stream-stats';
 
-export function readShowBoth(): boolean {
+function readChoice(key: string, fallback: boolean): boolean {
   try {
-    return window.localStorage.getItem(SHOW_BOTH_KEY) !== 'false';
+    const stored = window.localStorage.getItem(key);
+    return stored === null ? fallback : stored === 'true';
   } catch {
-    return true;
+    return fallback;
   }
 }
 
-export function saveShowBoth(showBoth: boolean) {
+function saveChoice(key: string, value: boolean) {
   try {
-    window.localStorage.setItem(SHOW_BOTH_KEY, String(showBoth));
+    window.localStorage.setItem(key, String(value));
   } catch {
     // Then the choice only counts for this visit.
   }
 }
+
+export const readShowBoth = () => readChoice(SHOW_BOTH_KEY, true);
+export const saveShowBoth = (value: boolean) => saveChoice(SHOW_BOTH_KEY, value);
+export const readShowStats = () => readChoice(SHOW_STATS_KEY, false);
+export const saveShowStats = (value: boolean) => saveChoice(SHOW_STATS_KEY, value);
