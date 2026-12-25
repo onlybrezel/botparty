@@ -19,6 +19,7 @@ const free: RoomStatusInput = {
   waitingPosition: 0,
   maxTurnTimeMs: 60_000,
   turnJustEnded: false,
+  placeLost: false,
 };
 
 describe('getRoomStatus', () => {
@@ -34,6 +35,7 @@ describe('getRoomStatus', () => {
     ],
     ['next', { driverName: 'alice', turnLeftMs: 5000, waitingPosition: 1 }, 'You are next in line', 'Leave line'],
     ['own turn', { isDriver: true, turnLeftMs: 58_000 }, 'Your turn', 'End turn'],
+    ['place lost', { placeLost: true, driverName: 'bob' }, 'You lost your place because the connection was gone for too long.', 'Get in line'],
     ['turn over', { turnJustEnded: true, driverName: 'bob' }, 'Your turn is over.', 'Drive again'],
     [
       'stopped',
@@ -77,8 +79,8 @@ describe('getRoomStatus', () => {
     expect(getRoomStatus({ ...free, isDriver: true, turnLeftMs: 58_000 }).turnLeftMs).toBe(58_000);
     const alice = { ...free, driverName: 'alice', turnLeftMs: 20_000 };
     expect(getRoomStatus(alice).detail).toBe('0:20 left');
-    expect(getRoomStatus({ ...alice, waitingPosition: 2 }).detail).toBe('About 1 minute. alice is driving.');
-    expect(getRoomStatus({ ...alice, waitingPosition: 4 }).detail).toBe('About 3 minutes. alice is driving.');
+    expect(getRoomStatus({ ...alice, waitingPosition: 2 }).detail).toBe('About 1 minute. alice is driving. Keep this page open to keep your place.');
+    expect(getRoomStatus({ ...alice, waitingPosition: 4 }).detail).toBe('About 3 minutes. alice is driving. Keep this page open to keep your place.');
   });
 
   it.each([

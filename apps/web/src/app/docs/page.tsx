@@ -70,7 +70,7 @@ export default function DocsPage() {
           <p>Run this on the Raspberry Pi:</p>
           <CopyLine label="install command" value={INSTALL_COMMAND} />
           <p>
-            Paste the code when it asks for the claim token. It stays hidden while you paste. Then
+            Paste the code when it asks for the connection code (claim token). It stays hidden while you paste. Then
             choose the camera, the motors, the speaker and the microphone.
           </p>
           <p>To change something later, run this:</p>
@@ -79,7 +79,8 @@ export default function DocsPage() {
         <Step number={4} title="Test with the wheels up">
           <p>
             Setup asks you to lift the robot so the wheels turn freely. It turns them for a moment
-            and asks what you saw. If a side runs the wrong way, it corrects that.
+            and asks what you saw. If a side runs the wrong way, it corrects that or
+            tells you which wires to swap.
           </p>
         </Step>
         <Step number={5} title="Drive and go public">
@@ -101,6 +102,19 @@ export default function DocsPage() {
         <CopyLine label="check command" value="sudo botparty-robot check" />
         <p>
           <GuideLink href={`${CLIENT_DOCS}/troubleshooting.md`}>More help</GuideLink>
+        </p>
+      </section>
+
+      <section id="cameras" className="scroll-mt-20 space-y-3 border-t border-[var(--border)] pt-8">
+        <h2 className="text-lg font-bold">Several cameras</h2>
+        <p>
+          Setup finds all connected cameras. Choose <strong>All of them</strong> and give each a
+          name. Viewers see one large and one small picture and can switch.
+        </p>
+        <p>
+          On the robot page under <strong>Advanced</strong>, choose the picture of each camera or
+          send only one. USB cameras often share one connection, so use a large picture for only one
+          of them.
         </p>
       </section>
 

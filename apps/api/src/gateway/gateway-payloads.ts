@@ -35,7 +35,9 @@ export const robotTelemetrySchema = z.object({
   livekitConnected: flag,
   commandsReceived: number,
   cameraFrames: number,
+  cameras: z.array(z.unknown()).max(16).optional().catch(undefined),
   emergencyStopped: flag,
+  motorProblem: text(300),
 });
 
 export const controlAckSchema = z.object({

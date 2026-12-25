@@ -272,8 +272,11 @@ export class BillingService {
         }
 
         if (event.type === 'refunded' || event.type === 'chargeback') {
+          // Stripe sends the sum of all refunds so far, PayPal the amount of this one.
+          const alreadyIncluded =
+            provider === 'stripe' && event.type === 'refunded' ? lockedIntent.reversedCredits : 0;
           const requestedCredits = event.amountCents > 0
-            ? Math.ceil((lockedIntent.creditsAmount * event.amountCents) / lockedIntent.amountCents)
+            ? Math.ceil((lockedIntent.creditsAmount * event.amountCents) / lockedIntent.amountCents) - alreadyIncluded
             : lockedIntent.creditsAmount;
           const creditsToReverse = Math.min(
             requestedCredits,

@@ -90,7 +90,7 @@ check_video_settings() {
 }
 
 check_certificate() {
-  local certificate=docker/nginx/ssl/fullchain.pem key=docker/nginx/ssl/privkey.pem domain="$1" subject own
+  local certificate=docker/nginx/ssl/fullchain.pem key=docker/nginx/ssl/privkey.pem domain="$1" subject own renewable=problem
   own="$(env_value NGINX_CONF)"
   if [[ -n "$own" ]] && grep -qs 'nginx-upstreams' "$own"; then
     problem "$own is for an older version. Set NGINX_CONF=./docker/nginx/nginx.conf in .env if another web server provides HTTPS, otherwise remove the line."
@@ -108,15 +108,17 @@ check_certificate() {
     problem 'privkey.pem does not belong to fullchain.pem in docker/nginx/ssl.'
     return
   fi
+  # Let's Encrypt can only renew it while BotParty runs, so this must not keep it from starting.
+  [[ ",$(env_value COMPOSE_PROFILES)," == *,letsencrypt,* ]] && renewable=note
   subject="$(openssl x509 -in "$certificate" -noout -subject)"
   if [[ "$subject" == *'BotParty temporary'* ]]; then
     note 'Temporary certificate, browsers show a warning. Let'\''s Encrypt replaces it once the domain points here: docker compose logs certbot'
   elif ! openssl x509 -in "$certificate" -noout -checkend 0 >/dev/null; then
-    problem 'The certificate has expired. See: docker compose logs certbot'
+    "$renewable" 'The certificate has expired. See: docker compose logs certbot'
   elif ! openssl x509 -in "$certificate" -noout -checkhost "$domain" | grep 'does match' >/dev/null; then
-    problem "The certificate is not for $domain."
+    "$renewable" "The certificate is not for $domain."
   elif ! openssl x509 -in "$certificate" -noout -checkend 1209600 >/dev/null; then
-    problem 'The certificate expires within two weeks. See: docker compose logs certbot'
+    "$renewable" 'The certificate expires within two weeks. See: docker compose logs certbot'
   else
     ok "Certificate, $(openssl x509 -in "$certificate" -noout -enddate | sed 's/notAfter=/valid until /')"
   fi
@@ -228,9 +230,21 @@ remove_switched_off() {
   ((${#off[@]} == 0)) || docker compose --profile '*' rm -sf "${off[@]}" >/dev/null
 }
 
+# The API reads the mail password only when it starts.
+renew_mail_password() {
+  local api started
+  api="$(docker compose ps -q api 2>/dev/null)"
+  [[ -n "$api" ]] || return 0
+  started="$(docker inspect -f '{{.State.StartedAt}}' "$api")"
+  if (($(stat -c %Y "$(secret_dir)/smtp_password") > $(date -d "$started" +%s))); then
+    docker compose rm -sf api
+  fi
+}
+
 start_services() {
   mkdir -p data/metrics
   remove_switched_off
+  renew_mail_password
   docker compose up -d --no-build --remove-orphans || return 1
   wait_healthy web || return 1
   is_local || wait_healthy nginx
@@ -265,12 +279,17 @@ announce_update() {
 }
 
 keep_running_images() {
-  local service id
+  local service id tag
+  tag="$(env_value APP_VERSION)"
+  tag="${tag:-local}"
   for service in api web; do
     id="$(docker compose ps -q "$service" 2>/dev/null | head -n 1 || true)"
-    [[ -n "$id" ]] && docker tag "$(docker inspect -f '{{.Image}}' "$id")" "botparty-$service:previous"
+    [[ -n "$id" ]] || continue
+    # A second build of the same version takes the name away, and Docker then forgets the running image.
+    docker tag "$(docker inspect -f '{{.Image}}' "$id")" "botparty-$service:previous" 2>/dev/null \
+      || docker tag "botparty-$service:$tag" "botparty-$service:previous" \
+      || say "  No copy of the running $service was kept."
   done
-  return 0
 }
 
 use_previous_images() {

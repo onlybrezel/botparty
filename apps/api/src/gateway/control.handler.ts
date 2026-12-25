@@ -150,7 +150,12 @@ export class ControlHandler {
       return;
     }
 
-    if (!this.ctx.consumeControlCooldown(client, data.robotId, command, commandAccess.cooldownMs)) {
+    // The browser keeps to the cooldown and sends the last value of a slider at its end. On the way here two
+    // values can move closer together, and the last one must not get lost.
+    const cooldownMs = data.value != null && commandAccess.costCredits === 0
+      ? commandAccess.cooldownMs / 2
+      : commandAccess.cooldownMs;
+    if (!this.ctx.consumeControlCooldown(client, data.robotId, command, cooldownMs)) {
       return;
     }
 

@@ -1,4 +1,4 @@
-import type { RobotGoLive } from '@botparty/shared';
+import type { CameraPicture, RobotGoLive } from '@botparty/shared';
 import type { Prisma } from '@botparty/prisma';
 import { inputError } from '../common/input-error';
 import { parseJsonRecord } from '../common/json-value';
@@ -57,6 +57,9 @@ type RobotAclPatch = {
 type RobotStreamPatch = {
   targetBitrateKbps?: number | null | undefined;
   activeCameraId?: string | null | undefined;
+  sendCameras?: 'ALL' | 'ONE' | undefined;
+  pictures?: Record<string, CameraPicture> | undefined;
+  efficiencyMode?: boolean | undefined;
   cameras?: RobotStreamCameraDescriptor[] | undefined;
 };
 

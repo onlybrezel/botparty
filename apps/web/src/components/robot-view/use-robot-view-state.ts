@@ -6,11 +6,13 @@ import { WS_PROTOCOL_VERSION } from '@botparty/shared/constants';
 import type { RobotPublic } from '@botparty/shared/types';
 import { useViewerToken } from '@/components/livekit/use-viewer-token';
 import { api } from '@/lib/api';
+import { canAskForNotifications, showBrowserNotification } from '@/lib/browser-notification';
 import { usePreferences } from '@/lib/preferences';
 import { releaseFeatures } from '@/lib/release-features';
 import { useAuth } from '@/lib/store';
 import { pushToast } from '@/lib/toast';
 import { useVisibilityPolling } from '@/lib/use-visibility-polling';
+import { useWakeLock } from '@/lib/use-wake-lock';
 import {
   buildWidgetControlGroups,
   getErrorMessage,
@@ -37,7 +39,11 @@ import { useRoomAccess } from './use-room-access';
 import { useRoomChat } from './use-room-chat';
 
 const TURN_OVER_SHOWN_MS = 60_000;
+/** The new queue arrives within this time after a reconnect. */
+const RECONNECT_SETTLE_MS = 10_000;
 const DEFAULT_COOLDOWN_MS = 150;
+/** The server measures the cooldown too, so a waiting value is sent a little later. */
+const COOLDOWN_MARGIN_MS = 30;
 
 type AccessMode = 'ALL' | 'AUTHENTICATED' | 'DISABLED';
 
@@ -54,8 +60,7 @@ function useCountdown(at: number | null) {
 }
 
 function showNotification(title: string, body: string, tag: string) {
-  if (!('Notification' in window) || Notification.permission !== 'granted' || !document.hidden) return;
-  new Notification(title, { body, tag });
+  if (document.hidden) showBrowserNotification(title, body, tag);
 }
 
 export function useRobotViewState(robot: RobotPublic) {
@@ -96,6 +101,8 @@ export function useRobotViewState(robot: RobotPublic) {
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [turn, setTurn] = useState<ActiveSessionState | null>(null);
   const [turnEndedAt, setTurnEndedAt] = useState<number | null>(null);
+  const [placeLost, setPlaceLost] = useState(false);
+  const [notificationsAsked, setNotificationsAsked] = useState(false);
   const [emergencyStop, setEmergencyStop] = useState<EmergencyStop | null>(null);
   const [recording, setRecording] = useState(false);
   const [restriction, setRestriction] = useState<Restriction | null>(null);
@@ -108,8 +115,10 @@ export function useRobotViewState(robot: RobotPublic) {
   const wsRef = useRef<WebSocket | null>(null);
   const wsEventHandlerRef = useRef<(event: string, data: Record<string, unknown>) => void>(() => undefined);
   const reconnectRetryAfterRef = useRef<number | null>(null);
+  const reconnectedAtRef = useRef(0);
   const lastErrorToastRef = useRef<ToastThrottleState | null>(null);
   const cooldownMap = useRef(new Map<string, number>());
+  const waitingValues = useRef(new Map<string, number>());
 
   const isOnline = isRobotOnline(robotStatus);
   const banned = restriction?.action === 'BAN';
@@ -222,6 +231,7 @@ export function useRobotViewState(robot: RobotPublic) {
 
     let active = true;
     let delayMs = 1000;
+    let wasLost = false;
     let timer: number | undefined;
 
     const connect = () => {
@@ -230,6 +240,11 @@ export function useRobotViewState(robot: RobotPublic) {
       ws.onopen = () => {
         if (!active) return;
         delayMs = 1000;
+        if (wasLost) {
+          reconnectedAtRef.current = Date.now();
+          // The server only sends the queue again when it changes.
+          loadQueue().catch(() => undefined);
+        }
         reconnectRetryAfterRef.current = null;
         setReconnectAt(null);
         setConnection('open');
@@ -247,6 +262,7 @@ export function useRobotViewState(robot: RobotPublic) {
       };
       ws.onclose = () => {
         if (!active) return;
+        wasLost = true;
         setConnection('lost');
         const announcedMs = reconnectRetryAfterRef.current;
         const nextDelayMs = Math.max(delayMs, announcedMs ?? 0);
@@ -283,7 +299,7 @@ export function useRobotViewState(robot: RobotPublic) {
       window.clearInterval(ping);
       wsRef.current?.close();
     };
-  }, [guestSessionId, inRoom, robot.id, roomAccessToken, viewerId]);
+  }, [guestSessionId, inRoom, loadQueue, robot.id, roomAccessToken, viewerId]);
 
   const sendToRoom = useCallback((event: string, data: Record<string, unknown>) => {
     if (wsRef.current?.readyState !== WebSocket.OPEN) return;
@@ -299,19 +315,36 @@ export function useRobotViewState(robot: RobotPublic) {
     ) => {
       const { button, value, repeat } = options;
       const lastAt = cooldownMap.current.get(command) ?? 0;
-      if (!repeat && Date.now() - lastAt < (button?.cooldownMs ?? DEFAULT_COOLDOWN_MS)) return;
-      cooldownMap.current.set(command, Date.now());
-      sendToRoom('control:command', {
-        commandId: crypto.randomUUID(),
-        robotId: robot.id,
-        command,
-        timestamp: Date.now(),
-        ...(button ? { buttonId: button.id } : {}),
-        ...(value === undefined ? {} : { value }),
-      });
+      const waitMs = lastAt + (button?.cooldownMs ?? DEFAULT_COOLDOWN_MS) - Date.now();
+      const send = () => {
+        waitingValues.current.delete(command);
+        cooldownMap.current.set(command, Date.now());
+        sendToRoom('control:command', {
+          commandId: crypto.randomUUID(),
+          robotId: robot.id,
+          command,
+          timestamp: Date.now(),
+          ...(button ? { buttonId: button.id } : {}),
+          ...(value === undefined ? {} : { value }),
+        });
+      };
+      window.clearTimeout(waitingValues.current.get(command));
+      if (repeat || waitMs <= 0) send();
+      // Where a slider or pad ends up must always reach the robot.
+      else if (value !== undefined) {
+        waitingValues.current.set(command, window.setTimeout(send, waitMs + COOLDOWN_MARGIN_MS));
+      }
     },
     [robot.id, sendToRoom],
   );
+
+  useEffect(() => {
+    const waiting = waitingValues.current;
+    return () => {
+      for (const timer of waiting.values()) window.clearTimeout(timer);
+      waiting.clear();
+    };
+  }, [isDriver, ready]);
 
   const sendStop = useCallback(() => {
     sendToRoom('control:command', {
@@ -352,6 +385,7 @@ export function useRobotViewState(robot: RobotPublic) {
 
   useControlKeyboard({
     enabled: isDriver ? controlsLoaded : usableButtons.length > 0,
+    canHold: isDriver,
     canUseEscape: isDriver,
     controlButtons: driveButtons,
     press,
@@ -386,6 +420,7 @@ export function useRobotViewState(robot: RobotPublic) {
       runAction(async () => {
         await api.queue.joinQueue(robot.id, roomAccessToken);
         setTurnEndedAt(null);
+        setPlaceLost(false);
         await loadQueue();
       }),
     [loadQueue, robot.id, roomAccessToken, runAction],
@@ -395,6 +430,7 @@ export function useRobotViewState(robot: RobotPublic) {
     () =>
       runAction(async () => {
         releaseAll();
+        reconnectedAtRef.current = 0;
         await api.queue.leaveQueue(robot.id);
         await loadQueue();
       }),
@@ -470,6 +506,8 @@ export function useRobotViewState(robot: RobotPublic) {
   useEffect(() => {
     if (isDriver && !wasDriverRef.current && queueEnabled) {
       setTurnEndedAt(null);
+      setPlaceLost(false);
+      navigator.vibrate?.(200);
       if (queueTurnNotifications) {
         showNotification(`${robot.name}: your turn`, 'You can drive now.', `botparty-turn-${robot.id}`);
       }
@@ -477,10 +515,14 @@ export function useRobotViewState(robot: RobotPublic) {
     wasDriverRef.current = isDriver;
   }, [isDriver, queueEnabled, queueTurnNotifications, robot.id, robot.name]);
 
+  const turnUserId = turn?.userId;
   const previousPositionRef = useRef(0);
   useEffect(() => {
     const previous = previousPositionRef.current;
     previousPositionRef.current = waitingPosition;
+    if (previous > 0 && waitingPosition === 0 && isOnline && turnUserId !== viewerId) {
+      setPlaceLost(Date.now() - reconnectedAtRef.current < RECONNECT_SETTLE_MS);
+    }
     if (!queuePositionNotifications || previous === 0 || waitingPosition === 0 || previous === waitingPosition) {
       return;
     }
@@ -489,7 +531,24 @@ export function useRobotViewState(robot: RobotPublic) {
       waitingPosition === 1 ? 'You are next.' : `You are number ${waitingPosition}.`,
       `botparty-queue-${robot.id}`,
     );
-  }, [queuePositionNotifications, robot.id, robot.name, waitingPosition]);
+  }, [isOnline, queuePositionNotifications, robot.id, robot.name, turnUserId, viewerId, waitingPosition]);
+
+  const ownTurn = isDriver && queueEnabled;
+  useWakeLock(ownTurn || waitingPosition > 0);
+
+  const titleStart = ownTurn ? 'Your turn' : waitingPosition === 1 ? 'You are next' : null;
+  useEffect(() => {
+    if (!titleStart) return;
+    const usual = document.title;
+    document.title = `${titleStart} - ${robot.name}`;
+    return () => {
+      document.title = usual;
+    };
+  }, [robot.name, titleStart]);
+
+  const askForNotifications = useCallback(() => {
+    void Notification.requestPermission().finally(() => setNotificationsAsked(true));
+  }, []);
 
   useEffect(() => {
     if (turnEndedAt === null) return;
@@ -529,6 +588,7 @@ export function useRobotViewState(robot: RobotPublic) {
     waitingPosition,
     maxTurnTimeMs: robot.maxTurnTime,
     turnJustEnded: turnEndedAt !== null,
+    placeLost,
   });
 
   let videoText: string | null = null;
@@ -556,6 +616,8 @@ export function useRobotViewState(robot: RobotPublic) {
     room,
     status,
     busyAction,
+    canAskToNotify: waitingPosition > 0 && !notificationsAsked && canAskForNotifications(),
+    askForNotifications,
     joinQueue,
     leaveQueue,
     resetEmergencyStop,

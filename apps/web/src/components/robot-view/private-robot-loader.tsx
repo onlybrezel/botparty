@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RobotPublic } from '@botparty/shared';
@@ -8,10 +9,14 @@ import { loginPath } from '@/lib/next-path';
 import { canonicalRobotPath } from '@/lib/robot-route';
 import { useAuth } from '@/lib/store';
 import { useVisibilityPolling } from '@/lib/use-visibility-polling';
-import { OfflineRobotView } from './offline-robot-view';
 import { OnlineRobotViewLoader } from './online-robot-view-loader';
 import { RobotRoomSkeleton } from './robot-room-skeleton';
 import { RoomMessage } from './room-message';
+
+const OfflineRobotView = dynamic(
+  () => import('./offline-robot-view').then((module) => module.OfflineRobotView),
+  { loading: () => <RobotRoomSkeleton /> },
+);
 
 type Props = {
   slug: string;

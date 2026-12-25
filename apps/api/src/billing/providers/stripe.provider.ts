@@ -3,6 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import StripeSDK from 'stripe';
 import type { CheckoutBillingIntent, CheckoutSession, PaymentProvider, VerifiedWebhookEvent } from './payment-provider.interface';
 
+function paymentIntentId(value: string | { id?: string } | null | undefined): string | null {
+  return typeof value === 'string' ? value : (value?.id ?? null);
+}
+
 interface StripeConfig {
   get(key: string): string | undefined;
 }
@@ -29,6 +33,7 @@ type StripeCharge = {
 
 type StripeDispute = {
   status: string;
+  payment_intent?: string | { id?: string } | null;
   amount: number;
   currency: string | null;
 };
@@ -137,10 +142,7 @@ export class StripeProvider implements PaymentProvider {
         type = obj.payment_status === 'paid' ? 'completed' : 'failed';
         intentId = obj.client_reference_id ?? obj.metadata?.['intentId'] ?? null;
         providerRef = obj.id;
-        paymentRef =
-          typeof obj.payment_intent === 'string'
-            ? obj.payment_intent
-            : obj.payment_intent?.id ?? null;
+        paymentRef = paymentIntentId(obj.payment_intent);
         amountCents = obj.amount_total ?? 0;
         currency = (obj.currency ?? 'eur').toUpperCase();
         break;
@@ -157,6 +159,7 @@ export class StripeProvider implements PaymentProvider {
         const obj = event.data.object as StripeCharge;
         type = 'refunded';
         providerRef = obj.id;
+        paymentRef = paymentIntentId(obj.payment_intent);
         amountCents = obj.amount_refunded;
         currency = (obj.currency ?? 'eur').toUpperCase();
         break;
@@ -166,6 +169,7 @@ export class StripeProvider implements PaymentProvider {
         if (obj.status === 'lost') {
           type = 'chargeback';
         }
+        paymentRef = paymentIntentId(obj.payment_intent);
         amountCents = obj.amount;
         currency = (obj.currency ?? 'eur').toUpperCase();
         break;

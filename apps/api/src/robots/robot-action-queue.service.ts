@@ -13,7 +13,7 @@ export class RobotActionQueueService {
 
   constructor(
     @Inject(PrismaService) private readonly prisma: { robot: Pick<PrismaService['robot'], 'findUnique'> },
-    @Inject(RedisService) private readonly redis: Pick<RedisService, 'del' | 'expire' | 'lrange' | 'ltrim' | 'rpush'>,
+    @Inject(RedisService) private readonly redis: Pick<RedisService, 'del' | 'expire' | 'lrange' | 'ltrim' | 'multi' | 'rpush'>,
     @Inject(RobotAccessService) private readonly access: Pick<RobotAccessService, 'getStreamPolicy'>,
     @Inject(LiveRobots) private readonly live: Pick<LiveRobots, 'actionQueued'>,
   ) {}
@@ -47,22 +47,16 @@ export class RobotActionQueueService {
   async consumeActionsByRobotId(robotId: string) {
     const robot = await this.findRobot(robotId);
     const key = this.actionKey(robot.id);
-    const raw = await this.redis.lrange(key, 0, -1);
     const stream = await this.access.getStreamPolicy(robot.id);
+    // In one step, so an action added in between is neither lost nor sent twice.
+    const results = await this.redis.multi().lrange(key, 0, -1).del(key).exec();
+    const [error, raw] = results?.[0] ?? [new Error('Redis did not run the transaction')];
+    if (error) throw error;
 
-    if (raw.length === 0) {
-      return {
-        robotId: robot.id,
-        stream,
-        actions: [] as Array<Record<string, unknown>>,
-      };
-    }
-
-    await this.redis.del(key);
     return {
       robotId: robot.id,
       stream,
-      actions: this.parseActions(raw),
+      actions: this.parseActions(raw as string[]),
     };
   }
 

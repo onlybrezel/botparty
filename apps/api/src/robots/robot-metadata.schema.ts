@@ -1,3 +1,4 @@
+import { cameraPicturesSchema } from '@botparty/shared/schemas';
 import { z } from 'zod';
 
 const guestAccessSchema = z.enum(['ALL', 'AUTHENTICATED', 'DISABLED']);
@@ -14,6 +15,9 @@ const streamSchema = z.object({
   targetBitrateKbps: z.number().int().min(150).max(3000).nullable().optional(),
   activeCameraId: z.string().trim().min(1).optional(),
   cameras: z.array(streamCameraSchema).max(16).optional(),
+  sendCameras: z.enum(['ALL', 'ONE']).optional(),
+  pictures: cameraPicturesSchema.optional(),
+  efficiencyMode: z.boolean().optional(),
 });
 
 const authSchema = z.object({

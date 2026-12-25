@@ -1,8 +1,8 @@
+import type { CameraPicture } from '@botparty/shared';
 import { LIMITS } from '@botparty/shared/constants';
 import type { Audience, GoLiveStepId, OwnerRobot, RobotUpdate } from '@/lib/api/owner';
 
 export type EntryChoice = 'EVERYONE' | 'LINK' | 'PASSWORD' | 'PEOPLE';
-export type Quality = 'LOW' | 'NORMAL' | 'HIGH';
 
 export type RobotForm = {
   name: string;
@@ -16,7 +16,12 @@ export type RobotForm = {
   slug: string;
   tags: string;
   queueMode: 'FIRST_COME' | 'VOTING' | 'DISABLED';
-  quality: Quality;
+  /** The only camera that is sent. Empty for all cameras. */
+  onlyCamera: string;
+  /** By camera id. A missing one uses the settings on the robot. */
+  pictures: Record<string, CameraPicture>;
+  /** The video pauses while nobody is watching. */
+  efficiencyMode: boolean;
 };
 
 export type FormErrors = Partial<Record<keyof RobotForm, string>>;
@@ -35,9 +40,15 @@ export const GO_LIVE_STEPS: ReadonlyArray<{ id: GoLiveStepId; label: string; mis
   { id: 'emergencyStopTested', label: 'Emergency stop tested', missing: 'emergency stop' },
 ];
 
-export const ADVANCED_FIELDS: ReadonlyArray<keyof RobotForm> = ['slug', 'tags', 'queueMode', 'quality'];
+export const ADVANCED_FIELDS: ReadonlyArray<keyof RobotForm> = [
+  'slug',
+  'tags',
+  'queueMode',
+  'onlyCamera',
+  'pictures',
+  'efficiencyMode',
+];
 
-const QUALITY_KBPS: Record<Quality, number> = { LOW: 500, NORMAL: 1200, HIGH: 2500 };
 const MIN_TURN_SECONDS = LIMITS.MIN_TURN_TIME_MS / 1000;
 const MAX_TURN_SECONDS = LIMITS.MAX_TURN_TIME_MS / 1000;
 
@@ -54,7 +65,10 @@ const API_FIELDS: Record<string, keyof RobotForm> = {
   'acl.video': 'watch',
   'acl.control': 'driving',
   'acl.chat': 'chat',
-  stream: 'quality',
+  stream: 'pictures',
+  'stream.sendCameras': 'onlyCamera',
+  'stream.activeCameraId': 'onlyCamera',
+  'stream.efficiencyMode': 'efficiencyMode',
 };
 
 export function formFieldFromApi(field: string | null): keyof RobotForm | null {
@@ -87,14 +101,27 @@ export function entryFields(
   }
 }
 
-function savedBitrate(robot: OwnerRobot) {
-  return robot.metadata?.stream?.targetBitrateKbps;
+function videoOf(robot: OwnerRobot): Pick<RobotForm, 'onlyCamera' | 'pictures' | 'efficiencyMode'> {
+  const stream = robot.metadata?.stream;
+  return {
+    onlyCamera: stream?.sendCameras === 'ONE' ? (stream.activeCameraId ?? '') : '',
+    pictures: stream?.pictures ?? {},
+    efficiencyMode: stream?.efficiencyMode ?? true,
+  };
 }
 
-function qualityOf(robot: OwnerRobot): Quality {
-  const kbps = savedBitrate(robot) ?? QUALITY_KBPS.NORMAL;
-  if (kbps < 800) return 'LOW';
-  return kbps <= 1800 ? 'NORMAL' : 'HIGH';
+function videoUpdate(form: RobotForm, robot: OwnerRobot): NonNullable<RobotUpdate['stream']> {
+  const { onlyCamera, pictures, efficiencyMode } = form;
+  // The limit from before each camera had its own picture. Nothing shows it any more.
+  const oldLimit = robot.metadata?.stream?.targetBitrateKbps ? { targetBitrateKbps: null } : {};
+  const video = JSON.stringify({ onlyCamera, pictures, efficiencyMode });
+  if (video === JSON.stringify(videoOf(robot))) return oldLimit;
+  return {
+    ...oldLimit,
+    pictures,
+    efficiencyMode,
+    ...(onlyCamera ? { sendCameras: 'ONE', activeCameraId: onlyCamera } : { sendCameras: 'ALL' }),
+  };
 }
 
 export function formFromRobot(robot: OwnerRobot): RobotForm {
@@ -111,7 +138,7 @@ export function formFromRobot(robot: OwnerRobot): RobotForm {
     slug: robot.slug,
     tags: robot.tags.join(', '),
     queueMode: robot.queueMode,
-    quality: qualityOf(robot),
+    ...videoOf(robot),
   };
 }
 
@@ -136,8 +163,6 @@ export function validateForm(form: RobotForm, robot: OwnerRobot): FormErrors {
 export function updateFromForm(form: RobotForm, robot: OwnerRobot, peopleCount: number): RobotUpdate {
   const control = robot.metadata?.access?.control;
   const openControl = control === undefined || control === 'DISABLED' ? 'AUTHENTICATED' : control;
-  const bitrate =
-    form.quality === qualityOf(robot) ? savedBitrate(robot) : QUALITY_KBPS[form.quality];
   const entry =
     form.entry === entryChoice(robot)
       ? { visibility: robot.visibility, accessMode: robot.accessMode }
@@ -162,7 +187,7 @@ export function updateFromForm(form: RobotForm, robot: OwnerRobot, peopleCount: 
       control: form.driving ? openControl : 'DISABLED',
       chat: form.chat,
     },
-    stream: bitrate === undefined ? {} : { targetBitrateKbps: bitrate },
+    stream: videoUpdate(form, robot),
   };
 }
 

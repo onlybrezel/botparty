@@ -6,6 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
 import { INSTALL_COMMAND, readError, type OwnerRobot } from '@/lib/api/owner';
+import { timeAgo } from '@/lib/relative-time';
 import { pushToast } from '@/lib/toast';
 import { CopyLine } from './copy-line';
 
@@ -40,6 +41,16 @@ export function NewCodeButton({
   );
 }
 
+export function OfflineRobot({ lastOnlineAt }: { lastOnlineAt: string }) {
+  return (
+    <div className="space-y-2 text-sm">
+      <p>Last online {timeAgo(lastOnlineAt)}. Check its power and internet connection.</p>
+      <p>If both are fine, run this on the robot. It says what is wrong:</p>
+      <CopyLine label="check command" value="sudo botparty-robot check" />
+    </div>
+  );
+}
+
 export function ConnectRobot({
   robot,
   code,
@@ -56,7 +67,7 @@ export function ConnectRobot({
         <CopyLine label="command" value={INSTALL_COMMAND} />
       </div>
       <div className="space-y-2">
-        <p className="text-sm">2. Enter this code when it asks for the claim token:</p>
+        <p className="text-sm">2. Enter this code when it asks for the connection code (claim token):</p>
         {code ? (
           <>
             <CopyLine label="code" value={code} />

@@ -1,4 +1,5 @@
 import type { RobotPublic } from '@botparty/shared';
+import { timeAgo } from '@/lib/relative-time';
 import { OfflineRobotRefresh } from './offline-robot-refresh';
 import { RoomAbout } from './room-about';
 import { RoomHeader } from './room-header';
@@ -21,6 +22,7 @@ export function OfflineRobotView({ robot }: { robot: RobotPublic }) {
         <RoomStatusLine
           status={{
             text: `${robot.name} is offline.`,
+            detail: `${robot.lastOnlineAt ? `Last online ${timeAgo(robot.lastOnlineAt)}. ` : ''}This page updates when it is back.`,
             action: { type: 'other-robots', label: 'See live robots' },
           }}
         />

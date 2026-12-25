@@ -176,6 +176,33 @@ describe('RobotView', () => {
     expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
   });
 
+  it('holds own movement buttons and delivers the last value of a slider', async () => {
+    const button = {
+      id: 'arm', label: 'Arm up', command: 'arm_up', hotKey: null, icon: null, color: null,
+      cooldownMs: 100, costCredits: 0, access: 'QUEUE_TURN', position: 0,
+    };
+    const speed = { ...button, id: 'speed', label: 'Speed', command: 'speed', icon: 'widget:s:min=0:max=100:r=n' };
+    mocks.api.controls.getControls.mockResolvedValue([button, speed]);
+    await openRoom(robot, { turn: myTurn });
+    const arm = await screen.findByRole('button', { name: 'Arm up' });
+    fireEvent.pointerDown(arm);
+    fireEvent.pointerUp(arm);
+    expect(FakeSocket.last.commands()).toEqual(['arm_up', 'stop']);
+
+    const slider = screen.getByLabelText('Speed slider');
+    for (const value of ['10', '20', '30']) fireEvent.change(slider, { target: { value } });
+    const values = () =>
+      FakeSocket.last.sent.filter(({ data }) => data['command'] === 'speed').map(({ data }) => data['value']);
+    expect(values()).toEqual([10]);
+    await waitFor(() => expect(values()).toEqual([10, 30]));
+
+    // Nothing may follow once the turn is over.
+    fireEvent.change(slider, { target: { value: '40' } });
+    FakeSocket.last.receive('queue:turn-end', { userId: 'me' });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(values()).toEqual([10, 30]);
+  });
+
   it('keeps the running turn after a reload', async () => {
     await openRoom(robot, { turn: myTurn });
     expect(status()).toHaveTextContent('Your turn');
@@ -208,6 +235,53 @@ describe('RobotView', () => {
     expect(status()).toHaveTextContent('Connection lost. Reconnecting…');
     expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Stop the robot' })).not.toBeInTheDocument();
+  });
+
+  it('says so when the place in line is gone after a lost connection', async () => {
+    const me = { userId: 'me', position: 2, user: { username: 'me' } };
+    mocks.api.queue.getQueue.mockResolvedValue([me]);
+    await openRoom();
+    await waitFor(() => expect(status()).toHaveTextContent('Keep this page open to keep your place.'));
+
+    vi.useFakeTimers();
+    try {
+      act(() => FakeSocket.last.onclose?.({ code: 1006 }));
+      mocks.api.queue.getQueue.mockResolvedValue([]);
+      await act(() => vi.advanceTimersByTimeAsync(1_100));
+      FakeSocket.last.open();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(status()).toHaveTextContent('You lost your place because the connection was gone for too long.');
+    } finally {
+      vi.useRealTimers();
+    }
+    mocks.api.queue.getQueue.mockResolvedValue([me]);
+    fireEvent.click(screen.getByRole('button', { name: 'Get in line' }));
+    await waitFor(() => expect(status()).not.toHaveTextContent('You lost your place'));
+  });
+
+  it('keeps the screen on, names the turn in the tab and offers a notification while waiting', async () => {
+    const release = vi.fn().mockResolvedValue(undefined);
+    const request = vi.fn().mockResolvedValue({ release });
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+    const requestPermission = vi.fn().mockResolvedValue('granted');
+    vi.stubGlobal('Notification', { permission: 'default', requestPermission });
+    document.title = 'Rover One';
+    try {
+      mocks.api.queue.getQueue.mockResolvedValue([{ userId: 'me', position: 1, user: { username: 'me' } }]);
+      const view = await openRoom();
+      fireEvent.click(await screen.findByRole('button', { name: 'Notify me when it is my turn' }));
+      expect(requestPermission).toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByRole('button', { name: /Notify me/ })).not.toBeInTheDocument());
+      expect(request).toHaveBeenCalledWith('screen');
+      expect(document.title).toBe('You are next - Rover One');
+      FakeSocket.last.receive('queue:turn-start', myTurn);
+      expect(document.title).toBe('Your turn - Rover One');
+      view.unmount();
+      expect(document.title).toBe('Rover One');
+      expect(release).toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(navigator, 'wakeLock');
+    }
   });
 
   it('asks for the password first and loads the video and the controls afterwards', async () => {

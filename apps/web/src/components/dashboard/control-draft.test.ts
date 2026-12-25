@@ -54,8 +54,6 @@ describe('control draft', () => {
       step: 0.5,
       direction: 'vertical',
       returnMode: 'none',
-      resetOnQueueLoss: true,
-      resetOnOffline: true,
     });
     expect(draftFromControl(button({ label: 'Speed', command: 'speed', hotKey: null, icon }))).toEqual(slider);
   });
@@ -71,7 +69,7 @@ describe('control draft', () => {
   it('keeps reset settings of older sliders', () => {
     const icon = 'widget:s:min=-100:max=100:start=0:step=1:dir=h:r=c:rq=0:ro=0:ttl=500';
     const loaded = draftFromControl(button({ icon }));
-    expect(loaded).toMatchObject({ resetOnTurnEnd: false, resetOnOffline: false, resetAfterMs: '500' });
+    expect(loaded).toMatchObject({ resetAfterMs: '500' });
     expect(parseWidgetConfig(controlFromDraft(loaded).icon)).toEqual(parseWidgetConfig(icon));
   });
 

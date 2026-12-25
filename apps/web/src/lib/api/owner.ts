@@ -1,4 +1,4 @@
-import type { RobotStreamCameraConfig, RobotTelemetryPoint } from '@botparty/shared';
+import type { CameraPicture, RobotStreamCameraConfig, RobotTelemetryPoint } from '@botparty/shared';
 import { api, type RobotManaged } from '@/lib/api';
 
 // Calls and types used by the owner dashboard, the staff pages and the help page.
@@ -26,7 +26,14 @@ export type RobotUpdate = {
   maxTurnTime?: number;
   tags?: string[];
   acl?: { video: Audience; control: Audience; chat: Audience };
-  stream?: { targetBitrateKbps?: number; cameras?: RobotStreamCameraConfig[] };
+  stream?: {
+    targetBitrateKbps?: number | null;
+    activeCameraId?: string;
+    sendCameras?: 'ALL' | 'ONE';
+    pictures?: Record<string, CameraPicture>;
+    efficiencyMode?: boolean;
+    cameras?: RobotStreamCameraConfig[];
+  };
 };
 
 export type OwnerActionType =

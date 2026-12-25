@@ -13,11 +13,23 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - On phones, the driving controls are directly below the video and no longer cut off at the bottom.
 - The start page shows how many people are waiting, and when an offline robot was last online.
 - Robots with two cameras show both: one large, one in the corner. A click on the small one swaps them, and the button next to the camera names hides it.
+- On iPhones, **Open room**, the back button and other links work again on pages with a video. The video player kept the browser busy all the time.
+- While you wait or drive, the phone screen stays on, and the browser tab says when it is your turn. One click in the line turns on a notification.
+- If you lose your place because the connection was gone, the room says so. Before, it could keep showing the old place.
+- Own movement buttons such as `arm_up` work like the arrows: the robot moves as long as the driver holds them.
+- XY pads work. Sliders and pads always deliver the last value, and keep the robot moving while they are held.
 - If one of two cameras shows nothing, the other stays usable and the missing one is requested again.
 
 ### For robot owners
 
 - Robot settings are one simple list. Unsaved changes are shown and can be discarded.
+- Under **Advanced**, choose the picture of each camera (Smooth, Balanced, Sharp or Data saver) and whether all cameras are sent or only one. Each choice says what it costs. Needs robot client 0.4.
+- The same place shows how many pictures per second really arrive, and says so when cameras get in each other's way on USB, the processor is busy or the room is too dark.
+- If a camera shows no picture, or the motors do not work, the robot page says why.
+- **Efficiency mode** under **Advanced**: the video pauses while nobody is watching and starts again when someone opens the room. It is on by default. Needs robot client 0.4.
+- You get a notification when someone else presses the emergency stop.
+- A robot that was online before shows since when it is offline and what to check, instead of the install steps.
+- The old "Video quality" is gone. "High" never had an effect, because the robot kept to its own lower limit.
 
 ### For server operators
 
@@ -35,6 +47,12 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - OBS can use `https://DOMAIN/whip` directly.
 - Settings that had no effect are gone, the retention periods now work.
 - Pictures and recordings are always kept on the server; other S3 storage is no longer supported.
+
+- Changing the admin address no longer stops the server from starting.
+- With Let's Encrypt, an expired certificate or a new domain no longer blocks `start` and `update`; the renewal needs the running server.
+- `update` works after `start` was run more than once.
+- A new mail password from `setup` is used after `./ops.sh start`.
+- Stripe refunds and lost disputes made in the Stripe dashboard take back the right number of credits.
 
 ### Removed
 

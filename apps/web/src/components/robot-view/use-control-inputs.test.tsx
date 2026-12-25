@@ -17,7 +17,9 @@ const forward: ControlButton = {
 // The owner changed the key; the arrow still has to find it by its command.
 const left: ControlButton = { ...forward, id: 'button-left', command: 'left', hotKey: 'q' };
 const horn: ControlButton = { ...forward, id: 'button-horn', command: 'horn', hotKey: 'h' };
-const BUTTONS = [forward, left, horn];
+const armUp: ControlButton = { ...forward, id: 'button-arm', command: 'arm_up', hotKey: 'u' };
+const paidArm: ControlButton = { ...armUp, id: 'button-paid', hotKey: 'p', costCredits: 5 };
+const BUTTONS = [forward, left, horn, armUp, paidArm];
 const NO_BUTTONS: ControlButton[] = [];
 
 function setup(initial: { enabled?: boolean; canUseEscape?: boolean; buttons?: ControlButton[] } = {}) {
@@ -30,6 +32,7 @@ function setup(initial: { enabled?: boolean; canUseEscape?: boolean; buttons?: C
       const { press, release } = held;
       useControlKeyboard({
         enabled,
+        canHold: enabled,
         canUseEscape,
         controlButtons: buttons,
         press,
@@ -99,6 +102,20 @@ describe('robot control inputs', () => {
     fireEvent.keyUp(window, { key: 'h' });
     expect(sendCommand).toHaveBeenLastCalledWith('horn', { button: horn });
     expect(sendCommand).toHaveBeenCalledTimes(2);
+    expect(sendStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds own movement buttons, but presses paid ones once', () => {
+    const { sendCommand, sendStop } = setup();
+    fireEvent.keyDown(window, { key: 'u' });
+    act(() => vi.advanceTimersByTime(800));
+    expect(sendCommand).toHaveBeenCalledTimes(3);
+    fireEvent.keyUp(window, { key: 'u' });
+    expect(sendStop).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: 'p' });
+    act(() => vi.advanceTimersByTime(800));
+    fireEvent.keyUp(window, { key: 'p' });
+    expect(sendCommand).toHaveBeenCalledTimes(4);
     expect(sendStop).toHaveBeenCalledTimes(1);
   });
 

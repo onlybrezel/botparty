@@ -189,6 +189,7 @@ async function start(savedValues: Record<string, string> = {}) {
       return { removed: true };
     },
   };
+  const notifications = { publishSafely: jest.fn().mockResolvedValue(null) };
   let sessionNumber = 0;
   const sessions = {
     create: async () => ({ id: `session-${(sessionNumber += 1)}` }),
@@ -236,7 +237,7 @@ async function start(savedValues: Record<string, string> = {}) {
       },
       { provide: WalletService, useValue: { listStaleReservedControlIds: async () => [] } },
       { provide: FeatureFlagsService, useValue: { isEnabled: () => false } },
-      { provide: NotificationsService, useValue: { publishSafely: async () => null } },
+      { provide: NotificationsService, useValue: notifications },
     ],
   }).compile();
   const app = module.createNestApplication<NestFastifyApplication>(new FastifyAdapter(), { logger: false });
@@ -296,8 +297,8 @@ async function start(savedValues: Record<string, string> = {}) {
     await app.close();
   };
   return {
-    access, actions, app, auth, claim, connect, connectRobot, drive, enqueue, join, live, livekit, moderate, queue,
-    redis, restrictions, robot, robots, sessions, stop, visit,
+    access, actions, app, auth, claim, connect, connectRobot, drive, enqueue, join, live, livekit, moderate,
+    notifications, queue, redis, restrictions, robot, robots, sessions, stop, visit,
   };
 }
 
@@ -553,6 +554,32 @@ describe('Gateway over real WebSocket connections', () => {
       const staff = await server.join(user);
       staff.send('control:emergency-stop', { robotId: ROBOT_ID });
       await robotSocket.next('control:emergency-stop');
+    });
+
+    it('tells the owner once when someone else pressed it', async () => {
+      const { robotSocket, driver } = await server.drive('alice');
+      driver.send('control:emergency-stop', { robotId: ROBOT_ID });
+      await robotSocket.next('control:emergency-stop');
+      driver.send('control:emergency-stop', { robotId: ROBOT_ID });
+      await driver.settle();
+      const stops = () =>
+        server.notifications.publishSafely.mock.calls.filter(
+          ([input]) => (input as { kind: string }).kind === 'ROBOT_STOPPED',
+        );
+      expect(stops()).toEqual([
+        [expect.objectContaining({ userId: 'owner', title: 'Rover was stopped', body: expect.stringContaining('alice pressed') })],
+      ]);
+    });
+
+    it('does not tell owners about their own stop', async () => {
+      const { robotSocket } = await server.drive('alice');
+      const owner = await server.join('owner');
+      owner.send('control:emergency-stop', { robotId: ROBOT_ID });
+      await robotSocket.next('control:emergency-stop');
+      await owner.settle();
+      expect(server.notifications.publishSafely).not.toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'ROBOT_STOPPED' }),
+      );
     });
 
     it('is refused for viewers and guests while there is a queue', async () => {

@@ -34,7 +34,7 @@ export interface RobotRuntimeContext {
   /** The robot is connected: restore its stop state and give it a driver */
   robotConnected(robotId: string): Promise<void>;
   currentDriver(robotId: string): string | null;
-  emergencyStop(robotId: string, by: string): void;
+  emergencyStop(robotId: string, by: string, userId?: string): void;
   /** The robot reports that it is locked although we did not know about it */
   robotReportsStopped(robotId: string): void;
   getRestriction(robotId: string, userId: string, ip?: string): Promise<Restriction | null>;
@@ -161,7 +161,7 @@ export class RobotRuntimeHandler {
       this.sendError(client, 'Only the driver, the owner and moderators can use the emergency stop');
       return;
     }
-    this.ctx.emergencyStop(robotId, client.username ?? 'Guest');
+    this.ctx.emergencyStop(robotId, client.username ?? 'Guest', client.userId);
   }
 
   private async canStop(client: WsClient, robotId: string, userId: string): Promise<boolean> {

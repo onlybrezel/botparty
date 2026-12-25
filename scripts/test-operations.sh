@@ -120,7 +120,19 @@ served() {
 for _ in $(seq 1 90); do [[ "$(served)" != "$serial" ]] && break; sleep 1; done
 [[ "$(served)" != "$serial" ]] || fail 'nginx still uses the old certificate'
 
+part 'New mail password'
+api="$(docker compose ps -q api)"
+sleep 1
+printf 'new-mail-password' > docker/secrets/smtp_password
+./ops.sh start >/dev/null
+[[ "$(docker compose ps -q api)" != "$api" ]] || fail 'the API still uses the old mail password'
+api="$(docker compose ps -q api)"
+./ops.sh start >/dev/null
+[[ "$(docker compose ps -q api)" == "$api" ]] || fail 'the API was replaced without a reason'
+
 part 'Update'
+# Another address must not lead to a second admin.
+echo 'ADMIN_EMAIL=new-admin@botparty.test' >> .env
 sql "UPDATE users SET \"displayName\" = 'Before the backup' WHERE email = 'admin@botparty.test'" >/dev/null
 storage 'echo picture | aws --endpoint-url http://seaweedfs:8333 s3 cp - s3://botparty-thumbnails/test/picture.txt'
 (cd "$WORK/source" && echo '# next version' >> docker/nginx/common/http.conf \
@@ -136,6 +148,8 @@ docker compose --profile letsencrypt up -d --no-deps certbot gone
 rm docker-compose.override.yml
 ./ops.sh update
 [[ -z "$(docker ps -aq --filter "name=$NAME-first-certbot" --filter "name=$NAME-first-gone")" ]] || fail 'switched-off services are still there'
+[[ "$(sql "SELECT string_agg(email, ',') FROM users WHERE role = 'ADMIN' AND username <> '__platform__'")" == admin@botparty.test ]] \
+  || fail 'the new address added a second admin'
 [[ "$(git rev-parse HEAD)" == "$(git -C "$WORK/source" rev-parse HEAD)" ]] || fail 'the update did not get the new version'
 docker compose exec -T nginx grep -q 'next version' /etc/nginx/common/http.conf || fail 'nginx uses the old files'
 [[ "$(status /)" == 200 ]] || fail 'the website does not answer after the update'

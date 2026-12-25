@@ -86,6 +86,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
       busy={state.busyAction}
       signInHref={hrefWithQuery(true)}
       turnMs={robot.maxTurnTime}
+      onNotify={state.canAskToNotify ? state.askForNotifications : undefined}
       onAction={runAction}
     />
   );

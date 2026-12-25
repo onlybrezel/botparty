@@ -2,14 +2,14 @@
 
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
-import { OctagonAlert } from 'lucide-react';
+import { OctagonAlert, TriangleAlert } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { api, type AllowedUserRecord } from '@/lib/api';
 import { ownerApi, readError, type OwnerRobot, type OwnerTelemetry, type RobotUpdate } from '@/lib/api/owner';
 import { pushToast } from '@/lib/toast';
 import { useVisibilityPolling } from '@/lib/use-visibility-polling';
 import { AdvancedFields, AdvancedTools, sendAction } from './advanced-tab';
-import { ConnectRobot } from './connect-robot';
+import { ConnectRobot, OfflineRobot } from './connect-robot';
 import { ControlsTab } from './controls-tab';
 import { Section } from './field';
 import { GeneralFields, Picture } from './general-tab';
@@ -28,6 +28,7 @@ import {
   type RobotForm,
 } from './robot-form';
 import { RobotStatusBadge } from './robot-list';
+import { VideoFields } from './video-fields';
 
 const TABS = ['General', 'Controls', 'Advanced'] as const;
 type Tab = (typeof TABS)[number];
@@ -117,11 +118,7 @@ export function RobotPage({
     showErrors(problems);
     if (Object.keys(problems).length > 0) return;
 
-    const qualityChanged = form.quality !== formFromRobot(robot).quality;
-    const saved = await send(updateFromForm(form, robot, people.length), formFromRobot);
-    if (saved && qualityChanged && live) {
-      await sendAction(robot.id, 'restart_video', 'Restarting the video with the new quality.');
-    }
+    await send(updateFromForm(form, robot, people.length), formFromRobot);
   };
 
   const changed = JSON.stringify(form) !== JSON.stringify(formFromRobot(robot));
@@ -191,6 +188,16 @@ export function RobotPage({
         </div>
       ) : null}
 
+      {live && telemetry?.motorProblem ? (
+        <div role="status" className="flex gap-3 rounded-lg border border-amber-600/40 bg-amber-500/10 p-4">
+          <TriangleAlert className="h-5 w-5 shrink-0 text-amber-800 dark:text-amber-300" aria-hidden="true" />
+          <div className="min-w-0 text-sm">
+            <p className="font-semibold">The motors do not work.</p>
+            <p className="break-words">{telemetry.motorProblem}</p>
+          </div>
+        </div>
+      ) : null}
+
       {robot.takenOffline ? (
         <Section title="Taken offline by staff">
           <p className="text-sm">
@@ -199,6 +206,10 @@ export function RobotPage({
               Contact us
             </Link>
           </p>
+        </Section>
+      ) : robot.status === 'OFFLINE' && robot.lastOnlineAt && !code ? (
+        <Section title="Offline">
+          <OfflineRobot lastOnlineAt={robot.lastOnlineAt} />
         </Section>
       ) : robot.goLive?.connected === false && !live ? (
         <Section title="Connect it">
@@ -259,7 +270,15 @@ export function RobotPage({
                 onRobot={onRobot}
               />
             ) : (
-              <AdvancedFields form={form} errors={errors} onChange={change} />
+              <>
+                <AdvancedFields form={form} errors={errors} onChange={change} />
+                <VideoFields
+                  form={form}
+                  errors={errors}
+                  onChange={change}
+                  telemetry={live ? telemetry : null}
+                />
+              </>
             )}
             </div>
             {failure ? (

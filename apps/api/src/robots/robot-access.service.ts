@@ -373,6 +373,9 @@ export class RobotAccessService implements OnModuleDestroy {
           ? Math.round(bitrate)
           : DEFAULT_STREAM_POLICY.targetBitrateKbps,
       activeCameraId: activeCameraId || undefined,
+      sendCameras: stream.sendCameras,
+      pictures: stream.pictures,
+      efficiencyMode: stream.efficiencyMode,
       cameras: cameras?.length ? cameras : undefined,
     };
   }
