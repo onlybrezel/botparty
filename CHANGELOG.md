@@ -56,6 +56,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - In the list of controls, each button is one line. Tap it to edit or delete it.
 - The emergency stop says that it stops the robot for everyone.
 - More text for a report you already sent is added to it.
+- The start page also lists your own private robots, marked as private. Only you see them there.
 - New tab **Activity** for each robot: who drives, who waits, the turns of this week, the last drivers, bans and timeouts.
 - There you can end a turn, clear the line or remove someone from it, stop and release the robot, and time out or ban a driver.
 - A pause between chat messages, from 5 to 60 seconds.
