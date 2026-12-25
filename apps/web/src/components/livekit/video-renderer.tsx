@@ -9,8 +9,16 @@ import {
   type RemoteTrackPublication,
   type RemoteVideoTrack,
 } from 'livekit-client';
-import { Loader2, Maximize, Minimize, PictureInPicture2, Play, Volume2, VolumeX } from 'lucide-react';
-import { buildCameraTracks, readShowBoth, saveShowBoth, type StreamConfig } from './video-utils';
+import { Activity, Loader2, Maximize, Minimize, PictureInPicture2, Play, Volume2, VolumeX } from 'lucide-react';
+import { StreamStatsPanel } from './stream-stats-panel';
+import {
+  buildCameraTracks,
+  readShowBoth,
+  readShowStats,
+  saveShowBoth,
+  saveShowStats,
+  type StreamConfig,
+} from './video-utils';
 
 // A new list for every render would also make a new list of tracks every time.
 const CAMERA_SOURCES = [{ source: Track.Source.Camera, withPlaceholder: false }];
@@ -63,6 +71,7 @@ export function VideoRenderer({
   const trackSid = camera?.trackRef.publication.trackSid;
   // The next camera is shown small in the corner.
   const [showBoth, setShowBoth] = useState(readShowBoth);
+  const [showStats, setShowStats] = useState(readShowStats);
   const small = showBoth ? cameras[(cameras.findIndex((entry) => entry === camera) + 1) % cameras.length] : undefined;
   const smallCamera = small === camera ? undefined : small;
   const smallSid = smallCamera?.trackRef.publication.trackSid;
@@ -225,6 +234,10 @@ export function VideoRenderer({
         </p>
       )}
 
+      {showStats && isPlaying && (
+        <StreamStatsPanel key={trackSid} track={videoTrack as RemoteVideoTrack | undefined} />
+      )}
+
       <div className="absolute inset-x-2 bottom-2 z-10 flex items-center gap-2">
         {cameras.length > 1 && (
           <div role="group" aria-label="Camera" className="flex min-w-0 gap-2 overflow-x-auto rounded-lg [scrollbar-width:none]">
@@ -256,8 +269,21 @@ export function VideoRenderer({
         )}
         <button
           type="button"
+          aria-pressed={showStats}
+          onClick={() => {
+            saveShowStats(!showStats);
+            setShowStats(!showStats);
+          }}
+          className={`${showStats ? BUTTON_ON : BUTTON_OFF} ml-auto`}
+          aria-label="Stream stats"
+          title="Stream stats"
+        >
+          <Activity className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
           onClick={onToggleMuted}
-          className={`${BUTTON_OFF} ml-auto`}
+          className={BUTTON_OFF}
           aria-label={isMuted ? 'Turn sound on' : 'Turn sound off'}
           title={isMuted ? 'Turn sound on' : 'Turn sound off'}
         >

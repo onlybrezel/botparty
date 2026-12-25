@@ -128,3 +128,16 @@ test('settles after rendering instead of updating forever', () => {
   act(() => vi.advanceTimersByTime(1_000));
   expect(setVideoQuality).not.toHaveBeenCalled();
 });
+
+test('shows the stream stats on request and remembers it', () => {
+  fireEvent.playing(screen.getByTestId('front'));
+  expect(screen.queryByRole('group', { name: 'Stream stats' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Stream stats' }));
+  expect(screen.getByRole('group', { name: 'Stream stats' })).toBeInTheDocument();
+  view.unmount();
+  view = render(player());
+  fireEvent.playing(screen.getByTestId('front'));
+  expect(screen.getByRole('group', { name: 'Stream stats' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Stream stats' }));
+  expect(screen.queryByRole('group', { name: 'Stream stats' })).not.toBeInTheDocument();
+});
