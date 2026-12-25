@@ -275,7 +275,7 @@ export default function Nav() {
           ) : signedIn && username ? (
             <div className="flex animate-fade-in items-center gap-2" onClickCapture={() => setMenuOpen(false)}>
               <NotificationCenter enabled />
-              <div className="relative" ref={dropdownRef}>
+              <div className="relative hidden lg:block" ref={dropdownRef}>
                 <button
                   ref={userMenuButtonRef}
                   type="button"
@@ -283,7 +283,7 @@ export default function Nav() {
                   aria-expanded={dropdownOpen}
                   aria-controls="user-navigation"
                   onClick={() => setDropdownOpen((open) => !open)}
-                  className="hidden items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--muted)] aria-expanded:bg-[var(--muted)] lg:flex"
+                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium transition-colors hover:bg-[var(--muted)] aria-expanded:bg-[var(--muted)]"
                 >
                   <span className="flex h-[34px] w-[34px] items-center justify-center rounded-full bg-[var(--secondary)] text-sm font-bold uppercase text-[var(--secondary-foreground)]">
                     {username[0]}

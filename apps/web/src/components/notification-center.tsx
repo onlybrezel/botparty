@@ -104,7 +104,7 @@ export function NotificationCenter({ enabled }: { enabled: boolean }) {
           id="notification-panel"
           role="dialog"
           aria-label="Notifications"
-          className="animate-panel absolute -right-[3.75rem] top-full z-50 mt-3.5 w-[min(22rem,calc(100vw-2rem))] origin-top-right overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl shadow-black/20 lg:right-0 lg:mt-4"
+          className="animate-panel absolute -right-[3.25rem] top-full z-50 mt-3.5 w-[min(22rem,calc(100vw-2rem))] origin-top-right overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-xl shadow-black/20 lg:right-0 lg:mt-4"
         >
           <div className="flex min-h-12 items-center justify-between border-b border-[var(--border)] pl-4 pr-2">
             <span className="text-[15px] font-semibold">Notifications</span>
