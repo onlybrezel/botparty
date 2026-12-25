@@ -19,6 +19,8 @@ import type {
 } from '../schemas/index.js';
 import type { Role, RobotVisibility, RobotAccessMode, QueueMode, RobotStatus, ControlButtonAccess, TransactionType } from '../constants/index.js';
 
+export * from './admin.js';
+
 // ─── Auth ────────────────────────────────────────────
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
@@ -183,6 +185,8 @@ export interface RobotPublic {
       video?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
       control?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
       chat?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
+      /** Seconds a viewer waits between two chat messages */
+      chatPauseSec?: number;
     };
     stream?: {
       targetBitrateKbps?: number | null;
@@ -309,7 +313,7 @@ export interface WsChatSystemPayload {
 }
 
 export type NotificationCategory = 'TURN' | 'ROBOT' | 'FINANCE';
-export type NotificationKind = 'TURN_SOON' | 'TURN_NOW' | 'ROBOT_OFFLINE' | 'ROBOT_STOPPED' | 'PAYMENT_FINAL' | 'PAYOUT_STATUS' | 'NEW_REPORT';
+export type NotificationKind = 'TURN_SOON' | 'TURN_NOW' | 'ROBOT_OFFLINE' | 'ROBOT_STOPPED' | 'PAYMENT_FINAL' | 'PAYOUT_STATUS' | 'NEW_REPORT' | 'STAFF_MESSAGE';
 
 export interface NotificationPreferenceRecord {
   inAppEnabled: boolean;
