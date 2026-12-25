@@ -1,10 +1,12 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RobotPublic } from '@botparty/shared';
 import { RobotPicture } from '@/components/robot-picture';
+import { ShareButton } from '@/components/share-button';
 import { buttonVariants } from '@/components/ui/button';
 import { loginPath } from '@/lib/next-path';
 import { recordingEnabled, releaseFeatures } from '@/lib/release-features';
@@ -21,6 +23,7 @@ import { RoomQueue } from './room-queue';
 import { RoomRecording } from './room-recording';
 import type { RoomAction } from './room-status';
 import { RoomStatusLine } from './room-status-line';
+import { RoomViewers } from './room-viewers';
 import type { ChatMsg } from './types';
 import { useRobotViewState } from './use-robot-view-state';
 import { useRoomStage } from './use-room-stage';
@@ -280,7 +283,24 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
 
             <div className="order-8 space-y-3 border-t border-[var(--border)] px-4 py-5 lg:mt-6 lg:px-0">
               <RoomAbout robot={robot} />
-              <div className="flex flex-wrap items-center gap-x-4">
+              {state.isOwner && !robot.description && (
+                <p className="text-[15px] text-[var(--muted-foreground)]">
+                  No description yet. Say what your robot is and what people can do with it.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {robot.visibility !== 'PRIVATE' && robot.accessMode === 'OPEN' && (
+                  <ShareButton title={robot.name} path={canonicalRobotPath(robot)} label="Invite friends" />
+                )}
+                {state.isOwner && (
+                  <Link
+                    href={`/dashboard?robot=${robot.id}`}
+                    prefetch={false}
+                    className={buttonVariants({ variant: 'secondary' })}
+                  >
+                    Edit robot
+                  </Link>
+                )}
                 {!state.isOwner && (
                   <button
                     type="button"
@@ -299,6 +319,9 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                     Donate
                   </button>
                 )}
+              </div>
+              <div className="empty:hidden lg:hidden">
+                <RoomViewers viewers={state.viewers} viewerId={state.viewerId} />
               </div>
               {recordingEnabled && state.isAdmin && (
                 <RoomRecording
@@ -334,6 +357,9 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                 </button>
               )}
               {queue && <div className="empty:hidden max-lg:hidden">{queue}</div>}
+              <div className="empty:hidden max-lg:hidden">
+                <RoomViewers viewers={state.viewers} viewerId={state.viewerId} />
+              </div>
               <RobotChatPanel
                 messages={state.chat.messages}
                 viewerId={state.viewerId}

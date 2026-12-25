@@ -40,6 +40,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - On phones, the menu opens over the page instead of pushing it down.
 - Changing pages no longer flashes a loading circle when the page is there quickly.
 - The site can show a notice to all visitors. It can be closed.
+- The room shows the names of the people who are watching. **Invite friends** below the video copies the link of an open robot, and owners find **Edit robot** there.
 - **Stream stats** next to the sound button shows frames, bitrate, buffer and lost packets of the last two minutes as graphs, with picture size, ping and how often the picture froze.
 - Moderators can send you a message. It arrives in the notifications.
 - A message removed by a moderator disappears from the open chat at once.

@@ -156,6 +156,29 @@ describe('RobotView', () => {
     expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
   });
 
+  it('names the people who watch, yourself first', async () => {
+    await openRoom();
+    expect(screen.queryByRole('region', { name: 'Watching' })).not.toBeInTheDocument();
+    const others = Array.from({ length: 9 }, (_, index) => ({ userId: `u${index}`, username: `viewer${index}` }));
+    FakeSocket.last.receive('presence:update', { viewers: [...others, { userId: 'me', username: 'me' }] });
+    const names = within(screen.getAllByRole('region', { name: 'Watching' })[0]!)
+      .getAllByRole('listitem')
+      .map((entry) => entry.textContent);
+    expect(names).toEqual(['You', ...others.slice(0, 7).map((entry) => entry.username), 'and 2 more']);
+  });
+
+  it('lets everyone share an open robot and only the owner edit it', async () => {
+    const view = await openRoom();
+    expect(screen.getByRole('button', { name: 'Invite friends' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Edit robot' })).not.toBeInTheDocument();
+    view.unmount();
+    mocks.auth.userId = robot.owner.id;
+    await openRoom({ ...robot, visibility: 'PRIVATE', description: null } as RobotPublic);
+    expect(screen.queryByRole('button', { name: 'Invite friends' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Edit robot' })).toHaveAttribute('href', `/dashboard?robot=${robot.id}`);
+    expect(screen.getByText(/^No description yet/)).toBeInTheDocument();
+  });
+
   it('renews a sign-in that has run out before it enters the room again', async () => {
     await openRoom(robot, { turn: myTurn });
     expect(FakeSocket.last.sent[0]).toMatchObject({ event: 'room:join', data: { signedIn: true } });
