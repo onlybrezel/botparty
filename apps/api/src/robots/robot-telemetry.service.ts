@@ -1,7 +1,26 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { parseJsonRecord } from '../common/json-value';
+
+const measured = z.number().min(0).max(100_000).optional().catch(undefined);
+const cameraReportSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().min(1).max(80),
+  state: z.enum(['off', 'starting', 'live', 'error']),
+  width: measured,
+  height: measured,
+  targetFps: measured,
+  fps: measured,
+  damagedPercent: measured,
+});
+
+/** Undefined for older robots that do not report their cameras. */
+function readCameras(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  return value.slice(0, 8).flatMap((entry) => cameraReportSchema.safeParse(entry).data ?? []);
+}
 
 @Injectable()
 export class RobotTelemetryService {
@@ -62,6 +81,7 @@ export class RobotTelemetryService {
       livekitConnected: payload['livekitConnected'] === true,
       commandsReceived: count('commandsReceived'),
       cameraFrames: count('cameraFrames'),
+      cameras: readCameras(payload['cameras']),
       emergencyStopped: payload['emergencyStopped'] === true,
     };
 

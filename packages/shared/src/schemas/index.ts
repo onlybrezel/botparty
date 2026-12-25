@@ -13,6 +13,10 @@ const robotStreamCameraSchema = z.object({
   publishMode: z.enum(['always_on', 'preview_only', 'on_demand']).optional(),
 });
 
+export const cameraPicturesSchema = z
+  .record(z.string().min(1).max(64), z.enum(['SMOOTH', 'BALANCED', 'SHARP', 'DATA_SAVER']))
+  .refine((pictures) => Object.keys(pictures).length <= 8, 'At most 8 cameras.');
+
 const robotSlugSchema = z
   .string()
   .regex(
@@ -58,6 +62,8 @@ const robotFieldsSchema = z.object({
     .object({
       targetBitrateKbps: z.number().int().min(150).max(3000).nullable().optional(),
       activeCameraId: z.string().min(1).max(64).nullable().optional(),
+      sendCameras: z.enum(['ALL', 'ONE']).optional(),
+      pictures: cameraPicturesSchema.optional(),
       cameras: z.array(robotStreamCameraSchema).max(8).optional(),
     })
     .optional(),

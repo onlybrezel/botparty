@@ -1,6 +1,6 @@
 // Shared API response and request types for the BotParty web client.
 // Imported by api.ts (ApiClient) and can be used directly in components for typed state.
-import type { RobotPublic, RobotStreamCameraConfig, UserPublic } from '@botparty/shared';
+import type { CameraPicture, RobotPublic, RobotStreamCameraConfig, UserPublic } from '@botparty/shared';
 
 export type {
   ActiveSessionRecord,
@@ -32,7 +32,9 @@ export interface RobotManaged extends RobotPublic {
       estop?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
     };
     stream?: {
-      targetBitrateKbps?: number;
+      targetBitrateKbps?: number | null;
+      sendCameras?: 'ALL' | 'ONE';
+      pictures?: Record<string, CameraPicture>;
       activeCameraId?: string;
       cameras?: RobotStreamCameraConfig[];
     };

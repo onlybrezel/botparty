@@ -18,6 +18,9 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 ### For robot owners
 
 - Robot settings are one simple list. Unsaved changes are shown and can be discarded.
+- Under **Advanced**, choose the picture of each camera (Smooth, Balanced, Sharp or Data saver) and whether all cameras are sent or only one. Each choice says what it costs. Needs robot client 0.4.
+- The same place shows how many pictures per second really arrive, and says so when cameras get in each other's way on USB, the processor is busy or the room is too dark.
+- The old "Video quality" is gone. "High" never had an effect, because the robot kept to its own lower limit.
 
 ### For server operators
 

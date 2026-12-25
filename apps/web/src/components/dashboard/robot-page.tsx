@@ -28,6 +28,7 @@ import {
   type RobotForm,
 } from './robot-form';
 import { RobotStatusBadge } from './robot-list';
+import { VideoFields } from './video-fields';
 
 const TABS = ['General', 'Controls', 'Advanced'] as const;
 type Tab = (typeof TABS)[number];
@@ -117,11 +118,7 @@ export function RobotPage({
     showErrors(problems);
     if (Object.keys(problems).length > 0) return;
 
-    const qualityChanged = form.quality !== formFromRobot(robot).quality;
-    const saved = await send(updateFromForm(form, robot, people.length), formFromRobot);
-    if (saved && qualityChanged && live) {
-      await sendAction(robot.id, 'restart_video', 'Restarting the video with the new quality.');
-    }
+    await send(updateFromForm(form, robot, people.length), formFromRobot);
   };
 
   const changed = JSON.stringify(form) !== JSON.stringify(formFromRobot(robot));
@@ -259,7 +256,15 @@ export function RobotPage({
                 onRobot={onRobot}
               />
             ) : (
-              <AdvancedFields form={form} errors={errors} onChange={change} />
+              <>
+                <AdvancedFields form={form} errors={errors} onChange={change} />
+                <VideoFields
+                  form={form}
+                  errors={errors}
+                  onChange={change}
+                  telemetry={live ? telemetry : null}
+                />
+              </>
             )}
             </div>
             {failure ? (

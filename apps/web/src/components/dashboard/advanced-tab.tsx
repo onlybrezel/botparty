@@ -64,19 +64,6 @@ export function AdvancedFields({ form, errors, onChange }: FormProps) {
             </Select>
           )}
         </Field>
-        <Field label="Video quality" error={errors.quality}>
-          {(props) => (
-            <Select
-              {...props}
-              value={form.quality}
-              onChange={(event) => onChange({ quality: event.target.value as RobotForm['quality'] })}
-            >
-              <option value="LOW">Low</option>
-              <option value="NORMAL">Normal</option>
-              <option value="HIGH">High</option>
-            </Select>
-          )}
-        </Field>
     </>
   );
 }

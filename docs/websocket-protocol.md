@@ -84,7 +84,7 @@ Queue, votes, moderation and robot actions go through the HTTP API.
 | `robot:claim` | `{ success, robotId, protocolVersion, ... }` | |
 | `control:command` | `{ commandId, command, buttonId?, value?, metadata?, timestamp }` | Chat arrives as command `chat` with `value: { message, sender, anonymous }`. |
 | `control:emergency-stop` | `{ reason, timestamp }` | Sent again when a stopped robot reconnects. |
-| `robot:actions` | `{ stream, actions: [{ id, type, createdAt, durationSec? }] }` | |
+| `robot:actions` | `{ stream, actions: [{ id, type, createdAt, durationSec? }] }` | `stream`: `{ targetBitrateKbps, activeCameraId?, sendCameras?, pictures? }`. With `sendCameras: "ONE"` only the active camera is sent. `pictures` maps a camera id to `SMOOTH`, `BALANCED`, `SHARP` or `DATA_SAVER`. |
 
 ## Internal Server-Only Events
 

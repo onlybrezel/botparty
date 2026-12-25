@@ -185,8 +185,12 @@ export interface RobotPublic {
       chat?: 'ALL' | 'AUTHENTICATED' | 'DISABLED';
     };
     stream?: {
-      targetBitrateKbps?: number;
+      targetBitrateKbps?: number | null;
       activeCameraId?: string;
+      /** ONE: the robot sends only the active camera. */
+      sendCameras?: 'ALL' | 'ONE';
+      /** By camera id. A camera without an entry uses the settings on the robot. */
+      pictures?: Record<string, CameraPicture>;
       cameras?: RobotStreamCameraConfig[];
     };
   } | null;
@@ -352,6 +356,20 @@ export interface AnalyticsDashboard {
     timestamp: string;
   }
 
+  export type CameraPicture = 'SMOOTH' | 'BALANCED' | 'SHARP' | 'DATA_SAVER';
+
+  export interface RobotCameraReport {
+    id: string;
+    label: string;
+    state: 'off' | 'starting' | 'live' | 'error';
+    width?: number | undefined;
+    height?: number | undefined;
+    targetFps?: number | undefined;
+    /** Pictures per second that were really sent. Missing until it was measured. */
+    fps?: number | undefined;
+    damagedPercent?: number | undefined;
+  }
+
   export interface RobotTelemetryPoint {
     ts: number;
     clientVersion: string | null;
@@ -368,6 +386,8 @@ export interface AnalyticsDashboard {
     livekitConnected: boolean;
     commandsReceived: number;
     cameraFrames: number;
+    /** Missing with robot clients before 0.4. */
+    cameras?: RobotCameraReport[];
     emergencyStopped: boolean;
   }
 

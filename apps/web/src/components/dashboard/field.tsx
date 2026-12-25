@@ -13,11 +13,13 @@ export function Field({
   label,
   hint,
   error,
+  below,
   children,
 }: {
   label: string;
   hint?: string | undefined;
   error?: string | null | undefined;
+  below?: ReactNode;
   children: (props: FieldProps) => ReactNode;
 }) {
   const id = useId();
@@ -40,6 +42,7 @@ export function Field({
           {note}
         </p>
       ) : null}
+      {below}
     </div>
   );
 }

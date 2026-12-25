@@ -29,7 +29,7 @@ describe('robot form', () => {
 
   it('keeps every saved setting when nothing was changed', () => {
     const form = formFromRobot(robot);
-    expect(form).toMatchObject({ turnSeconds: '60', driving: true, quality: 'NORMAL', tags: 'rover, claw' });
+    expect(form).toMatchObject({ turnSeconds: '60', driving: true, onlyCamera: '', pictures: {}, tags: 'rover, claw' });
     expect(updateFromForm(form, robot, 0)).toEqual({
       name: 'Test Robot',
       slug: 'test-robot',
@@ -40,19 +40,34 @@ describe('robot form', () => {
       maxTurnTime: 60_000,
       tags: ['rover', 'claw'],
       acl: { video: 'ALL', control: 'ALL', chat: 'DISABLED' },
-      stream: { targetBitrateKbps: 1800 },
+      stream: {},
     });
   });
 
-  it('turns driving off and on, and changes the video quality', () => {
-    const off = updateFromForm({ ...formFromRobot(robot), driving: false, quality: 'LOW' }, robot, 0);
+  it('sends the picture of each camera and which camera is on', () => {
+    const form = { ...formFromRobot(robot), onlyCamera: 'rear', pictures: { rear: 'SHARP' as const } };
+    const stream = {
+      targetBitrateKbps: null,
+      sendCameras: 'ONE' as const,
+      activeCameraId: 'rear',
+      pictures: { rear: 'SHARP' as const },
+    };
+    expect(updateFromForm(form, robot, 0).stream).toEqual(stream);
+
+    const saved = createRobotManaged({ metadata: { stream } });
+    expect(formFromRobot(saved)).toMatchObject({ onlyCamera: 'rear', pictures: { rear: 'SHARP' } });
+    expect(updateFromForm(formFromRobot(saved), saved, 0).stream).toEqual({});
+    const all = updateFromForm({ ...formFromRobot(saved), onlyCamera: '' }, saved, 0);
+    expect(all.stream).toMatchObject({ sendCameras: 'ALL', pictures: { rear: 'SHARP' } });
+  });
+
+  it('turns driving off and on', () => {
+    const off = updateFromForm({ ...formFromRobot(robot), driving: false }, robot, 0);
     expect(off.acl?.control).toBe('DISABLED');
-    expect(off.stream).toEqual({ targetBitrateKbps: 500 });
 
     const parked = createRobotManaged({ metadata: { access: { control: 'DISABLED' } } });
     const on = updateFromForm({ ...formFromRobot(parked), driving: true }, parked, 0);
     expect(on.acl?.control).toBe('AUTHENTICATED');
-    expect(on.stream).toEqual({});
   });
 
   it.each([
@@ -105,7 +120,8 @@ describe('robot form', () => {
   it('finds the form field for an API field', () => {
     expect(formFieldFromApi('maxTurnTime')).toBe('turnSeconds');
     expect(formFieldFromApi('accessPassword')).toBe('password');
-    expect(formFieldFromApi('stream.targetBitrateKbps')).toBe('quality');
+    expect(formFieldFromApi('stream.pictures.front')).toBe('pictures');
+    expect(formFieldFromApi('stream.sendCameras')).toBe('onlyCamera');
     expect(formFieldFromApi('tags.0')).toBe('tags');
     expect(formFieldFromApi('unknown')).toBeNull();
     expect(formFieldFromApi(null)).toBeNull();

@@ -31,5 +31,15 @@ describe('RobotTelemetryService', () => {
       emergencyStopped: true,
     });
     expect(stored()).not.toHaveProperty('somethingNew');
+    expect(stored()).not.toHaveProperty('cameras');
+  });
+
+  it('keeps what the cameras report and drops unreadable entries', async () => {
+    const { service, stored } = setup();
+    const front = { id: 'front', label: 'Front', state: 'live', targetFps: 30, fps: 16.6 };
+    await service.ingestTelemetryByRobotId('robot-1', {
+      cameras: [{ ...front, damagedPercent: 'many', extra: 1 }, { id: 'rear' }, null],
+    });
+    expect(stored()).toHaveProperty('cameras', [front]);
   });
 });

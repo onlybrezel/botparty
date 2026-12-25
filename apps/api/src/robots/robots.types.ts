@@ -1,3 +1,5 @@
+import type { CameraPicture } from '@botparty/shared';
+
 export type GuestAccess = 'ALL' | 'AUTHENTICATED' | 'DISABLED';
 
 export interface RobotAccessPolicy {
@@ -17,6 +19,8 @@ export interface RobotStreamCameraDescriptor {
 export interface RobotStreamPolicy {
   targetBitrateKbps: number | null;
   activeCameraId?: string | undefined;
+  sendCameras?: 'ALL' | 'ONE' | undefined;
+  pictures?: Record<string, CameraPicture> | undefined;
   cameras?: RobotStreamCameraDescriptor[] | undefined;
 }
 
