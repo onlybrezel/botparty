@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
+import type { ReactNode } from 'react';
 import type { RobotPublic } from '@botparty/shared';
 
 type Props = {
@@ -7,9 +8,10 @@ type Props = {
   isOnline: boolean;
   watching: number;
   recording?: boolean;
+  actions?: ReactNode;
 };
 
-export function RoomHeader({ robot, isOnline, watching, recording = false }: Props) {
+export function RoomHeader({ robot, isOnline, watching, recording = false, actions }: Props) {
   return (
     <header className="flex h-14 items-center gap-2 lg:h-[68px]">
       <Link
@@ -17,7 +19,7 @@ export function RoomHeader({ robot, isOnline, watching, recording = false }: Pro
         prefetch={false}
         aria-label="All robots"
         title="All robots"
-        className="-ml-2.5 inline-flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--foreground)] hover:bg-[var(--muted)]"
+        className="-ml-2.5 inline-flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-[var(--foreground)] hover:bg-[var(--muted)] lg:hidden"
       >
         <ChevronLeft className="h-5 w-5" />
       </Link>
@@ -38,6 +40,7 @@ export function RoomHeader({ robot, isOnline, watching, recording = false }: Pro
           {isOnline && watching > 0 ? `, ${watching} watching` : ''}
         </span>
       </p>
+      {actions && <div className="ml-4 hidden shrink-0 gap-2 lg:flex">{actions}</div>}
     </header>
   );
 }

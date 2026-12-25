@@ -102,6 +102,13 @@ describe('Nav', () => {
     expect(screen.queryByText(/leaderboard|pricing|wallet/i)).not.toBeInTheDocument();
   });
 
+  it('leaves the menu out of the room on phones only', async () => {
+    usePathnameMock.mockReturnValue('/robot/olivia/rover-one');
+    render(<Nav />);
+    expect((await screen.findByRole('link', { name: 'Robots' })).closest('header')).toHaveClass('max-lg:hidden');
+    usePathnameMock.mockReturnValue('/');
+  });
+
   it('restores the session but shows no menu inside an embed', async () => {
     restoreSessionMock.mockClear();
     usePathnameMock.mockReturnValue('/embed/olivia/rover-one');

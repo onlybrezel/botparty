@@ -113,6 +113,24 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
     />
   ) : null;
 
+  // Next to the name on large screens, below the chat on phones.
+  const actions = (
+    <>
+      {robot.visibility !== 'PRIVATE' && robot.accessMode === 'OPEN' && (
+        <ShareButton title={robot.name} path={canonicalRobotPath(robot)} label="Invite friends" className="h-11" />
+      )}
+      {state.isOwner && (
+        <Link
+          href={`/dashboard?robot=${robot.id}`}
+          prefetch={false}
+          className={buttonVariants({ variant: 'secondary', className: 'h-11' })}
+        >
+          Edit robot
+        </Link>
+      )}
+    </>
+  );
+
   const steering = state.isDriver && state.controlsLoaded;
   const locked = state.isOnline && !entered;
   const { extraButtonControls, sliderControls, xyControls } = state.widgets;
@@ -140,13 +158,14 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
       >
         <div className="max-lg:contents lg:px-7">
           {/* On large screens the video is only as wide as the height for it and the controls allows. */}
-          <div className="max-lg:contents lg:mx-auto lg:max-w-[max(30rem,calc((100svh-18.5rem)*16/9))]">
+          <div className="max-lg:contents lg:mx-auto lg:max-w-[max(30rem,calc((100svh-22.5rem)*16/9))]">
             <div className="order-1 px-4 lg:px-0">
               <RoomHeader
                 robot={robot}
                 isOnline={state.isOnline}
                 watching={state.viewers.length}
                 recording={state.recording}
+                actions={actions}
               />
             </div>
             {/* Video, arrows, time and Stop stay on screen while the own buttons and the chat scroll. */}
@@ -289,18 +308,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                 </p>
               )}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                {robot.visibility !== 'PRIVATE' && robot.accessMode === 'OPEN' && (
-                  <ShareButton title={robot.name} path={canonicalRobotPath(robot)} label="Invite friends" />
-                )}
-                {state.isOwner && (
-                  <Link
-                    href={`/dashboard?robot=${robot.id}`}
-                    prefetch={false}
-                    className={buttonVariants({ variant: 'secondary' })}
-                  >
-                    Edit robot
-                  </Link>
-                )}
+                <div className="flex gap-2 empty:hidden lg:hidden">{actions}</div>
                 {!state.isOwner && (
                   <button
                     type="button"
@@ -343,7 +351,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
             }
           >
             {/* Fills the space that is left and scrolls inside, instead of making the page longer. */}
-            <div className="flex flex-col px-4 py-3 max-lg:absolute max-lg:inset-0 lg:sticky lg:top-0 lg:h-svh lg:gap-4 lg:px-[18px] lg:py-5">
+            <div className="flex flex-col px-4 py-3 max-lg:absolute max-lg:inset-0 lg:sticky lg:top-[61px] lg:h-[calc(100svh-61px)] lg:gap-4 lg:px-[18px] lg:py-5">
               {chatBeside && (
                 <button
                   type="button"
