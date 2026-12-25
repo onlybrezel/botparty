@@ -360,7 +360,7 @@ export default function ArenaGame() {
       </div>
 
       {hud.replay ? (
-        <div className={`pointer-events-none absolute inset-x-0 bottom-[14%] px-6 sm:px-12 ${outlined} ${playing ? '' : 'max-sm:bottom-[30%]'}`}>
+        <div className={`pointer-events-none absolute inset-x-0 px-5 sm:px-7 ${outlined} ${playing ? 'bottom-[14%]' : 'bottom-44 max-sm:bottom-60'}`}>
           <p className="text-4xl font-extrabold sm:text-5xl">Replay</p>
           {goal ? (
             <p className="mt-1 text-lg font-semibold">
