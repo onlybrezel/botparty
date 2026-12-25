@@ -1,5 +1,6 @@
 import {
   ARENA,
+  ARENA_VERSION,
   decodeArenaSnapshot,
   encodeArenaInput,
   type ArenaClientMessage,
@@ -12,6 +13,20 @@ import {
 const DELAY_SECONDS = 0.07;
 const INPUT_INTERVAL_MS = 1000 / 60;
 const KEEP_ALIVE_MS = 250;
+/** Snapshots kept for the replay, about ten seconds. */
+const HISTORY = 10 * ARENA.snapshotRate;
+const RELOADED_KEY = 'botparty.arena.reloaded';
+
+/** After an update of the server the page is too old for it. Loads the new one, but only once. */
+function reloadOutdatedPage(): void {
+  try {
+    if (window.sessionStorage.getItem(RELOADED_KEY) === String(ARENA_VERSION)) return;
+    window.sessionStorage.setItem(RELOADED_KEY, String(ARENA_VERSION));
+    window.location.reload();
+  } catch {
+    // Without storage the page could reload forever.
+  }
+}
 
 export function arenaUrl(): string {
   const configured = process.env['NEXT_PUBLIC_ARENA_WS_URL'];
@@ -32,6 +47,7 @@ export class ArenaConnection {
   onOnline: (online: boolean) => void = () => undefined;
   private socket: WebSocket | null = null;
   private snapshots: ArenaSnapshot[] = [];
+  private history: ArenaSnapshot[] = [];
   private clockOffset: number | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private attempts = 0;
@@ -73,6 +89,13 @@ export class ArenaConnection {
     return { from, to, mix: span > 0 ? Math.max(0, Math.min(1.5, (tick - from.tick) / span)) : 1 };
   }
 
+  /** The two states around an earlier moment, or null when it is not known. */
+  past(tick: number): ArenaFrame | null {
+    const next = this.history.findIndex((entry) => entry.tick > tick);
+    const [from, to] = [this.history[next - 1], this.history[next]];
+    return from && to ? { from, to, mix: (tick - from.tick) / (to.tick - from.tick) } : null;
+  }
+
   close(): void {
     this.closed = true;
     if (this.retry) clearTimeout(this.retry);
@@ -91,7 +114,10 @@ export class ArenaConnection {
     socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
       if (typeof event.data === 'string') {
         const message = JSON.parse(event.data) as ArenaServerMessage;
-        if (message.t === 'welcome') this.forget();
+        if (message.t === 'welcome') {
+          this.forget();
+          if (message.version !== ARENA_VERSION) reloadOutdatedPage();
+        }
         this.onMessage(message);
         return;
       }
@@ -108,6 +134,7 @@ export class ArenaConnection {
 
   private forget(): void {
     this.snapshots = [];
+    this.history = [];
     this.clockOffset = null;
     this.lastInput = '';
   }
@@ -123,5 +150,7 @@ export class ArenaConnection {
     }
     this.snapshots.push(snapshot);
     if (this.snapshots.length > 40) this.snapshots.shift();
+    this.history.push(snapshot);
+    if (this.history.length > HISTORY) this.history.shift();
   }
 }

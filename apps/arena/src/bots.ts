@@ -1,4 +1,4 @@
-import { ARENA, ARENA_PADS, type ArenaInput } from '@botparty/shared/arena';
+import { ARENA, ARENA_CRATES, ARENA_PADS, ArenaItem, type ArenaInput } from '@botparty/shared/arena';
 import type { ArenaWorld, Robot } from './world.js';
 
 interface Memory {
@@ -7,6 +7,7 @@ interface Memory {
   reverseSteer: number;
   aimError: number;
   aimTicks: number;
+  useTicks: number;
 }
 
 const clamp = (value: number, limit = 1) => Math.max(-limit, Math.min(limit, value));
@@ -20,6 +21,7 @@ export class BotDriver {
     reverseSteer: 1,
     aimError: 0,
     aimTicks: 0,
+    useTicks: 0,
   }));
 
   think(world: ArenaWorld, seats: ReadonlySet<number>): void {
@@ -31,25 +33,32 @@ export class BotDriver {
         const behind = (ball.x - at.x) * side;
         return Math.hypot(ball.x - at.x, ball.z - at.z) + (behind < 0 ? 9 : 0);
       };
-      const order = world.robots.filter((robot) => robot.team === team).sort((a, b) => cost(a) - cost(b));
+      const order = world.robots
+        .filter((robot) => robot.team === team && robot.wreckedTicks === 0)
+        .sort((a, b) => cost(a) - cost(b));
       const rest = order.slice(1).sort((a, b) => (a.body.translation().x - b.body.translation().x) * side);
       for (const robot of order) {
         if (!seats.has(robot.seat)) continue;
         const role = robot === order[0] ? 'attack' : robot === rest[0] ? 'keep' : 'support';
-        robot.input = this.decide(world, robot, side, role);
+        // With two balls, the third robot goes for the other one.
+        const second = role === 'support' ? world.balls[1] : undefined;
+        robot.input = second
+          ? this.decide(world, robot, side, 'attack', second)
+          : this.decide(world, robot, side, role, world.ball);
+        robot.input.use = this.wantsItem(world, robot, side);
       }
     }
   }
 
-  private decide(world: ArenaWorld, robot: Robot, side: number, role: 'attack' | 'keep' | 'support'): ArenaInput {
+  private decide(world: ArenaWorld, robot: Robot, side: number, role: 'attack' | 'keep' | 'support', target: ArenaWorld['ball']): ArenaInput {
     const memory = this.memory[robot.seat] as Memory;
     const at = robot.body.translation();
-    const ball = world.ball.translation();
-    const speed = world.ball.linvel();
+    const ball = target.translation();
+    const speed = target.linvel();
 
     if (memory.reverseTicks > 0) {
       memory.reverseTicks -= 1;
-      return { throttle: -1, steer: memory.reverseSteer, jump: false, boost: false };
+      return { throttle: -1, steer: memory.reverseSteer, jump: false, boost: false, use: false };
     }
     if (memory.aimTicks-- <= 0) {
       memory.aimTicks = 40 + Math.random() * 60;
@@ -74,7 +83,7 @@ export class BotDriver {
 
     if (role === 'attack' || (role === 'keep' && ownGoalDistance < 13 && goalSide)) {
       const aligned = ((bx - at.x) * gx + (bz - at.z) * gz) / (Math.hypot(bx - at.x, bz - at.z) || 1);
-      if (aligned > 0.72 || (goalSide && ownGoalDistance < 13)) {
+      if (aligned > 0.72 || (goalSide && ownGoalDistance < 13 && (bx - at.x) * side > 1)) {
         tx = bx;
         tz = bz;
         shoot = true;
@@ -93,10 +102,20 @@ export class BotDriver {
       const pad = ARENA_PADS.findIndex(
         ([x, z], index) => (world.pads & (1 << index)) !== 0 && Math.hypot(x - at.x, z - at.z) < 14,
       );
-      const wanted = robot.fuel < 45 ? ARENA_PADS[pad] : undefined;
+      const crate = ARENA_CRATES.findIndex(
+        ([x, z], index) => (world.crates & (1 << index)) !== 0 && Math.hypot(x - at.x, z - at.z) < 16,
+      );
+      const wanted = robot.fuel < 45 ? ARENA_PADS[pad] : robot.item === ArenaItem.None ? ARENA_CRATES[crate] : undefined;
       tx = wanted?.[0] ?? bx - side * 12;
       tz = wanted?.[1] ?? clamp(-bz * 0.5 + (bz >= 0 ? -4 : 4), 14);
       brake = !wanted;
+    }
+    if (robot.magnetTicks > 0) {
+      // The ball comes along, so straight for the goal.
+      tx = goalX;
+      tz = 0;
+      shoot = false;
+      brake = false;
     }
     tx = clamp(tx, ARENA.halfLength - 1.5);
     tz = clamp(tz, ARENA.halfWidth - 1.5);
@@ -140,6 +159,30 @@ export class BotDriver {
       steer,
       jump: shoot && high && robot.grounded && Math.abs(error) < 0.6,
       boost: robot.fuel > 12 && Math.abs(error) < 0.22 && ((shoot && distance > 5) || way > 20),
+      use: false,
     };
+  }
+
+  private wantsItem(world: ArenaWorld, robot: Robot, side: number): boolean {
+    const memory = this.memory[robot.seat] as Memory;
+    const at = robot.body.translation();
+    if (robot.magnetTicks > 0) {
+      // Shoot the ball it holds once the goal is ahead.
+      const toGoal = Math.atan2(at.z, side * ARENA.halfLength - at.x);
+      return Math.abs(at.x * side - ARENA.halfLength) < 17 && Math.abs(wrap(toGoal - robot.yaw)) < 0.25;
+    }
+    if (robot.item === ArenaItem.None) {
+      memory.useTicks = 50 + Math.random() * 200;
+      return false;
+    }
+    memory.useTicks -= 1;
+    if (memory.useTicks > 0) return false;
+    const ball = world.ball.translation();
+    const [dx, dz] = [ball.x - at.x, ball.z - at.z];
+    const distance = Math.hypot(dx, dz) || 1;
+    const facing = (dx * robot.forward.x + dz * robot.forward.z) / distance;
+    if (robot.item === ArenaItem.Magnet) return distance < 7 && facing > 0.6 && robot.forward.x * side > 0.2;
+    if (robot.item === ArenaItem.Glove) return distance < 7 && facing > 0.85 && dx * side > 0;
+    return true;
   }
 }

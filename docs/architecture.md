@@ -17,6 +17,7 @@
 
 - **The game runs on its own.** `apps/arena` calculates the robot football, browsers only draw it. It
   has its own container and network, keeps no data and cannot reach the API, the database or a robot.
-  If it stops, only `/arena` is affected. Matches end when it is restarted.
+  If it stops, only `/arena` is affected. Matches end when it is restarted. A change to the binary
+  format in `packages/shared/src/arena.ts` needs a new `ARENA_VERSION`, open pages then reload once.
 
 Credits and payments are switched off by default and described in [wallet.md](wallet.md).

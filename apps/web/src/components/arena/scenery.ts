@@ -116,7 +116,7 @@ function netTexture(): THREE.CanvasTexture {
 }
 
 /** Everything that belongs to the pitch itself. */
-export function pitch(): THREE.Group {
+export function pitch(light: THREE.Material): THREE.Group {
   const group = new THREE.Group();
   const { halfLength: hx, halfWidth: hz, corner: c, goalHalfWidth: gw, goalHeight: gh, goalDepth: gd, rampSize } = ARENA;
   const mat = mesh(new THREE.PlaneGeometry(78, 50), new THREE.MeshStandardMaterial({ map: matTexture(), roughness: 0.82 }), 0, 0, 0, false);
@@ -154,7 +154,9 @@ export function pitch(): THREE.Group {
     part.rotation.y = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
     part.add(mesh(new THREE.PlaneGeometry(length, height - from), glass, 0, (height + from) / 2, 0, false));
     part.add(mesh(new THREE.BoxGeometry(length + 0.3, 0.3, 0.3), rail, 0, height, 0));
+    part.add(mesh(new THREE.BoxGeometry(length + 0.2, 0.14, 0.4), light, 0, height + 0.2, 0, false));
     if (withRamp) {
+      part.add(mesh(new THREE.BoxGeometry(length + 0.2, 0.1, 0.1), light, 0, 0.3, 0.05, false));
       part.add(mesh(new THREE.BoxGeometry(length + 0.3, 0.3, 0.3), rail, 0, 0.12, 0.2));
       const taper = (z: number) => (Math.abs(z) < gw + 1 ? rampSize * 1.6 : 0);
       const half = length / 2;
@@ -210,9 +212,9 @@ export function pitch(): THREE.Group {
     const roof = mesh(new THREE.PlaneGeometry(gd, gw * 2), net(gd, gw * 2), side * (hx + gd / 2), gh, 0, false);
     roof.rotation.x = Math.PI / 2;
     group.add(roof);
-    const light = new THREE.PointLight(color, 90, 22, 1.8);
-    light.position.set(side * (hx + 2.5), 3.4, 0);
-    group.add(light);
+    const glow = new THREE.PointLight(color, 90, 22, 1.8);
+    glow.position.set(side * (hx + 2.5), 3.4, 0);
+    group.add(glow);
   }
   return group;
 }
@@ -414,11 +416,11 @@ export function workshop(): { group: THREE.Group; monitor: Monitor } {
     group.add(item);
   };
   group.add(monitor.group);
-  put(mug(), 55, -34, -0.7, 1.05);
-  put(duck(), -51, -31, -0.65, 1.15);
+  put(mug(), 60, -36, -0.7, 1.05);
+  put(duck(), -55, -36, -0.65, 1.25);
   put(books(), -66, -68, 0.35, 1.3);
-  put(board(), 62, 9, -1.35);
-  put(screwdriver(), -57, 14, 1.25);
+  put(board(), 66, 9, -1.35);
+  put(screwdriver(), -60, 14, 1.25);
 
   // Pencil, resting in front of the pitch.
   const pencil = new THREE.Group();
@@ -431,7 +433,7 @@ export function workshop(): { group: THREE.Group; monitor: Monitor } {
   ];
   pencil.add(...lead);
   pencil.rotation.set(0, 0.12, Math.PI / 2 + 0.001);
-  pencil.position.set(-12, 1, 31);
+  pencil.position.set(-12, 1, 36);
   group.add(pencil);
 
   // Loose nuts and screws.
@@ -453,14 +455,14 @@ export function workshop(): { group: THREE.Group; monitor: Monitor } {
   const steel = standard('#c2c6ce', 0.28, 0.95);
   for (const [index, [x, z]] of (
     [
-      [22, 30],
-      [27, 33],
-      [24.5, 36],
-      [-42, 29],
-      [44, -20],
-      [-38, -36],
-      [33, -38],
-      [36, -34],
+      [22, 34],
+      [27, 36],
+      [24.5, 39],
+      [-48, 32],
+      [50, -22],
+      [-36, -36],
+      [35, -39],
+      [38, -35],
     ] as const
   ).entries()) {
     const item = mesh(nut, index % 3 === 0 ? brass : steel, x, 0, z);
