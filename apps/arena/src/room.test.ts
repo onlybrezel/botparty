@@ -18,11 +18,12 @@ import { ArenaWorld, NO_INPUT } from './world.js';
 
 before(() => ArenaWorld.load());
 
-function guest(name = 'Test') {
+function guest(name = 'Test', member = false) {
   const messages: ArenaServerMessage[] = [];
   const snapshots: Uint8Array[] = [];
   const entry: Guest = {
     name,
+    member,
     send: (message) => void messages.push(message),
     sendSnapshot: (bytes) => void snapshots.push(bytes),
   };
@@ -73,6 +74,25 @@ test('people fill both teams evenly and hand their robot back', () => {
   room.exit(people[0]!.entry);
   assert.equal(room.freeSeats, 1);
   assert.equal(room.sit(people[6]!.entry), true);
+  room.close();
+});
+
+test('everybody sees who plays and what is said', () => {
+  const room = new Room(1);
+  const [anna, viewer] = [guest('anna', true), guest()];
+  room.enter(viewer.entry);
+  room.enter(anna.entry);
+  room.say(anna.entry, 0);
+  room.sit(anna.entry);
+  const players = viewer.messages.findLast((message) => message.t === 'players')!.players;
+  assert.deepEqual(players[0], { seat: 0, name: 'anna', bot: false, member: true, goals: 0, wrecks: 0 });
+  assert.equal(players[1]!.bot, true);
+  const said = () => viewer.messages.filter((message) => message.t === 'say');
+  for (const phrase of [99, -1, 0.5, 'x' as unknown as number, 1, 2]) room.say(anna.entry, phrase);
+  assert.deepEqual(said(), [{ t: 'say', seat: 0, phrase: 1 }], 'only known phrases, one at a time, only from players');
+  for (let tick = 0; tick < 1.5 * ARENA.tickRate; tick += 1) room.step();
+  room.say(anna.entry, 2);
+  assert.equal(said().length, 2);
   room.close();
 });
 

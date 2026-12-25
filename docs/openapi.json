@@ -3069,6 +3069,26 @@
         ]
       }
     },
+    "/arena/ticket": {
+      "post": {
+        "operationId": "ArenaController_ticket",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get a ticket to enter the robot football under the own name, valid for one minute",
+        "tags": [
+          "arena"
+        ]
+      }
+    },
     "/controls/robot/{robotId}": {
       "get": {
         "operationId": "ControlsController_getPublicButtons",

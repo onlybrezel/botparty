@@ -1,4 +1,4 @@
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage } from 'node:http';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   ARENA,
@@ -30,13 +30,23 @@ function openRoom(): Room {
 }
 
 class Connection implements Guest {
-  readonly name = `${NAMES[nextName++ % NAMES.length]} ${10 + Math.floor(Math.random() * 90)}`;
+  readonly name: string;
+  readonly member: boolean;
   room: Room;
   alive = true;
   private messages = 0;
 
-  constructor(private readonly socket: WebSocket) {
-    this.room = rooms.find((room) => room.freeSeats > 0) ?? rooms[0] ?? openRoom();
+  constructor(
+    private readonly socket: WebSocket,
+    request: IncomingMessage,
+  ) {
+    // Only nginx can reach this server. It sets the header after the API confirmed the account.
+    const account = String(request.headers['x-arena-name'] ?? '');
+    this.member = /^[\w-]{1,32}$/.test(account);
+    this.name = this.member ? account : `${NAMES[nextName++ % NAMES.length]} ${10 + Math.floor(Math.random() * 90)}`;
+    const match = Number(new URL(request.url ?? '/', 'http://arena').searchParams.get('match'));
+    this.room =
+      rooms.find((room) => room.id === match) ?? rooms.find((room) => room.freeSeats > 0) ?? rooms[0] ?? openRoom();
     this.room.enter(this);
     socket.on('pong', () => (this.alive = true));
     socket.on('error', () => socket.terminate());
@@ -84,6 +94,7 @@ class Connection implements Guest {
     }
     if (message?.t === 'leave') this.room.stand(this);
     if (message?.t === 'join') this.join();
+    if (message?.t === 'say') this.room.say(this, message.phrase);
   }
 
   private join(): void {
@@ -113,8 +124,8 @@ const sockets = new WebSocketServer({
   verifyClient: ({ origin }: { origin: string }) =>
     connections.size < MAX_GUESTS && (ORIGINS.length === 0 || ORIGINS.includes(origin)),
 });
-sockets.on('connection', (socket) => {
-  const connection = new Connection(socket);
+sockets.on('connection', (socket, request) => {
+  const connection = new Connection(socket, request);
   connections.add(connection);
   socket.on('close', () => connections.delete(connection));
 });

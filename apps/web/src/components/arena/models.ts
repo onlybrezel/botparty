@@ -92,6 +92,9 @@ export class RobotModel {
   private readonly antenna = new THREE.Group();
   private readonly label: THREE.Sprite;
   private labelText = '';
+  private labelBot = false;
+  readonly bubble = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+  private speechTime = 0;
   private sway = 0;
   private swaySpeed = 0;
   private lastSpeed = 0;
@@ -188,6 +191,8 @@ export class RobotModel {
     this.label = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
     this.label.scale.set(4.2, 0.79, 1);
     this.label.visible = false;
+    this.bubble.renderOrder = 1;
+    this.bubble.visible = false;
   }
 
   /** The label floats above the robot without turning with it, so it lives in the scene. */
@@ -199,16 +204,19 @@ export class RobotModel {
     return this.labelText !== '';
   }
 
-  setName(name: string, team: ArenaTeam): void {
-    if (name === this.labelText) return;
+  /** People stand out, bots stay in the background. */
+  setName(name: string, team: ArenaTeam, bot: boolean): void {
+    if (name === this.labelText && bot === this.labelBot) return;
     this.labelText = name;
+    this.labelBot = bot;
+    this.label.scale.set(4.2, 0.79, 1).multiplyScalar(bot ? 0.72 : 1);
     this.label.visible = name !== '';
     if (!name) return;
     this.label.material.map?.dispose();
     this.label.material.map = canvasTexture(512, 96, (context) => {
       context.font = '700 52px Figtree, sans-serif';
       const width = Math.min(500, context.measureText(name).width + 76);
-      context.fillStyle = 'rgba(18, 17, 24, 0.72)';
+      context.fillStyle = bot ? 'rgba(18, 17, 24, 0.5)' : 'rgba(18, 17, 24, 0.85)';
       context.beginPath();
       context.roundRect(256 - width / 2, 8, width, 80, 18);
       context.fill();
@@ -216,12 +224,41 @@ export class RobotModel {
       context.beginPath();
       context.roundRect(256 - width / 2 + 16, 28, 12, 40, 6);
       context.fill();
-      context.fillStyle = '#ffffff';
+      context.fillStyle = bot ? 'rgba(255, 255, 255, 0.75)' : '#ffffff';
       context.textAlign = 'center';
       context.textBaseline = 'middle';
-      context.fillText(name, 264, 51);
+      // A long name becomes narrower instead of being cut off.
+      context.fillText(name, 264, 51, 424);
     });
     this.label.material.needsUpdate = true;
+  }
+
+  /** A speech bubble for a few seconds. */
+  say(text: string): void {
+    this.speechTime = 3.5;
+    this.bubble.material.map?.dispose();
+    this.bubble.material.map = canvasTexture(512, 128, (context) => {
+      context.font = '800 60px Figtree, sans-serif';
+      const width = Math.min(500, context.measureText(text).width + 72);
+      context.fillStyle = '#ffffff';
+      context.beginPath();
+      context.roundRect(256 - width / 2, 4, width, 92, 30);
+      context.moveTo(236, 94);
+      context.lineTo(256, 124);
+      context.lineTo(276, 94);
+      context.fill();
+      context.fillStyle = '#15131d';
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.fillText(text, 256, 53, 440);
+    });
+    this.bubble.material.needsUpdate = true;
+  }
+
+  /** Close to the camera a bubble would cover everything. */
+  fitBubble(camera: THREE.Vector3): void {
+    const size = Math.min(1, this.bubble.position.distanceTo(camera) / 18);
+    this.bubble.scale.set(5.2 * size, 1.3 * size, 1);
   }
 
   update(delta: number, speed: number, turn: number, boosting: boolean, ball: THREE.Vector3): void {
@@ -245,6 +282,10 @@ export class RobotModel {
     }
     this.label.position.copy(this.group.position);
     this.label.position.y += 1.3 + 1.5 * this.group.scale.y;
+    this.speechTime = Math.max(0, this.speechTime - delta);
+    this.bubble.visible = this.speechTime > 0 && this.group.visible;
+    this.bubble.position.copy(this.label.position);
+    this.bubble.position.y += this.named ? 1.15 : 0.2;
   }
 }
 

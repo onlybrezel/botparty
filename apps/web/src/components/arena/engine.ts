@@ -6,6 +6,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import {
   ARENA,
+  ARENA_PHRASES,
   ArenaItem,
   ArenaMode,
   ArenaPhase,
@@ -24,6 +25,7 @@ import { Particles, Trail } from './effects';
 import { ballModel, BoostPads, mesh, RobotModel, TEAM_COLORS, TEAM_NAMES } from './models';
 import { Crates, ItemRig, ITEM_COLORS } from './items';
 import { lensPass } from './lens';
+import { whoChanged, type Arrival } from './people';
 import { Replay } from './replay';
 import { pitch, workshop, type Monitor } from './scenery';
 import { ArenaSound } from './sound';
@@ -39,6 +41,10 @@ export interface ArenaHud {
   score: readonly [number, number];
   fuel: number;
   seat: number | null;
+  match: number | null;
+  /** The own name, also while watching. */
+  you: string;
+  member: boolean;
   players: ArenaPlayer[];
   watching: number;
   followBall: boolean;
@@ -59,6 +65,9 @@ export const EMPTY_HUD: ArenaHud = {
   score: [0, 0],
   fuel: 0,
   seat: null,
+  match: null,
+  you: '',
+  member: false,
   players: [],
   watching: 0,
   followBall: false,
@@ -70,7 +79,7 @@ export const EMPTY_HUD: ArenaHud = {
 };
 
 export type ArenaNotice = Extract<ArenaServerMessage, { t: 'goal' | 'full' | 'idle' }>;
-export type ArenaEvent = Extract<ArenaServerMessage, { t: 'wreck' | 'use' }>;
+export type ArenaEvent = Extract<ArenaServerMessage, { t: 'wreck' | 'use' | 'say' }> | Arrival;
 
 export const formatClock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -79,6 +88,9 @@ interface Options {
   canvas: HTMLCanvasElement;
   arrow: HTMLElement;
   muted: boolean;
+  /** From an invite link. */
+  match: string | null;
+  getTicket: () => Promise<string | null>;
   onHud: (hud: ArenaHud) => void;
   onNotice: (notice: ArenaNotice) => void;
   onEvent: (event: ArenaEvent) => void;
@@ -199,7 +211,7 @@ export class ArenaEngine {
       robot.group.position.set(arenaTeamOf(seat) ? 15 : -15, 0.55, (Math.floor(seat / 2) - 1) * 7);
       robot.group.add((this.rigs[seat] as ItemRig).group);
       this.robots.push(robot);
-      this.scene.add(robot.group, robot.nameTag);
+      this.scene.add(robot.group, robot.nameTag, robot.bubble);
     }
 
     if (!small) {
@@ -212,10 +224,11 @@ export class ArenaEngine {
     }
 
     this.controls.onCamera = () => this.toggleCamera();
+    this.controls.onSay = (phrase) => this.say(phrase);
     this.controls.onHidden = () => {
       if (this.hud.seat !== null) this.connection.releaseInput();
     };
-    this.connection = new ArenaConnection(arenaUrl());
+    this.connection = new ArenaConnection(arenaUrl(), options.getTicket, options.match);
     this.connection.onOnline = (online) => this.setHud({ online, ...(online ? {} : { seat: null }) });
     this.connection.onMessage = (message) => this.receive(message);
 
@@ -232,6 +245,15 @@ export class ArenaEngine {
 
   leave(): void {
     this.connection.send({ t: 'leave' });
+  }
+
+  say(phrase: number): void {
+    if (ARENA_PHRASES[phrase]) this.connection.send({ t: 'say', phrase });
+  }
+
+  /** Asks for the own name again. Whoever is playing keeps the robot until the end. */
+  accountChanged(): void {
+    if (this.hud.seat === null) this.connection.reopen();
   }
 
   toggleCamera(): void {
@@ -267,11 +289,19 @@ export class ArenaEngine {
       case 'welcome': {
         this.snapCamera = true;
         this.controls.enabled = message.seat !== null;
-        this.setHud({ seat: message.seat, players: message.players, watching: message.watching });
+        this.setHud({
+          seat: message.seat,
+          match: message.room,
+          you: message.you,
+          member: message.member,
+          players: message.players,
+          watching: message.watching,
+        });
         this.updateNames();
         break;
       }
       case 'players':
+        whoChanged(this.hud.players, message.players).forEach(this.options.onEvent);
         this.setHud({ players: message.players, watching: message.watching });
         this.updateNames();
         break;
@@ -299,6 +329,10 @@ export class ArenaEngine {
         this.options.onEvent(message);
         break;
       }
+      case 'say':
+        this.robots[message.seat]?.say(ARENA_PHRASES[message.phrase] ?? '');
+        this.options.onEvent(message);
+        break;
       case 'use': {
         const at = this.robots[message.seat]?.group.position ?? new THREE.Vector3();
         const color = ITEM_COLORS[message.item];
@@ -339,7 +373,7 @@ export class ArenaEngine {
   private updateNames(): void {
     for (const player of this.hud.players) {
       const own = player.seat === this.hud.seat;
-      this.robots[player.seat]?.setName(own ? '' : player.name, arenaTeamOf(player.seat));
+      this.robots[player.seat]?.setName(own ? '' : player.name, arenaTeamOf(player.seat), player.bot);
     }
   }
 
@@ -375,6 +409,7 @@ export class ArenaEngine {
     if (event === 'goal') this.explodeGoal(this.replay.team);
     this.updateHud();
     this.moveCamera(delta);
+    for (const robot of this.robots) robot.fitBubble(this.camera.position);
     this.pads.update(this.time, delta, frame?.to.pads ?? 0);
     this.crates.update(this.time, delta, frame?.to.crates ?? 0);
     this.strips.update(this.time, delta, mode);

@@ -26,6 +26,7 @@ export class ArenaControls {
   readonly touch = { ...NO_TOUCH };
   enabled = false;
   onCamera: () => void = () => undefined;
+  onSay: (phrase: number) => void = () => undefined;
   /** The page is no longer visible, so no further frame reads the input. */
   onHidden: () => void = () => undefined;
   private readonly held = new Set<string>();
@@ -69,6 +70,8 @@ export class ArenaControls {
   private readonly down = (event: KeyboardEvent) => {
     if (!this.enabled || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
     if (event.code === 'KeyC' && !event.repeat) this.onCamera();
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1];
+    if (digit && !event.repeat) this.onSay(Number(digit) - 1);
     if (!KEYS[event.code]) return;
     event.preventDefault();
     this.held.add(event.code);

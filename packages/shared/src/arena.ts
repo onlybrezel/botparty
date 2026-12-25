@@ -1,7 +1,7 @@
 /** Field sizes and network format of the robot football game. Lengths are in game units. */
 
 /** Goes up with every change to the network format. Pages with another one reload. */
-export const ARENA_VERSION = 2;
+export const ARENA_VERSION = 3;
 
 export const ARENA = {
   halfLength: 32,
@@ -59,25 +59,31 @@ export type ArenaTeam = 0 | 1;
 /** Seats 0, 2, 4 play for team 0, seats 1, 3, 5 for team 1. Team 0 shoots towards +x. */
 export const arenaTeamOf = (seat: number): ArenaTeam => (seat % 2 === 0 ? 0 : 1);
 
+/** What players can say. The game sends only the number, so there is nothing to moderate. */
+export const ARENA_PHRASES = ['Hello!', 'Nice shot!', 'Great save!', 'Pass!', 'Sorry!', 'Good game!'] as const;
+
 export interface ArenaPlayer {
   seat: number;
   name: string;
   bot: boolean;
+  /** Plays under the name of an account. */
+  member: boolean;
   goals: number;
   wrecks: number;
 }
 
 export type ArenaServerMessage =
-  | { t: 'welcome'; version: number; room: number; seat: number | null; players: ArenaPlayer[]; watching: number }
+  | { t: 'welcome'; version: number; room: number; seat: number | null; you: string; member: boolean; players: ArenaPlayer[]; watching: number }
   | { t: 'players'; players: ArenaPlayer[]; watching: number }
   | { t: 'goal'; team: ArenaTeam; name: string; seat: number | null; own: boolean; speed: number }
   | { t: 'hit'; power: number; x: number; y: number; z: number }
   | { t: 'wreck'; seat: number; by: number; x: number; y: number; z: number }
   | { t: 'use'; seat: number; item: ArenaItemValue }
+  | { t: 'say'; seat: number; phrase: number }
   | { t: 'full' }
   | { t: 'idle' };
 
-export type ArenaClientMessage = { t: 'join' } | { t: 'leave' };
+export type ArenaClientMessage = { t: 'join' } | { t: 'leave' } | { t: 'say'; phrase: number };
 
 export interface ArenaInput {
   throttle: number;

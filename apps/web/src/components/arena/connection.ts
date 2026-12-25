@@ -54,9 +54,23 @@ export class ArenaConnection {
   private closed = false;
   private lastInput = '';
   private lastSent = 0;
+  /** The match to come back to after a lost connection. */
+  private match: string | null;
 
-  constructor(private readonly url: string) {
-    this.open();
+  constructor(
+    private readonly url: string,
+    /** Asked before each connection, a ticket is only valid for a minute. */
+    private readonly getTicket: () => Promise<string | null>,
+    match: string | null,
+  ) {
+    this.match = match;
+    void this.open();
+  }
+
+  /** Comes back under another name, after signing in or out. */
+  reopen(): void {
+    this.attempts = -1;
+    this.socket?.close();
   }
 
   send(message: ArenaClientMessage): void {
@@ -108,8 +122,13 @@ export class ArenaConnection {
     this.socket?.close();
   }
 
-  private open(): void {
-    const socket = new WebSocket(this.url);
+  private async open(): Promise<void> {
+    const ticket = await this.getTicket().catch(() => null);
+    if (this.closed) return;
+    const url = new URL(this.url);
+    if (this.match) url.searchParams.set('match', this.match);
+    if (ticket) url.searchParams.set('ticket', ticket);
+    const socket = new WebSocket(url);
     socket.binaryType = 'arraybuffer';
     this.socket = socket;
     socket.onopen = () => {
@@ -122,6 +141,7 @@ export class ArenaConnection {
         const message = JSON.parse(event.data) as ArenaServerMessage;
         if (message.t === 'welcome') {
           this.forget();
+          this.match = String(message.room);
           if (message.version !== ARENA_VERSION) reloadOutdatedPage();
         }
         this.onMessage(message);
@@ -134,7 +154,7 @@ export class ArenaConnection {
       if (this.closed) return;
       this.onOnline(false);
       this.attempts += 1;
-      this.retry = setTimeout(() => this.open(), Math.min(8000, 600 * 2 ** this.attempts));
+      this.retry = setTimeout(() => void this.open(), Math.min(8000, 600 * 2 ** this.attempts));
     };
   }
 

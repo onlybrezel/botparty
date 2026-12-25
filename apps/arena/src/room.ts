@@ -1,5 +1,6 @@
 import {
   ARENA,
+  ARENA_PHRASES,
   ARENA_VERSION,
   ArenaItem,
   ArenaMode,
@@ -27,11 +28,13 @@ const AFTER_MATCH = seconds(9);
 const IDLE_LIMIT = seconds(75);
 /** A browser repeats held keys four times a second. A hidden tab or a lost connection does not. */
 const INPUT_VALID = seconds(1);
+const SAY_PAUSE = seconds(1.5);
 const BOT_NAMES = ['Sprocket', 'Diode', 'Gizmo', 'Rivet', 'Solder', 'Ratchet'];
 
 /** One connected browser. */
 export interface Guest {
   readonly name: string;
+  readonly member: boolean;
   send(message: ArenaServerMessage): void;
   sendSnapshot(bytes: Uint8Array): void;
 }
@@ -43,7 +46,18 @@ interface Seat {
   idleTicks: number;
   /** When the browser last said what is pressed */
   inputTick: number;
+  /** Nothing is said before this moment */
+  quietUntil: number;
 }
+
+const newSeat = (guest: Guest | null = null, tick = 0): Seat => ({
+  guest,
+  goals: 0,
+  wrecks: 0,
+  idleTicks: 0,
+  inputTick: tick,
+  quietUntil: 0,
+});
 
 export class Room {
   readonly guests = new Set<Guest>();
@@ -51,7 +65,7 @@ export class Room {
   score: [number, number] = [0, 0];
   phase: ArenaPhaseValue = ArenaPhase.Countdown;
   private readonly bots = new BotDriver();
-  private readonly seats = Array.from({ length: ARENA.seats }, (): Seat => ({ guest: null, goals: 0, wrecks: 0, idleTicks: 0, inputTick: 0 }));
+  private readonly seats = Array.from({ length: ARENA.seats }, () => newSeat());
   private tick = 0;
   private phaseTicks = COUNTDOWN;
   private matchTicks = seconds(ARENA.matchSeconds);
@@ -92,7 +106,7 @@ export class Room {
     const free = this.seats.flatMap((seat, index) => (seat.guest ? [] : [index]));
     const index = free.find((entry) => arenaTeamOf(entry) === wanted) ?? free[0];
     if (index === undefined) return false;
-    this.seats[index] = { guest, goals: 0, wrecks: 0, idleTicks: 0, inputTick: this.tick };
+    this.seats[index] = newSeat(guest, this.tick);
     this.welcome(guest);
     this.announce(guest);
     return true;
@@ -101,7 +115,7 @@ export class Room {
   stand(guest: Guest): void {
     const index = this.seatOf(guest);
     if (index === null) return;
-    this.seats[index] = { guest: null, goals: 0, wrecks: 0, idleTicks: 0, inputTick: 0 };
+    this.seats[index] = newSeat();
     if (this.guests.has(guest)) this.welcome(guest);
     this.announce(guest);
   }
@@ -114,6 +128,15 @@ export class Room {
     if (input.throttle !== 0 || input.steer !== 0 || input.jump || input.boost || input.use) seat.idleTicks = 0;
     seat.inputTick = this.tick;
     robot.input = input;
+  }
+
+  say(guest: Guest, phrase: number): void {
+    const index = this.seatOf(guest);
+    const speaker = index === null ? undefined : this.seats[index];
+    if (index === null || !speaker || !Number.isInteger(phrase) || !ARENA_PHRASES[phrase]) return;
+    if (this.tick < speaker.quietUntil) return;
+    speaker.quietUntil = this.tick + SAY_PAUSE;
+    this.broadcast({ t: 'say', seat: index, phrase });
   }
 
   step(): void {
@@ -260,6 +283,7 @@ export class Room {
       seat: index,
       name: this.nameOf(index),
       bot: seat.guest === null,
+      member: seat.guest?.member ?? false,
       goals: seat.goals,
       wrecks: seat.wrecks,
     }));
@@ -275,6 +299,8 @@ export class Room {
       version: ARENA_VERSION,
       room: this.id,
       seat: this.seatOf(guest),
+      you: guest.name,
+      member: guest.member,
       players: this.players(),
       watching: this.watching,
     });

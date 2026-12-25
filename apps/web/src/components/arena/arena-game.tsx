@@ -1,18 +1,27 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUp, Expand, HandFist, Magnet, Maximize, Snowflake, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
-import { ArenaItem, ArenaMode, ArenaPhase, arenaTeamOf, type ArenaItemValue, type ArenaModeValue } from '@botparty/shared/arena';
+import { usePathname } from 'next/navigation';
+import Link from 'next/link';
+import { ArrowUp, Expand, HandFist, Magnet, Maximize, MessageCircle, Snowflake, Users, Volume2, VolumeX, type LucideIcon } from 'lucide-react';
+import { ARENA, ARENA_PHRASES, ArenaItem, ArenaMode, ArenaPhase, arenaTeamOf, type ArenaItemValue, type ArenaModeValue } from '@botparty/shared/arena';
 import { Button } from '@/components/ui/button';
+import { api } from '@/lib/api';
+import { loginPath } from '@/lib/next-path';
+import { useAuth } from '@/lib/store';
 import { ArenaEngine, EMPTY_HUD, formatClock, type ArenaEvent, type ArenaHud, type ArenaNotice } from './engine';
+import { InviteButton } from './invite-button';
 import { ITEM_COLORS } from './items';
 import { TEAM_COLORS, TEAM_NAMES } from './models';
+import { countPeople } from './people';
+import { PlayerList } from './player-list';
 import { MODE_COLORS } from './stage';
 
 const MUTED_KEY = 'botparty.arena.muted';
 const panel = 'rounded-lg bg-[#15131d]/85 text-white';
 const outlined = '[text-shadow:0_4px_24px_rgb(0_0_0/0.65)]';
 const BOOST_COLOR = '#48ff8e';
+const NAME_COLORS = ['#b79bff', '#ffb867'] as const;
 
 const ITEMS: Partial<Record<ArenaItemValue, { name: string; Icon: LucideIcon }>> = {
   [ArenaItem.Magnet]: { name: 'Magnet', Icon: Magnet },
@@ -27,6 +36,7 @@ const MODES: Partial<Record<ArenaModeValue, string>> = {
 };
 
 type FeedEntry = ArenaEvent & { id: number };
+type Open = 'players' | 'chat' | null;
 type Goal = Extract<ArenaNotice, { t: 'goal' }>;
 
 function readMuted(): boolean {
@@ -141,10 +151,14 @@ export default function ArenaGame() {
   const [failed, setFailed] = useState(false);
   const [muted, setMuted] = useState(readMuted);
   const [showKeys, setShowKeys] = useState(true);
+  const [open, setOpen] = useState<Open>(null);
   const initialMuted = useRef(muted);
+  const { hasHydrated, userId } = useAuth();
+  const pathname = usePathname();
 
   useEffect(() => {
-    if (!canvas.current || !arrow.current) return;
+    // First it must be known who is here, for the name in the game.
+    if (!hasHydrated || !canvas.current || !arrow.current) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let feedId = 0;
     const feedTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -153,6 +167,8 @@ export default function ArenaGame() {
         canvas: canvas.current,
         arrow: arrow.current,
         muted: initialMuted.current,
+        match: new URLSearchParams(window.location.search).get('match'),
+        getTicket: async () => (useAuth.getState().userId ? (await api.arena.ticket()).ticket : null),
         onHud: setHud,
         onNotice: (next) => {
           setNotice(next);
@@ -180,11 +196,20 @@ export default function ArenaGame() {
       engine.current?.dispose();
       engine.current = null;
     };
-  }, []);
+  }, [hasHydrated]);
 
   const playing = hud.seat !== null;
+  const nameIsOld = hud.online && hud.you !== '' && hud.member !== (userId !== null);
+  const triedFor = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    // Signed in or out meanwhile. Only once: without the API the name stays a guest's.
+    if (!nameIsOld || playing || triedFor.current === userId) return;
+    triedFor.current = userId;
+    engine.current?.accountChanged();
+  }, [nameIsOld, playing, userId]);
   useEffect(() => {
     if (!playing) return;
+    setOpen(null);
     setShowKeys(true);
     const timer = setTimeout(() => setShowKeys(false), 12_000);
     // The page must not move under the thumbs.
@@ -234,9 +259,11 @@ export default function ArenaGame() {
   const itemAction = hud.holding ? 'Shoot' : held?.name;
   const itemColor = held ? ITEM_COLORS[hud.item as keyof typeof ITEM_COLORS] : undefined;
   const mode = MODES[hud.mode];
+  // Who plays against whom is shown once, before the first kick-off.
+  const kickOff = playing && open === null && !hud.overtime && hud.score[0] + hud.score[1] === 0 && hud.matchSeconds >= ARENA.matchSeconds;
   const nameOf = (seat: number) => (seat === hud.seat ? 'You' : (hud.players.find((player) => player.seat === seat)?.name ?? ''));
   const nameTag = (seat: number) => (
-    <span className="max-w-28 truncate font-bold" style={{ color: arenaTeamOf(seat) === 0 ? '#b79bff' : '#ffb867' }}>
+    <span className="max-w-28 truncate font-bold" style={{ color: NAME_COLORS[arenaTeamOf(seat)] }}>
       {nameOf(seat)}
     </span>
   );
@@ -274,12 +301,20 @@ export default function ArenaGame() {
         ) : null}
       </div>
 
-      <ul className="pointer-events-none absolute right-3 top-[4.25rem] flex flex-col items-end gap-1.5 text-sm max-sm:top-[8.25rem] max-sm:[&>li:nth-last-child(n+3)]:hidden">
+      <ul className="pointer-events-none absolute right-3 top-[4.25rem] flex flex-col items-end gap-1.5 text-sm max-sm:top-[8.25rem] [@media(max-height:30rem)]:pointer-coarse:right-52 max-sm:[&>li:nth-last-child(n+3)]:hidden">
         {hud.replay
           ? null
           : feed.map((entry) => (
               <li key={entry.id} className={`${panel} flex items-center gap-1.5 px-2.5 py-1`}>
-                {entry.t === 'wreck' ? (
+                {entry.t === 'say' ? (
+                  <>
+                    {nameTag(entry.seat)} {ARENA_PHRASES[entry.phrase]}
+                  </>
+                ) : 'name' in entry ? (
+                  <>
+                    <span className="max-w-28 truncate font-bold" style={{ color: NAME_COLORS[arenaTeamOf(entry.seat)] }}>{entry.name}</span> {entry.t}
+                  </>
+                ) : entry.t === 'wreck' ? (
                   <>
                     {nameTag(entry.by)} wrecked {entry.seat === hud.seat ? <span className="font-bold">you</span> : nameTag(entry.seat)}
                   </>
@@ -303,13 +338,60 @@ export default function ArenaGame() {
       </div>
 
       {playing ? (
-        <div className="absolute left-3 top-3 flex gap-2 max-sm:top-20">
+        <div className="absolute left-3 top-3 flex gap-2 max-[56rem]:top-20">
           <Button variant="secondary" className="h-11" onClick={() => engine.current?.leave()}>
             Leave
           </Button>
           <button type="button" className={`${panel} h-11 px-3 text-sm font-semibold hover:bg-[#2b2838]`} onClick={() => engine.current?.toggleCamera()}>
             {hud.followBall ? 'Camera: ball' : 'Camera: robot'}
           </button>
+          <button
+            type="button"
+            className={iconButton}
+            aria-label="Players"
+            aria-expanded={open === 'players'}
+            onClick={() => setOpen(open === 'players' ? null : 'players')}
+          >
+            <Users aria-hidden className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            className={iconButton}
+            aria-label="Say something"
+            aria-expanded={open === 'chat'}
+            onClick={() => setOpen(open === 'chat' ? null : 'chat')}
+          >
+            <MessageCircle aria-hidden className="h-5 w-5" />
+          </button>
+        </div>
+      ) : null}
+
+      {playing && open === 'players' ? (
+        <div className={`${panel} absolute left-3 top-[4.25rem] z-10 w-80 max-w-[calc(100%-1.5rem)] px-4 py-3 max-[56rem]:top-[8.25rem] [@media(max-height:30rem)]:max-[56rem]:left-[21rem] [@media(max-height:30rem)]:max-[56rem]:top-20`}>
+          <PlayerList players={hud.players} seat={hud.seat} />
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-white/75">{countPeople(hud.players, hud.watching)}</p>
+            <InviteButton match={hud.match} />
+          </div>
+        </div>
+      ) : playing && open === 'chat' ? (
+        <div className={`${panel} absolute left-3 top-[4.25rem] z-10 grid w-72 max-w-[calc(100%-1.5rem)] grid-cols-2 gap-1.5 p-2 max-[56rem]:top-[8.25rem] [@media(max-height:30rem)]:max-[56rem]:left-[21rem] [@media(max-height:30rem)]:max-[56rem]:top-20`}>
+          {ARENA_PHRASES.map((phrase, index) => (
+            <button
+              key={phrase}
+              type="button"
+              className="flex h-11 items-center gap-2 rounded-md bg-white/10 px-3 text-left text-[15px] font-semibold hover:bg-white/20"
+              onClick={(event) => {
+                engine.current?.say(index);
+                setOpen(null);
+                // Otherwise the space bar would press this button instead of jumping.
+                event.currentTarget.blur();
+              }}
+            >
+              <kbd className="font-sans text-sm font-normal text-white/65 pointer-coarse:hidden">{index + 1}</kbd>
+              {phrase}
+            </button>
+          ))}
         </div>
       ) : null}
 
@@ -320,6 +402,11 @@ export default function ArenaGame() {
           <div className={outlined}>
             {mode ? <p className="text-4xl font-extrabold sm:text-5xl" style={{ color: MODE_COLORS[hud.mode] }}>{mode}</p> : null}
             <p className="text-8xl font-extrabold tabular-nums">{Math.max(1, hud.seconds)}</p>
+            {kickOff ? (
+              <div className={`${panel} mx-auto mt-4 w-80 max-w-full px-4 py-3 [text-shadow:none] [@media(max-height:30rem)]:hidden`}>
+                <PlayerList players={hud.players} seat={hud.seat} />
+              </div>
+            ) : null}
           </div>
         ) : hud.replay ? null : notice?.t === 'goal' ? (
           <div className={outlined}>
@@ -348,6 +435,7 @@ export default function ArenaGame() {
                     <span className="h-4 w-1.5 rounded-full" style={{ background: TEAM_COLORS[arenaTeamOf(player.seat)] }} />
                     <span className={player.seat === hud.seat ? 'font-bold' : ''}>
                       {player.seat === hud.seat ? 'You' : player.name}
+                      {player.bot ? <span className="ml-2 text-sm text-white/65">Bot</span> : null}
                     </span>
                     <span className="ml-auto tabular-nums">{player.goals === 1 ? '1 goal' : `${player.goals} goals`}</span>
                     <span className="w-20 text-right tabular-nums text-white/75">{player.wrecks === 1 ? '1 wreck' : `${player.wrecks} wrecks`}</span>
@@ -360,7 +448,7 @@ export default function ArenaGame() {
       </div>
 
       {hud.replay ? (
-        <div className={`pointer-events-none absolute inset-x-0 px-5 sm:px-7 ${outlined} ${playing ? 'bottom-[14%]' : 'bottom-44 max-sm:bottom-60'}`}>
+        <div className={`pointer-events-none absolute inset-x-0 px-5 sm:px-7 ${outlined} ${playing ? 'bottom-[14%]' : 'bottom-44 max-sm:bottom-80'}`}>
           <p className="text-4xl font-extrabold sm:text-5xl">Replay</p>
           {goal ? (
             <p className="mt-1 text-lg font-semibold">
@@ -402,11 +490,12 @@ export default function ArenaGame() {
               <span><Key>Shift</Key> Boost</span>
               <span><Key>E</Key> Use item</span>
               <span><Key>C</Key> Camera</span>
+              <span><Key>1</Key> to <Key>{ARENA_PHRASES.length}</Key> Say something</span>
             </p>
           ) : null}
-          <div className="safe-pb absolute inset-x-0 bottom-4 hidden items-end justify-between px-5 pointer-coarse:flex">
+          <div className="safe-pb pointer-events-none absolute inset-x-0 bottom-4 hidden *:pointer-events-auto items-end justify-between px-5 pointer-coarse:flex">
             <Stick onMove={(x, y) => touch({ x, y })} />
-            <div className="relative h-[13.75rem] w-44">
+            <div className="!pointer-events-none relative h-[13.75rem] w-44 *:pointer-events-auto">
               <HoldButton label="Boost" onHold={(boost) => touch({ boost })} className="absolute bottom-0 left-0 h-[5.5rem] w-[5.5rem] bg-[#1d8a4e]/90">
                 <BoostRing fuel={hud.fuel} className="absolute inset-0 h-full w-full" />
                 <span className="relative">Boost</span>
@@ -426,16 +515,37 @@ export default function ArenaGame() {
         </div>
       ) : (
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#15131d]/90 to-transparent px-5 pb-6 pt-16 sm:px-7">
-          <div className="mx-auto flex max-w-[86rem] flex-wrap items-end justify-between gap-4">
+          <div className="mx-auto flex max-w-[86rem] flex-wrap items-end justify-between gap-4 [@media(max-height:30rem)]:sm:flex-nowrap">
             <div>
               <h1 className="text-3xl font-extrabold">Robot football</h1>
-              <p className="mt-1 max-w-lg text-[15px] text-white/85">
+              <p className="mt-1 max-w-lg text-[15px] text-white/85 max-sm:hidden [@media(max-height:30rem)]:hidden">
                 Three against three on a workbench, with boost, power-ups and wrecks. Take over a robot, bots play the rest.
               </p>
+              {hud.you ? (
+                <p className="mt-2 text-[15px]">
+                  You play as <strong>{hud.you}</strong>.{' '}
+                  {userId ? null : (
+                    <Link href={loginPath(hud.match === null ? pathname : `${pathname}?match=${hud.match}`)} className="underline">
+                      Sign in to use your name
+                    </Link>
+                  )}
+                </p>
+              ) : null}
             </div>
-            <Button className="h-12 px-7 text-base" disabled={!hud.online} onClick={() => engine.current?.join()}>
-              Play
-            </Button>
+            <div className="w-full max-w-sm">
+              {hud.players.length > 0 && hud.phase !== ArenaPhase.Ended ? (
+                <div className="mb-3 max-[30rem]:text-sm">
+                  <PlayerList players={hud.players} seat={null} />
+                  <p className="mt-1.5 text-sm text-white/75">{countPeople(hud.players, hud.watching)}</p>
+                </div>
+              ) : null}
+              <div className="flex gap-2">
+                <Button className="h-12 flex-1 px-7 text-base" disabled={!hud.online} onClick={() => engine.current?.join()}>
+                  Play
+                </Button>
+                <InviteButton match={hud.match} />
+              </div>
+            </div>
           </div>
         </div>
       )}

@@ -1,4 +1,5 @@
 import { test, expect } from './support/fixtures';
+import { askForArenaTicket } from './support/robot';
 
 test('home page lists robots and finds them by name', async ({ page }) => {
   await page.goto('/');
@@ -58,4 +59,43 @@ test('robot football is linked and gives a visitor a robot', async ({ page }) =>
       }),
   );
   expect(answer.seat).toBeGreaterThanOrEqual(0);
+});
+
+test('robot football shows the name of the account and what players say', async ({ page }) => {
+  await page.goto('/');
+  const answer = await page.evaluate(async (ticket) => {
+    type Message = { t: string; you: string; member: boolean; seat: number | null; room: number; phrase: number; players: { seat: number; name: string }[] };
+    const enter = async (query: string) => {
+      const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/arena/ws?${query}`);
+      const messages: Message[] = [];
+      socket.onmessage = ({ data }) => void (typeof data === 'string' && messages.push(JSON.parse(data) as Message));
+      const wait = async (matches: (message: Message) => boolean) => {
+        for (let tries = 0; tries < 100; tries += 1) {
+          const found = messages.find(matches);
+          if (found) return found;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        throw new Error(`Not received, only ${JSON.stringify(messages)}`);
+      };
+      const welcome = await wait((message) => message.t === 'welcome');
+      return { socket, wait, welcome };
+    };
+    const member = await enter(`ticket=${ticket}`);
+    const guest = await enter(`match=${member.welcome.room}&ticket=wrong`);
+    member.socket.send(JSON.stringify({ t: 'join' }));
+    const { seat } = await member.wait((message) => message.t === 'welcome' && message.seat !== null);
+    member.socket.send(JSON.stringify({ t: 'say', phrase: 1 }));
+    const said = await guest.wait((message) => message.t === 'say' && message.seat === seat);
+    const list = await guest.wait((message) => message.players?.some((player) => player.seat === seat && player.name === 'e2e_viewer'));
+    member.socket.close();
+    guest.socket.close();
+    return {
+      member: [member.welcome.you, member.welcome.member],
+      guest: guest.welcome.member,
+      sameMatch: guest.welcome.room === member.welcome.room,
+      phrase: said.phrase,
+      listed: list.t,
+    };
+  }, await askForArenaTicket('viewer'));
+  expect(answer).toEqual({ member: ['e2e_viewer', true], guest: false, sameMatch: true, phrase: 1, listed: 'players' });
 });
