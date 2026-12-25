@@ -221,6 +221,23 @@ describe('RobotView', () => {
     expect(stored).not.toContain('rude');
   });
 
+  it('drops a single removed message and keeps the others of that person', async () => {
+    await openRoom();
+    const now = Date.now();
+    const said = (content: string, timestamp: number) => ({ userId: 'u9', username: 'u9', content, timestamp });
+    FakeSocket.last.receive('chat:message', said('fine', now - 1_000));
+    FakeSocket.last.receive('chat:message', said('rude', now));
+    await waitFor(() => expect(window.localStorage.getItem(`botparty.chat.${robot.id}`)).toContain('rude'), {
+      timeout: 2_000,
+    });
+    FakeSocket.last.receive('chat:message-removed', { id: 'm1', userId: 'u9', clientMessageId: null, timestamp: now });
+    expect(screen.queryByText('rude')).not.toBeInTheDocument();
+    expect(screen.getByText('fine')).toBeInTheDocument();
+    const stored = window.localStorage.getItem(`botparty.chat.${robot.id}`);
+    expect(stored).toContain('fine');
+    expect(stored).not.toContain('rude');
+  });
+
   it('joins the queue once by itself after signing in to drive', async () => {
     mocks.search = 'drive=1';
     await openRoom();

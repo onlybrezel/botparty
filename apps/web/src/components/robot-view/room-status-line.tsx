@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { buttonVariants } from '@/components/ui/button';
-import { formatCountdown } from './controls';
+import { formatCountdown } from '@/lib/utils';
 import type { RoomAction, RoomStatus } from './room-status';
 
 type Props = {

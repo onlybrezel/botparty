@@ -28,7 +28,7 @@ type RobotWsEventHandlerParams = {
   onOwnTurnEnded: () => void;
   onAccessLost: () => void;
   onJoined: () => void;
-  onChatRemoved: (userId: string) => void;
+  onChatRemoved: (isRemoved: (message: ChatMsg) => boolean) => void;
   setViewers: Dispatch<SetStateAction<Viewer[]>>;
   setMessages: Dispatch<SetStateAction<ChatMsg[]>>;
   setChatHistoryCursor: Dispatch<SetStateAction<number | null>>;
@@ -192,7 +192,16 @@ export function createRobotWsEventHandler(params: RobotWsEventHandlerParams) {
         break;
       }
       case 'chat:removed':
-        if (typeof data['userId'] === 'string') params.onChatRemoved(data['userId']);
+        params.onChatRemoved((message) => message.userId === data['userId']);
+        break;
+      case 'chat:message-removed':
+        params.onChatRemoved((message) => {
+          if (message.id) return message.id === data['id'];
+          if (message.userId !== data['userId']) return false;
+          return message.clientMessageId && data['clientMessageId']
+            ? message.clientMessageId === data['clientMessageId']
+            : message.timestamp === data['timestamp'];
+        });
         break;
       case 'chat:system': {
         const content = data['message'];

@@ -107,8 +107,8 @@ export function useRoomChat({
 
   /** Also from the browser, where the next save may never happen when the page is left now. */
   const removeFrom = useCallback(
-    (userId: string) => {
-      const others = (entries: ChatMsg[]) => entries.filter((message) => message.userId !== userId);
+    (isRemoved: (message: ChatMsg) => boolean) => {
+      const others = (entries: ChatMsg[]) => entries.filter((message) => !isRemoved(message));
       setMessages(others);
       saveStoredChatMessages(robotId, others(loadStoredChatMessages(robotId)));
     },

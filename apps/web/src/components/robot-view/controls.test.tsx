@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { ControlKey, SliderControl, XYPadControl, formatCountdown } from './controls';
+import { ControlKey, SliderControl, XYPadControl } from './controls';
+import { formatCountdown } from '@/lib/utils';
 
 describe('robot-view controls', () => {
   it('fires press and release handlers for control keys', () => {
