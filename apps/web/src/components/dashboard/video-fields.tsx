@@ -93,13 +93,13 @@ export function VideoFields({
           error={errors.onlyCamera}
           hint={
             only
-              ? `Viewers see only ${only.label} and cannot switch. It has the USB connection and the upload to itself.`
-              : 'Viewers can switch and see two at once. The cameras share the USB connection, the processor and the upload.'
+              ? `Viewers see only ${only.label} and cannot switch. The robot has more power and upload left for it.`
+              : 'Viewers can switch and see two at once. The cameras share the processor, the upload and usually the USB connection.'
           }
           below={
             tooLarge ? (
               <p role="status" className={WARNING}>
-                Several large pictures often do not fit through one USB connection, and most of them can get
+                Several large pictures often do not fit through one USB connection, and many of them can get
                 lost. Choose Smooth for all cameras but one, or send only one camera.
               </p>
             ) : null

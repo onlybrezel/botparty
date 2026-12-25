@@ -52,6 +52,22 @@ describe('video settings', () => {
     expect(screen.queryByLabelText('Picture from Front')).toBeNull();
   });
 
+  it('asks only for the picture when there is one camera', () => {
+    show([front], { pictures: { front: 'SHARP' } });
+    expect(screen.getAllByRole('combobox')).toEqual([screen.getByLabelText('Picture')]);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('has one choice for each of four cameras', () => {
+    const arm = { ...front, id: 'arm', label: 'Arm' };
+    const top = { ...front, id: 'top', label: 'Top' };
+    const onChange = show([front, rear, arm, top], { pictures: { front: 'SHARP', rear: 'SMOOTH' } });
+    expect(screen.getAllByLabelText(/^Picture from/)).toHaveLength(4);
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Picture from Top'), { target: { value: 'DATA_SAVER' } });
+    expect(onChange).toHaveBeenCalledWith({ pictures: { front: 'SHARP', rear: 'SMOOTH', top: 'DATA_SAVER' } });
+  });
+
   it('asks for an update when the robot does not report its cameras', () => {
     show(undefined);
     expect(screen.getByText(/Update the robot/)).toBeInTheDocument();
