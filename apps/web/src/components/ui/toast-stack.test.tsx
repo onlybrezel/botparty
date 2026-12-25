@@ -24,12 +24,11 @@ describe('ToastStack', () => {
     vi.useFakeTimers();
     const view = render(<ToastStack />);
 
-    act(() => {
-      pushToast('Profile updated.', 'success');
-      pushToast('Profile updated.', 'success');
-    });
+    act(() => pushToast('Profile updated.', 'success'));
+    const shown = screen.getByRole('status');
+    act(() => pushToast('Profile updated.', 'success'));
 
-    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expect(screen.getByRole('status')).toBe(shown);
 
     view.unmount();
     vi.clearAllTimers();

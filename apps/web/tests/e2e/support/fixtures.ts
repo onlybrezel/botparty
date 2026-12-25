@@ -21,6 +21,8 @@ export function monitorBrowserIssues(page: Page): BrowserIssueMonitor {
   const environmentConsoleWarnings = [
     // Firefox says this when the next navigation cancels a script. Real failures arrive as requestfailed or HTTP errors.
     /Loading failed for the <script> with source/,
+    // Firefox says this about the site font when the computer is busy and the page takes a few seconds.
+    /woff2.* preloaded with link preload was not used within a few seconds/,
     // Firefox reports the intentional legacy fallback when strict-dynamic is present.
     /Content-Security-Policy: Ignoring .*'self'.*strict-dynamic.*specified/i,
     // The isolated Docker proxy uses HTTP; production requires HTTPS for auth cookies.

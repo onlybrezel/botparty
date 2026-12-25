@@ -42,7 +42,8 @@ export function ToastStack() {
         const Icon = config.icon;
         return (
           <div
-            key={toast.id}
+            // The same message again stays where it is.
+            key={`${toast.kind} ${toast.message}`}
             ref={fadeAway}
             role={toast.kind === 'error' ? 'alert' : 'status'}
             aria-atomic="true"
