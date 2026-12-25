@@ -321,10 +321,12 @@ export class ArenaEngine {
     const side = team === 0 ? 1 : -1;
     const at = new THREE.Vector3(side * (ARENA.halfLength + 1), 2.5, this.nearGoal(team).z);
     const color = TEAM_COLORS[team];
+    // Close to the goal a full blast would only be a white picture.
+    const near = Math.min(1, at.distanceTo(this.camera.position) / 26);
     this.particles.confetti(at, color, 240);
-    this.particles.burst(at, ['#ffffff', color, '#ffe28a'], 110, 34);
-    this.blasts.add(at, color, 17, 1);
-    this.blasts.add(at, '#ffffff', 8, 0.5);
+    this.particles.burst(at, ['#ffffff', color, '#ffe28a'], Math.round(110 * near), 34);
+    this.blasts.add(at, color, 17 * near, 1);
+    if (near === 1) this.blasts.add(at, '#ffffff', 8, 0.5);
     this.strips.goal(team);
     this.crowd.cheer(team, 1.5);
     this.shake = 1;
