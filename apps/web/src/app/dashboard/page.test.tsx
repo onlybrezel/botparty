@@ -84,9 +84,10 @@ describe('dashboard', () => {
     render(<DashboardPage />);
     const rows = await screen.findAllByRole('listitem');
     expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringMatching(/^ZippyPasswordIn use4viewersOpen room$/),
-      expect.stringMatching(/^AsleepEveryoneOffline0viewersOpen room$/),
+      expect.stringMatching(/^ZZippyPasswordIn use4viewersSettingsOpen room$/),
+      expect.stringMatching(/^AAsleepEveryoneOffline0viewersSettingsOpen room$/),
     ]);
+    expect(screen.getByRole('link', { name: 'Settings of Zippy' })).toHaveAttribute('href', '/dashboard?robot=2');
   });
 
   it('shows the message from the server when loading fails', async () => {
@@ -157,6 +158,21 @@ describe('robot page', () => {
     expect(screen.getByText(/^Last online 2 hours ago/)).toBeInTheDocument();
     expect(screen.getByText('sudo botparty-robot check')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Connect it' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['PRIVATE', 'PASSWORD', 'Make public', 'PUBLIC', 'PASSWORD'],
+    ['PRIVATE', 'LINK_ONLY', 'Make public', 'UNLISTED', 'LINK_ONLY'],
+    ['PRIVATE', 'ALLOWED_USERS', 'Make public', 'UNLISTED', 'ALLOWED_USERS'],
+    ['PRIVATE', 'OPEN', 'Make public', 'PUBLIC', 'OPEN'],
+    ['PUBLIC', 'PASSWORD', 'Make private', 'PRIVATE', 'PASSWORD'],
+    ['UNLISTED', 'ALLOWED_USERS', 'Make private', 'PRIVATE', 'ALLOWED_USERS'],
+    ['UNLISTED', 'OPEN', 'Make private', 'PRIVATE', 'LINK_ONLY'],
+  ] as const)('%s with %s: %s keeps who may enter', async (visibility, accessMode, button, nextVisibility, nextMode) => {
+    await show(robot({ goLive: ready, visibility: RobotVisibility[visibility], accessMode: RobotAccessMode[accessMode] }));
+    fireEvent.click(screen.getByRole('button', { name: button }));
+    await waitFor(() => expect(updates()).toHaveLength(1));
+    expect(updates()[0]).toMatchObject({ visibility: nextVisibility, accessMode: nextMode });
   });
 
   it('names the missing steps when saving would make the robot public', async () => {

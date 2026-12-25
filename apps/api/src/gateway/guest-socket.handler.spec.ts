@@ -1,4 +1,4 @@
-import { GuestSocketHandler } from './guest-socket.handler';
+import { GuestSocketHandler, MAX_GUEST_SOCKETS_PER_IP } from './guest-socket.handler';
 
 describe('GuestSocketHandler', () => {
   let handler: GuestSocketHandler;
@@ -8,7 +8,7 @@ describe('GuestSocketHandler', () => {
   });
 
   it('limits guest sockets per IP and frees capacity after unregister', () => {
-    for (let index = 0; index < 5; index += 1) {
+    for (let index = 0; index < MAX_GUEST_SOCKETS_PER_IP; index += 1) {
       expect(handler.canJoin({ remoteIp: '203.0.113.10' })).toBe(true);
       handler.register({ id: `guest-${index}`, remoteIp: '203.0.113.10' });
     }

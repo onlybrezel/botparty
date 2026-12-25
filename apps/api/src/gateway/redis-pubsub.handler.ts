@@ -1,11 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { WS_EVENTS } from '@botparty/shared';
 import type { QueueService } from '../queue/queue.service';
-import { parseJsonRecord } from '../common/json-value';
+import { isRecord, parseJsonRecord } from '../common/json-value';
 
 type RedisModerationPayload = { event: string; data?: unknown };
 
-const CHANNEL_PATTERNS = ['queue:*', 'ws:moderation:*'] as const;
+// ./ops.sh update writes here before it replaces the containers.
+const SHUTDOWN_CHANNEL = 'ws:system:shutdown';
+const CHANNEL_PATTERNS = ['queue:*', 'ws:moderation:*', SHUTDOWN_CHANNEL] as const;
 
 interface PubSubSubscriber {
   connect(): Promise<void>;
@@ -23,6 +25,7 @@ export interface RedisPubSubContext {
   broadcastToRoom(robotId: string, event: string, data: unknown): void;
   enforceModerationEvent(robotId: string, payload: RedisModerationPayload): Promise<void>;
   buildModerationSystemMessage(event: string, data: unknown): string | null;
+  announceShutdown(notice: Record<string, unknown>): void;
 }
 
 export class RedisPubSubHandler {
@@ -64,6 +67,12 @@ export class RedisPubSubHandler {
   }
 
   async handlePublishedMessage(channel: string, message: string): Promise<void> {
+    if (channel === SHUTDOWN_CHANNEL) {
+      const notice = parseJsonRecord(message)?.['data'];
+      if (isRecord(notice)) this.ctx.announceShutdown(notice);
+      return;
+    }
+
     if (channel.startsWith('queue:')) {
       await this.handleQueueMessage(channel.slice('queue:'.length));
       return;

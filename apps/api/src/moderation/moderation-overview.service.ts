@@ -2,7 +2,7 @@ import { ForbiddenException, Injectable, StreamableFile } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RecordingAdminService } from './recording-admin.service';
 import { RobotsService } from '../robots/robots.service';
-import { PUBLIC_ROBOT_SELECT, toPublicRobot } from '../robots/robots.service.helpers';
+import { normalizePublicRobotStatus } from '../robots/robot-public-state';
 import type { RobotActionPayload } from '../robots/robots.types';
 import { isStaffRole } from '../common/robot-access';
 
@@ -14,56 +14,45 @@ export class ModerationOverviewService {
     private readonly recordingAdmin: RecordingAdminService,
   ) {}
 
-  async getAdminOverview(requesterId: string, robotId?: string) {
-    const requester = await this.prisma.user.findUnique({ where: { id: requesterId } });
-    if (!requester || !isStaffRole(requester.role)) {
-      throw new ForbiddenException('Access denied');
-    }
-
-    const activeWhere = {
-      isActive: true,
-      ...(robotId ? { robotId } : {}),
-      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
-    };
-
-    const [recentActions, activeRestrictions, robots] = await Promise.all([
+  async getAdminOverview() {
+    const [activeRestrictions, robots] = await Promise.all([
       this.prisma.robotModerationEntry.findMany({
-        ...(robotId ? { where: { robotId } } : {}),
+        where: { isActive: true, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
         orderBy: { createdAt: 'desc' },
         take: 150,
-        include: {
-          robot: { select: { id: true, name: true, slug: true } },
+        select: {
+          id: true,
+          action: true,
+          reason: true,
+          expiresAt: true,
+          robot: { select: { id: true, name: true } },
           user: { select: { id: true, username: true, displayName: true } },
-          moderator: { select: { id: true, username: true } },
-        },
-      }),
-      this.prisma.robotModerationEntry.findMany({
-        where: activeWhere,
-        orderBy: { createdAt: 'desc' },
-        take: 150,
-        include: {
-          robot: { select: { id: true, name: true, slug: true } },
-          user: { select: { id: true, username: true, displayName: true } },
-          moderator: { select: { id: true, username: true } },
         },
       }),
       this.prisma.robot.findMany({
-        ...(robotId ? { where: { id: robotId } } : {}),
         orderBy: { createdAt: 'desc' },
         take: 100,
-        select: PUBLIC_ROBOT_SELECT,
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          description: true,
+          status: true,
+          lastOnlineAt: true,
+          visibility: true,
+          accessMode: true,
+          takenOffline: true,
+          owner: { select: { username: true, displayName: true } },
+        },
       }),
     ]);
 
     return {
-      recentActions,
       activeRestrictions,
-      robots: robots.map((robot) => toPublicRobot(robot)),
-      counts: {
-        bans: activeRestrictions.filter((entry: { action: string }) => entry.action === 'BAN').length,
-        timeouts: activeRestrictions.filter((entry: { action: string }) => entry.action === 'TIMEOUT').length,
-        kicks: activeRestrictions.filter((entry: { action: string }) => entry.action === 'KICK').length,
-      },
+      robots: robots.map(({ lastOnlineAt, ...robot }) => ({
+        ...robot,
+        status: normalizePublicRobotStatus(robot.status, lastOnlineAt),
+      })),
     };
   }
 

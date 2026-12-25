@@ -8,6 +8,7 @@ export interface Restriction {
 
 export interface LiveGateway {
   broadcastToRoom(robotId: string, event: string, data: unknown): void;
+  chatRemoved(userId: string, robotId?: string): void;
   isInRoom(robotId: string, userId: string): boolean;
   getRestriction(robotId: string, userId: string, ip?: string): Promise<Restriction | null>;
   disconnectRobot(robotId: string, reason: string): Promise<void>;
@@ -58,6 +59,11 @@ export class LiveRobots {
   /** Call after switching off, deleting or changing an account: checks its open connections at once. */
   async accountChanged(userId: string): Promise<void> {
     await this.gateway?.accountChanged(userId);
+  }
+
+  /** Call after deleting messages of a person. Without a robot every open room is told. */
+  chatRemoved(userId: string, robotId?: string) {
+    this.gateway?.chatRemoved(userId, robotId);
   }
 
   isRecording(robotId: string): boolean {

@@ -331,4 +331,12 @@ elif [[ -n "$DOMAIN" ]]; then
   say ''
 fi
 say 'Start with: ./ops.sh start'
-if [[ -n "$DOMAIN" ]]; then say "Then open:  https://$DOMAIN"; else say 'Then open:  http://localhost:3000'; fi
+if [[ -n "$DOMAIN" ]]; then
+  say "Then open:  https://$DOMAIN"
+  mkdir -p data
+  say ''
+  say 'For a backup every night at 3, run crontab -e and add this line:'
+  say "  0 3 * * * cd $(printf %q "$PWD") && ./ops.sh backup >> data/backup.log 2>&1"
+else
+  say 'Then open:  http://localhost:3000'
+fi

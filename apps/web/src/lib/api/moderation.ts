@@ -27,6 +27,13 @@ export class ModerationApi {
     });
   }
 
+  async removeChatMessages(data: { userId: string; robotId?: string }) {
+    return this.req<{ removed: number }>('/moderation/chat/remove', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
   async getModerationOverview(robotId?: string) {
     const qs = robotId ? `?robotId=${encodeURIComponent(robotId)}` : '';
     return this.req<{

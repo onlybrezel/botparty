@@ -199,7 +199,7 @@ export default function WalletPage() {
   if (!accessToken) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-12">
-        <h1 className="mb-4 text-2xl font-semibold">Wallet</h1>
+        <h1 className="mb-4 text-[22px] font-bold leading-tight">Wallet</h1>
         <p className="text-[var(--muted-foreground)]">Please sign in to view your wallet.</p>
       </div>
     );
@@ -208,7 +208,7 @@ export default function WalletPage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
       <header className="mb-8 flex items-center justify-between">
-        <h1 className="flex items-center gap-2 text-2xl font-semibold">
+        <h1 className="flex items-center gap-2 text-[22px] font-bold leading-tight">
           <Coins className="h-6 w-6 text-amber-500" />
           Wallet
         </h1>
@@ -423,7 +423,7 @@ export default function WalletPage() {
               <form onSubmit={submitPayout} className="space-y-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block text-sm">
-                    <span className="mb-1 block text-[var(--muted-foreground)]">Amount (cr)</span>
+                    <span className="mb-2 block text-[var(--muted-foreground)]">Amount (cr)</span>
                     <input
                       type="number"
                       min={1}
@@ -433,7 +433,7 @@ export default function WalletPage() {
                     />
                   </label>
                   <label className="block text-sm">
-                    <span className="mb-1 block text-[var(--muted-foreground)]">Payout method</span>
+                    <span className="mb-2 block text-[var(--muted-foreground)]">Payout method</span>
                     <select
                       value={payoutDestinationType}
                       onChange={(event) =>
@@ -456,7 +456,7 @@ export default function WalletPage() {
                   </label>
                 </div>
                 <label className="block text-sm">
-                  <span className="mb-1 block text-[var(--muted-foreground)]">
+                  <span className="mb-2 block text-[var(--muted-foreground)]">
                     Notes (optional)
                   </span>
                   <textarea

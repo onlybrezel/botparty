@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { VideoTrack, useRemoteParticipants, useRoomContext, useTracks, type TrackReference } from '@livekit/components-react';
 import {
+  RoomEvent,
   Track,
   VideoQuality,
   type RemoteTrackPublication,
   type RemoteVideoTrack,
 } from 'livekit-client';
-import { Loader2, Maximize, Minimize, PictureInPicture2, Volume2, VolumeX } from 'lucide-react';
+import { Loader2, Maximize, Minimize, PictureInPicture2, Play, Volume2, VolumeX } from 'lucide-react';
 import { buildCameraTracks, readShowBoth, saveShowBoth, type StreamConfig } from './video-utils';
 
 // A new list for every render would also make a new list of tracks every time.
@@ -19,7 +20,9 @@ const CAMERA_RETRY_MS = 6_000;
 // Without a pause the server ignores it.
 const CAMERA_PAUSE_MS = 1_000;
 const BUTTON =
-  'inline-flex h-11 min-w-11 items-center justify-center rounded-lg bg-black/60 px-3 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-black/80';
+  'inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-lg px-3 text-xs font-semibold ring-1 ring-inset transition-colors';
+const BUTTON_OFF = `${BUTTON} bg-black/70 text-white ring-white/25 hover:bg-black/85`;
+const BUTTON_ON = `${BUTTON} bg-white text-black ring-black/60`;
 
 export function VideoRenderer({
   streamConfig,
@@ -69,6 +72,14 @@ export function VideoRenderer({
   const [wokeUp, setWokeUp] = useState(false);
   if (waking && !wokeUp) setWokeUp(true);
   if (isPlaying && wokeUp) setWokeUp(false);
+  // For example an iPhone that saves power: the picture only starts when the visitor asks for it.
+  const [blocked, setBlocked] = useState(!room.canPlaybackVideo);
+  useEffect(() => {
+    const sync = () => setBlocked(!room.canPlaybackVideo);
+    sync();
+    room.on(RoomEvent.VideoPlaybackStatusChanged, sync);
+    return () => void room.off(RoomEvent.VideoPlaybackStatusChanged, sync);
+  }, [room]);
   const [lateSid, setLateSid] = useState<string | null>(null);
   const hadPictureRef = useRef(false);
 
@@ -111,15 +122,16 @@ export function VideoRenderer({
       onPlayingRef.current?.();
       return;
     }
+    if (blocked) return;
     const timer = window.setTimeout(
       () => onVideoLostRef.current?.(),
       hadPictureRef.current ? PICTURE_BACK_MS : FIRST_PICTURE_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [anyPlaying]);
+  }, [anyPlaying, blocked]);
 
   // One camera works, the other shows nothing: only that one is requested again.
-  const stuckCamera = anyPlaying
+  const stuckCamera = anyPlaying && !blocked
     ? [camera, smallCamera].find((entry) => entry && !playingSids.includes(entry.trackRef.publication.trackSid))
     : undefined;
   const stuck = stuckCamera?.trackRef.publication as RemoteTrackPublication | undefined;
@@ -144,15 +156,18 @@ export function VideoRenderer({
     };
   }, [stuck]);
 
-  // Browsers only play sound after the visitor touched the page.
+  // Browsers only play sound after the visitor touched the page. On phones only the end of a touch counts.
   useEffect(() => {
     const startAudio = () => void room.startAudio().catch(() => undefined);
+    const start = () => {
+      startAudio();
+      if (!room.canPlaybackVideo) void room.startVideo();
+    };
     startAudio();
-    window.addEventListener('pointerdown', startAudio, { passive: true });
-    window.addEventListener('keydown', startAudio);
+    const gestures = ['pointerdown', 'touchend', 'click', 'keydown'];
+    for (const gesture of gestures) window.addEventListener(gesture, start, { passive: true });
     return () => {
-      window.removeEventListener('pointerdown', startAudio);
-      window.removeEventListener('keydown', startAudio);
+      for (const gesture of gestures) window.removeEventListener(gesture, start);
     };
   }, [room]);
 
@@ -170,7 +185,7 @@ export function VideoRenderer({
               className={
                 entry === camera
                   ? 'h-full w-full'
-                  : 'absolute right-2 top-2 z-10 aspect-video w-1/3 max-w-72 overflow-hidden rounded-lg border border-white/30 bg-black shadow-lg'
+                  : 'absolute right-[var(--second-camera-right,0.5rem)] top-[var(--second-camera-top,0.5rem)] z-10 aspect-video max-h-[calc(100%-4.5rem)] w-1/3 max-w-72 overflow-hidden rounded-lg border border-white/30 bg-black shadow-lg'
               }
             >
               <VideoTrack
@@ -190,7 +205,16 @@ export function VideoRenderer({
             </div>
           );
         })}
-      {!isPlaying && (
+      {blocked && (
+        // Above the text of the page, which may still say that there is no video.
+        <div className="absolute inset-0 z-[6] flex items-center justify-center bg-black">
+          <button type="button" onClick={() => void room.startVideo()} className={`${BUTTON_ON} gap-2 px-5 text-[15px]`}>
+            <Play className="h-4 w-4" aria-hidden="true" />
+            Tap to play
+          </button>
+        </div>
+      )}
+      {!isPlaying && !blocked && (
         <p className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-zinc-300">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           {anyPlaying && camera && lateSid === trackSid
@@ -203,14 +227,14 @@ export function VideoRenderer({
 
       <div className="absolute inset-x-2 bottom-2 z-10 flex items-center gap-2">
         {cameras.length > 1 && (
-          <div role="group" aria-label="Camera" className="flex min-w-0 flex-wrap gap-2">
+          <div role="group" aria-label="Camera" className="flex min-w-0 gap-2 overflow-x-auto rounded-lg [scrollbar-width:none]">
             {cameras.map((entry) => (
               <button
                 key={entry.id}
                 type="button"
                 aria-pressed={entry.id === camera?.id}
                 onClick={() => setChosenCameraId(entry.id)}
-                className={`${BUTTON} ${entry.id === camera?.id ? 'border-white bg-white/25' : ''}`}
+                className={entry.id === camera?.id ? BUTTON_ON : BUTTON_OFF}
               >
                 {entry.label}
               </button>
@@ -222,7 +246,7 @@ export function VideoRenderer({
                 saveShowBoth(!showBoth);
                 setShowBoth(!showBoth);
               }}
-              className={`${BUTTON} ${showBoth ? 'border-white bg-white/25' : ''}`}
+              className={showBoth ? BUTTON_ON : BUTTON_OFF}
               aria-label="Show second camera"
               title="Show second camera"
             >
@@ -233,7 +257,7 @@ export function VideoRenderer({
         <button
           type="button"
           onClick={onToggleMuted}
-          className={`${BUTTON} ml-auto`}
+          className={`${BUTTON_OFF} ml-auto`}
           aria-label={isMuted ? 'Turn sound on' : 'Turn sound off'}
           title={isMuted ? 'Turn sound on' : 'Turn sound off'}
         >
@@ -243,7 +267,7 @@ export function VideoRenderer({
           <button
             type="button"
             onClick={onToggleFullscreen}
-            className={BUTTON}
+            className={BUTTON_OFF}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
             title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
           >

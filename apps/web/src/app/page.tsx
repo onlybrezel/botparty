@@ -3,9 +3,11 @@ import type { RobotPublic } from '@botparty/shared';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Search } from 'lucide-react';
+import { OfflineRobotRefresh } from '@/components/robot-view/offline-robot-refresh';
 import RobotCard, { OfflineRobotRow } from '@/components/robot-card';
 import { isRobotPublic, parseJsonArray } from '@/lib/api-response-guards';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { chipClass } from '@/components/ui/selected';
 import { Input } from '@/components/ui/input';
 import { loginPath } from '@/lib/next-path';
 import { getServerApiUrl } from '@/lib/server-api-url';
@@ -43,15 +45,10 @@ export default async function HomePage({
   const tags = [...new Set([...(tag ? [tag] : []), ...(robots?.flatMap((robot) => robot.tags) ?? [])])].slice(0, 8);
 
   const heading = filtered ? `Robots for “${q || tag}”` : live.length > 0 ? 'Live now' : 'Robots';
-  const chip = (active: boolean) =>
-    `inline-flex min-h-11 items-center rounded-lg px-3.5 font-medium transition-colors ${
-      active
-        ? 'bg-[var(--secondary)] text-[var(--secondary-foreground)]'
-        : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-    }`;
 
   return (
     <div className="mx-auto w-full max-w-[90rem] px-4 pb-14 pt-6 sm:px-7 sm:pt-7">
+      <OfflineRobotRefresh />
       <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
         <div>
           <h1 className="text-[22px] font-bold leading-tight">{heading}</h1>
@@ -67,19 +64,20 @@ export default async function HomePage({
               name="q"
               defaultValue={q}
               aria-label="Search robots"
+              enterKeyHint="search"
               placeholder="Search robots"
               className="pl-9"
             />
           </div>
-          <Button type="submit" variant="secondary" className="h-11">
+          <Button type="submit" variant="secondary" className="hidden h-11 sm:inline-flex">
             Search
           </Button>
         </form>
       </div>
 
       {filtered || tags.length > 0 ? (
-        <nav aria-label="Tags" className="-ml-1 mt-3 flex flex-wrap gap-1 text-[15px]">
-          <Link href="/" prefetch={false} aria-current={filtered ? undefined : 'page'} className={chip(!filtered)}>
+        <nav aria-label="Tags" className="-mx-4 mt-3 flex gap-1 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:-ml-1 sm:flex-wrap sm:px-0">
+          <Link href="/" prefetch={false} aria-current={filtered ? undefined : 'page'} className={chipClass(!filtered)}>
             All
           </Link>
           {tags.map((entry) => (
@@ -88,7 +86,7 @@ export default async function HomePage({
               href={`/?tag=${encodeURIComponent(entry)}`}
               prefetch={false}
               aria-current={entry === tag ? 'page' : undefined}
-              className={chip(entry === tag)}
+              className={chipClass(entry === tag)}
             >
               {entry}
             </Link>

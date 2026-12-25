@@ -20,6 +20,19 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - XY pads work. Sliders and pads always deliver the last value, and keep the robot moving while they are held.
 - The room says **Waking up the camera…** when a paused robot starts its video again.
 - If one of two cameras shows nothing, the other stays usable and the missing one is requested again.
+- If nobody is waiting, you keep driving when your time is up.
+- More people on the same network can watch without an account.
+- The page says so before an update of the website starts.
+- In the arena, your robot stops when you switch to another tab.
+- You stay signed in when the phone was locked for a while, and chat messages no longer appear twice after a reconnect.
+- **Tap to play** appears when the browser does not start the video by itself.
+- After a ban is lifted, the room opens again without a reload.
+- Arrows, time and emergency stop are directly below the video; the robot's own buttons have their own area.
+- With the phone held sideways, the chat opens next to the video.
+- The name of the selected camera is readable on any picture.
+- Rooms with a password or an invite show the picture of the robot.
+- Guests can create an account from the robot page and come back to it.
+- The start page updates itself. Robots without a working picture show their first letter.
 
 ### For robot owners
 
@@ -31,6 +44,12 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - You get a notification when someone else presses the emergency stop.
 - A robot that was online before shows since when it is offline and what to check, instead of the install steps.
 - The old "Video quality" is gone. "High" never had an effect, because the robot kept to its own lower limit.
+- A robot with a password, an invite link or a list of people keeps it when you make it private and public again. Before, it was open to everyone afterwards.
+- The queue of a robot that is only reachable by link is only visible with the link.
+- **My robots** shows pictures and a **Settings** button.
+- In the list of controls, each button is one line. Tap it to edit or delete it.
+- The emergency stop says that it stops the robot for everyone.
+- More text for a report you already sent is added to it.
 
 ### For server operators
 
@@ -54,12 +73,17 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - `update` works after `start` was run more than once.
 - A new mail password from `setup` is used after `./ops.sh start`.
 - Stripe refunds and lost disputes made in the Stripe dashboard take back the right number of credits.
+- From a report, moderators can open the room, time out or ban the person and remove their chat messages. They are notified about new reports.
+- Paid commands that got stuck are refunded within about two minutes.
+- `./ops.sh setup` prints the line for nightly backups.
+- A failed `update` also brings back the previous version of the robot football.
 
 ### Removed
 
 - Several API processes, `API_WORKERS` and the performance test matrix.
 - Loki, Promtail and the Grafana dashboard.
 - The approval references in `.env` and the preflight command.
+- Tracing and the `OTEL_*` settings.
 
 ### For developers
 

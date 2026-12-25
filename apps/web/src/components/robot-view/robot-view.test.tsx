@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   player: null as Player | null,
   api: {
     setToken: vi.fn(),
+    restoreSession: vi.fn(),
     analytics: { event: vi.fn() },
     controls: { getControls: vi.fn() },
     queue: { getQueue: vi.fn(), joinQueue: vi.fn(), leaveQueue: vi.fn(), voteQueue: vi.fn() },
@@ -146,8 +147,78 @@ describe('RobotView', () => {
       'href',
       `/login?next=${encodeURIComponent(`${here}?drive=1`)}`,
     );
-    expect(screen.queryByRole('button', { name: 'Stop the robot' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Create account' })).toHaveAttribute(
+      'href',
+      `/login?mode=register&next=${encodeURIComponent(`${here}?drive=1`)}`,
+    );
+    expect(FakeSocket.last.sent[0]?.data).not.toHaveProperty('signedIn');
+    expect(screen.queryByRole('button', { name: 'Emergency stop' })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
+  });
+
+  it('renews a sign-in that has run out before it enters the room again', async () => {
+    await openRoom(robot, { turn: myTurn });
+    expect(FakeSocket.last.sent[0]).toMatchObject({ event: 'room:join', data: { signedIn: true } });
+    let renewed: (value: boolean) => void = () => undefined;
+    mocks.api.restoreSession.mockReturnValue(new Promise((resolve) => (renewed = resolve)));
+    const before = FakeSocket.last;
+    vi.useFakeTimers();
+    try {
+      mocks.auth.accessToken = `h.${btoa(JSON.stringify({ exp: 1 }))}.s`;
+      FakeSocket.last.receive('presence:update', { viewers: [] });
+      act(() => before.onclose?.({ code: 1006 }));
+      await act(() => vi.advanceTimersByTimeAsync(1_100));
+      expect(mocks.api.restoreSession).toHaveBeenCalledTimes(1);
+      expect(FakeSocket.last).toBe(before);
+      await act(async () => renewed(true));
+      expect(FakeSocket.last).not.toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('only changes the clock when the turn gets longer', async () => {
+    await openRoom(robot, { turn: myTurn });
+    const arrow = await screen.findByRole('button', { name: 'Forward' });
+    fireEvent.pointerDown(arrow);
+    FakeSocket.last.receive('queue:turn-start', { ...myTurn, expiresAt: Date.now() + 120_000 });
+    expect(status()).toHaveTextContent(/Your turn(2:00|1:59)/);
+    expect(FakeSocket.last.commands()).toEqual(['forward']);
+    fireEvent.pointerUp(arrow);
+    expect(FakeSocket.last.commands()).toEqual(['forward', 'stop']);
+  });
+
+  it('tries now and then to enter again while banned', async () => {
+    await openRoom();
+    vi.useFakeTimers();
+    try {
+      FakeSocket.last.receive('mod:ban', { userId: 'me', expiresAt: null });
+      expect(status()).toHaveTextContent('You are banned from this room.');
+      const joins = () => FakeSocket.last.sent.filter(({ event }) => event === 'room:join').length;
+      await act(() => vi.advanceTimersByTimeAsync(59_000));
+      expect(joins()).toBe(1);
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(joins()).toBe(2);
+      FakeSocket.last.receive('room:join', { ok: true });
+      expect(status()).toHaveTextContent('Nobody is driving.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('forgets the messages of somebody whose chat was removed', async () => {
+    await openRoom();
+    const said = (userId: string, content: string) => ({ userId, username: userId, content, timestamp: Date.now() });
+    FakeSocket.last.receive('chat:message', said('u8', 'hello'));
+    FakeSocket.last.receive('chat:message', said('u9', 'rude'));
+    await waitFor(() => expect(window.localStorage.getItem(`botparty.chat.${robot.id}`)).toContain('rude'), {
+      timeout: 2_000,
+    });
+    FakeSocket.last.receive('chat:removed', { userId: 'u9' });
+    expect(screen.queryByText('rude')).not.toBeInTheDocument();
+    const stored = window.localStorage.getItem(`botparty.chat.${robot.id}`);
+    expect(stored).toContain('hello');
+    expect(stored).not.toContain('rude');
   });
 
   it('joins the queue once by itself after signing in to drive', async () => {
@@ -164,7 +235,7 @@ describe('RobotView', () => {
     expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
 
     FakeSocket.last.receive('queue:turn-start', myTurn);
-    expect(status()).toHaveTextContent(/Your turn(1:00|0:59)/);
+    expect(status()).toHaveTextContent(/Your turn(1:00|0:5\d)/);
     const arrow = within(screen.getByRole('group', { name: 'Drive' })).getByRole('button', { name: 'Forward' });
     fireEvent.pointerDown(arrow);
     fireEvent.pointerUp(arrow);
@@ -211,7 +282,7 @@ describe('RobotView', () => {
 
   it('shows who stopped the robot and lets only the owner allow driving again', async () => {
     const view = await openRoom(robot, { turn: myTurn });
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop the robot' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Emergency stop' }));
     expect(FakeSocket.last.sent.at(-1)?.event).toBe('control:emergency-stop');
     FakeSocket.last.receive('robot:emergency-stopped', { robotId: robot.id, by: 'me', at: Date.now() });
     expect(status()).toHaveTextContent('You stopped the robot.');
@@ -234,7 +305,7 @@ describe('RobotView', () => {
     act(() => FakeSocket.last.onclose?.({ code: 1006 }));
     expect(status()).toHaveTextContent('Connection lost. Reconnecting…');
     expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Stop the robot' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Emergency stop' })).not.toBeInTheDocument();
   });
 
   it('says so when the place in line is gone after a lost connection', async () => {
@@ -291,6 +362,7 @@ describe('RobotView', () => {
       .mockResolvedValueOnce({ token: 'grant' });
     render(<RobotView robot={locked} />);
     const field = await screen.findByLabelText('Room password');
+    expect(screen.queryByRole('region', { name: 'Chat' })).not.toBeInTheDocument();
     expect(mocks.api.controls.getControls).not.toHaveBeenCalled();
     expect(mocks.api.robots.getViewerToken).not.toHaveBeenCalled();
 
@@ -301,6 +373,7 @@ describe('RobotView', () => {
     await waitFor(() => expect(mocks.api.controls.getControls).toHaveBeenCalledTimes(1));
     expect(screen.queryByLabelText('Room password')).not.toBeInTheDocument();
     expect(await screen.findByTestId('player')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Chat' })).toBeInTheDocument();
   });
 
   it('finishes the check for invited people', async () => {

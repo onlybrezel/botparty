@@ -9,7 +9,7 @@ import { ChevronDown, Menu, X } from 'lucide-react';
 import { AUTH_SYNC_STORAGE_KEY, useAuth } from '@/lib/store';
 import { api } from '@/lib/api';
 import { loginPath } from '@/lib/next-path';
-import { paymentsEnabled } from '@/lib/release-features';
+import { paymentsEnabled, recordingEnabled } from '@/lib/release-features';
 import { usePreferences } from '@/lib/preferences';
 
 const NotificationCenter = dynamic(
@@ -186,7 +186,7 @@ export default function Nav() {
 
   const accountMenuOpen = menuOpen || dropdownOpen;
   useEffect(() => {
-    if (!accountMenuOpen || !accessToken) return;
+    if (!recordingEnabled || !accountMenuOpen || !accessToken) return;
     let cancelled = false;
     void api.sessions
       .getMySessions()

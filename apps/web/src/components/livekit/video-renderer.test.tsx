@@ -2,10 +2,23 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { VideoRenderer } from './video-renderer';
 
-const mocks = vi.hoisted(() => ({ tracks: [] as unknown[], people: [] as { identity: string }[] }));
+const mocks = vi.hoisted(() => ({
+  tracks: [] as unknown[],
+  people: [] as { identity: string }[],
+  onPlayback: () => undefined as void,
+  room: {
+    canPlaybackVideo: true,
+    startAudio: () => Promise.resolve(),
+    startVideo: vi.fn(() => Promise.resolve()),
+    on: (_event: string, listener: () => void) => {
+      mocks.onPlayback = listener;
+    },
+    off: () => undefined,
+  },
+}));
 
 vi.mock('@livekit/components-react', () => ({
-  useRoomContext: () => ({ startAudio: () => Promise.resolve() }),
+  useRoomContext: () => mocks.room,
   useRemoteParticipants: () => mocks.people,
   // The real one can return a new list for every render.
   useTracks: () => [...mocks.tracks],
@@ -40,6 +53,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   mocks.tracks = [front, rear];
   mocks.people = [];
+  mocks.room.canPlaybackVideo = true;
   view = render(player());
 });
 
@@ -85,6 +99,26 @@ test('asks for a new connection when no camera shows anything', () => {
   act(() => vi.advanceTimersByTime(16_000));
   expect(onVideoLost).toHaveBeenCalledTimes(1);
   expect(front.publication.setSubscribed).not.toHaveBeenCalled();
+});
+
+test('waits for a tap when the browser does not start the picture', () => {
+  const allow = (allowed: boolean) =>
+    act(() => {
+      mocks.room.canPlaybackVideo = allowed;
+      mocks.onPlayback();
+    });
+  allow(false);
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(onVideoLost).not.toHaveBeenCalled();
+  expect(screen.queryByText('Loading video…')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Tap to play' })).toBeInTheDocument();
+  // Any touch will do.
+  fireEvent.touchEnd(document.body);
+  expect(mocks.room.startVideo).toHaveBeenCalledTimes(1);
+  allow(true);
+  expect(screen.queryByRole('button', { name: 'Tap to play' })).not.toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(16_000));
+  expect(onVideoLost).toHaveBeenCalledTimes(1);
 });
 
 test('settles after rendering instead of updating forever', () => {

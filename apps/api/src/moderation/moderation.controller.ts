@@ -15,7 +15,8 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { FeatureFlagsService } from '../common/feature-flags.service';
 import { ModerationService } from './moderation.service';
-import { ModerateUserDto } from './moderation.dto';
+import { ChatRemovalService } from './chat-removal.service';
+import { ModerateUserDto, RemoveChatDto } from './moderation.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -31,6 +32,7 @@ export class ModerationController {
   constructor(
     private readonly moderationService: ModerationService,
     private readonly features: FeatureFlagsService,
+    private readonly chatRemoval: ChatRemovalService,
   ) {}
 
   @Post('robot/:robotId')
@@ -58,6 +60,15 @@ export class ModerationController {
     );
   }
 
+  @Post('chat/remove')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.MOD)
+  @ApiOperation({ summary: 'Remove the chat messages of a person, in one room or in all (staff only)' })
+  removeChat(@Body() dto: RemoveChatDto, @CurrentUser('sub') staffId: string) {
+    return this.chatRemoval.remove(dto, staffId);
+  }
+
   @Post('robots/:id/offline')
   @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -80,11 +91,8 @@ export class ModerationController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.MOD)
   @ApiOperation({ summary: 'Get moderation overview for admin/mod dashboard' })
-  getAdminOverview(
-    @CurrentUser('sub') requesterId: string,
-    @Query('robotId') robotId?: string,
-  ) {
-    return this.moderationService.getAdminOverview(requesterId, robotId);
+  getAdminOverview() {
+    return this.moderationService.getAdminOverview();
   }
 
   @Post('admin/robot/:robotId/actions')

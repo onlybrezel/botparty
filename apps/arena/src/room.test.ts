@@ -45,7 +45,9 @@ test('bots play full matches, score and stay inside the arena', () => {
     assert.ok(resting < 12 * ARENA.tickRate, 'the ball is stuck');
     room.world.robots.forEach((robot, index) => {
       const { x, z } = robot.body.rotation();
-      tilted[index] = 1 - 2 * (x * x + z * z) < 0.5 ? (tilted[index] ?? 0) + 1 : 0;
+      // A wrecked robot may lie anywhere until it is replaced.
+      const lies = robot.wreckedTicks === 0 && 1 - 2 * (x * x + z * z) < 0.5;
+      tilted[index] = lies ? (tilted[index] ?? 0) + 1 : 0;
       assert.ok((tilted[index] ?? 0) < ARENA.tickRate, 'a robot stays on its side');
     });
     for (const body of [room.world.ball, ...room.world.robots.map((robot) => robot.body)]) {
@@ -87,9 +89,30 @@ test('a person drives and is replaced when nothing is pressed', () => {
   const snapshot = decodeArenaSnapshot(last.slice().buffer);
   assert.ok(snapshot && snapshot.robots[0]!.p[0] > -14, 'moved towards the other goal');
   room.input(person.entry, { throttle: 0, steer: 0, jump: false, boost: false, use: false });
-  for (let tick = 0; tick < 150 * ARENA.tickRate; tick += 1) room.step();
+  // Only time in play counts, and every goal interrupts it.
+  for (let tick = 0; tick < 600 * ARENA.tickRate && room.seatOf(person.entry) !== null; tick += 1) room.step();
   assert.equal(room.seatOf(person.entry), null);
   assert.ok(person.messages.some((message) => message.t === 'idle'));
+  room.close();
+});
+
+test('keys count as released a second after the browser went quiet', () => {
+  const room = new Room(1);
+  const person = guest();
+  room.enter(person.entry);
+  room.sit(person.entry);
+  const robot = room.world.robots[room.seatOf(person.entry)!]!;
+  while (room.phase !== ArenaPhase.Play) room.step();
+  const held = { throttle: 1, steer: 0, jump: false, boost: true, use: false };
+  room.input(person.entry, held);
+  for (let tick = 0; tick < 0.9 * ARENA.tickRate; tick += 1) room.step();
+  assert.deepEqual(robot.input, held, 'a short gap changes nothing');
+  room.input(person.entry, held);
+  for (let tick = 0; tick < 1.1 * ARENA.tickRate; tick += 1) room.step();
+  assert.deepEqual(robot.input, NO_INPUT);
+  room.input(person.entry, held);
+  room.step();
+  assert.deepEqual(robot.input, held);
   room.close();
 });
 

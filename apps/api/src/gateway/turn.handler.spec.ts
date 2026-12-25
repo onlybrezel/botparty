@@ -5,6 +5,7 @@ const ROBOT = {
   id: 'robot-1',
   name: 'Rover',
   slug: 'rover',
+  ownerId: 'owner',
   owner: { username: 'julien' },
   queueMode: 'FIRST_COME',
   status: 'ONLINE',
@@ -21,12 +22,14 @@ function build() {
     isRobotConnected: jest.fn(() => state.connected),
     isStopped: jest.fn(() => state.stopped),
     isInRoom: jest.fn((_robotId: string, userId: string) => present.has(userId)),
+    getRestriction: jest.fn().mockResolvedValue(null),
     viewerCount: jest.fn(() => 3),
     broadcastToRoom: jest.fn(),
     sendRobotStop: jest.fn(),
   };
   const robots = {
     findById: jest.fn().mockImplementation(async () => ({ ...ROBOT })),
+    getAccessPolicy: jest.fn().mockResolvedValue({ control: 'ALL' }),
     updateStatus: jest.fn().mockResolvedValue(undefined),
   };
   let sessionNumber = 0;
@@ -115,6 +118,102 @@ describe('TurnHandler', () => {
     await handler.sync('robot-1');
     expect(turns.get('robot-1')?.userId).toBe('user-2');
     handler.shutdown();
+  });
+
+  describe('a driver nobody waits for', () => {
+    async function drive(userId = 'user-1') {
+      const built = build();
+      built.queue.push(userId);
+      built.present.add(userId);
+      await built.handler.sync('robot-1');
+      return built;
+    }
+
+    it('keeps driving in the same session, without a new start or notification', async () => {
+      const { handler, ctx, turns, sessions, notifications, robots } = await drive();
+      const turn = turns.get('robot-1');
+      if (turn) turn.commands = 4;
+      ctx.broadcastToRoom.mockClear();
+      ctx.viewerCount.mockReturnValue(8);
+
+      await jest.advanceTimersByTimeAsync(60_000);
+
+      expect(ctx.broadcastToRoom.mock.calls).toEqual([
+        ['robot-1', 'queue:turn-start', {
+          sessionId: 'session-1',
+          userId: 'user-1',
+          username: 'name-user-1',
+          expiresAt: Date.now() + 60_000,
+          durationMs: 60_000,
+        }],
+      ]);
+      expect(ctx.sendRobotStop).not.toHaveBeenCalled();
+      expect(notifications.publishSafely).toHaveBeenCalledTimes(1);
+      expect(robots.updateStatus).toHaveBeenCalledTimes(1);
+
+      await jest.advanceTimersByTimeAsync(60_000);
+      await handler.finish('robot-1', 'clear');
+      expect(sessions.create).toHaveBeenCalledTimes(1);
+      expect(sessions.end.mock.calls).toEqual([['session-1', { totalCommands: 4, peakViewers: 8 }]]);
+    });
+
+    it('hands over at the end of the running time once somebody joins', async () => {
+      const { handler, queue, turns, ctx } = await drive();
+      await jest.advanceTimersByTimeAsync(70_000);
+      queue.push('user-2');
+      await handler.sync('robot-1');
+      await jest.advanceTimersByTimeAsync(49_000);
+      expect(turns.get('robot-1')?.userId).toBe('user-1');
+
+      await jest.advanceTimersByTimeAsync(1_000);
+
+      expect(ctx.broadcastToRoom).toHaveBeenCalledWith('robot-1', 'queue:turn-end', { userId: 'user-1', reason: 'timeout' });
+      expect(queue).toEqual(['user-2']);
+      handler.shutdown();
+    });
+
+    it.each<[string, (built: Awaited<ReturnType<typeof drive>>) => void]>([
+      ['the driver left the room', ({ present }) => present.clear()],
+      ['the robot is offline', ({ state }) => { state.connected = false; }],
+      ['the robot is stopped', ({ state }) => { state.stopped = true; }],
+      ['the driver is banned', ({ ctx }) => ctx.getRestriction.mockResolvedValue({ action: 'BAN' })],
+      ['driving was switched off', ({ robots }) => robots.getAccessPolicy.mockResolvedValue({ control: 'DISABLED' })],
+      ['the queue was switched off', ({ robots }) => robots.findById.mockResolvedValue({ ...ROBOT, queueMode: 'DISABLED' })],
+      ['the robot is in maintenance', ({ robots }) => robots.findById.mockResolvedValue({ ...ROBOT, status: 'MAINTENANCE' })],
+      ['the driver is no longer in the queue', ({ queue }) => queue.splice(0)],
+      ['the check fails', ({ queueService }) => queueService.getQueue.mockRejectedValueOnce(new Error('offline'))],
+    ])('does not go on when %s', async (_name, change) => {
+      const built = await drive();
+      change(built);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(built.turns.has('robot-1')).toBe(false);
+      expect(built.ctx.sendRobotStop).toHaveBeenCalledWith('robot-1', 'Turn ended: timeout');
+      expect(built.sessions.end).toHaveBeenCalledTimes(1);
+      built.handler.shutdown();
+    });
+
+    it('lets owners go on although others may not drive', async () => {
+      const { handler, robots, turns } = await drive('owner');
+      robots.getAccessPolicy.mockResolvedValue({ control: 'DISABLED' });
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(turns.get('robot-1')?.expiresAt).toBe(Date.now() + 60_000);
+      handler.shutdown();
+    });
+
+    it('stays ended when the emergency stop comes during the check', async () => {
+      const { handler, ctx, turns, queueService } = await drive();
+      let answer: (queue: unknown) => void = () => undefined;
+      queueService.getQueue.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      await jest.advanceTimersByTimeAsync(60_000);
+      await handler.finish('robot-1', 'emergency-stop');
+      ctx.broadcastToRoom.mockClear();
+
+      answer([{ userId: 'user-1', user: { username: 'name-user-1', displayName: null } }]);
+      await jest.advanceTimersByTimeAsync(120_000);
+
+      expect(turns.has('robot-1')).toBe(false);
+      expect(ctx.broadcastToRoom).not.toHaveBeenCalled();
+    });
   });
 
   it('takes the right to drive away before anything else happens', async () => {

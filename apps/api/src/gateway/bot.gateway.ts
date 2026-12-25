@@ -63,6 +63,7 @@ export class BotGateway
   private readonly robotRuntimeHandler: RobotRuntimeHandler;
   private readonly robotDisconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private reconcileTimer: ReturnType<typeof setInterval> | null = null;
+  private refundTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private readonly robotsService: RobotsService,
@@ -94,15 +95,18 @@ export class BotGateway
     this.roomHandler = new RoomHandler(this.runtime, robotsService, {
       getRestriction,
       roomState: async (robotId) => {
-        const turn = live.turns.get(robotId);
-        const online = Boolean(getOpenRobotClient(robotId)) || this.robotDisconnectTimers.has(robotId);
-        return {
-          status: online ? (turn ? 'BUSY' : 'ONLINE') : 'OFFLINE',
-          emergencyStop: await this.emergencyStops.load(robotId),
-          recording: live.isRecording(robotId),
-          turn: turn
-            ? { sessionId: turn.sessionId, userId: turn.userId, username: turn.username, expiresAt: turn.expiresAt }
-            : null,
+        await this.emergencyStops.load(robotId);
+        return () => {
+          const turn = live.turns.get(robotId);
+          const online = Boolean(getOpenRobotClient(robotId)) || this.robotDisconnectTimers.has(robotId);
+          return {
+            status: online ? (turn ? 'BUSY' : 'ONLINE') : 'OFFLINE',
+            emergencyStop: this.emergencyStops.current(robotId),
+            recording: live.isRecording(robotId),
+            turn: turn
+              ? { sessionId: turn.sessionId, userId: turn.userId, username: turn.username, expiresAt: turn.expiresAt }
+              : null,
+          };
         };
       },
       userLeft: (robotId, userId) => {
@@ -115,6 +119,7 @@ export class BotGateway
         isRobotConnected: (robotId) => Boolean(getOpenRobotClient(robotId)),
         isStopped: (robotId) => this.emergencyStops.current(robotId) !== null,
         isInRoom: (robotId, userId) => this.runtime.isInRoom(robotId, userId),
+        getRestriction,
         viewerCount: (robotId) => this.runtime.viewerCount(robotId),
         broadcastToRoom,
         sendRobotStop: (robotId, reason) => this.runtime.sendRobotStop(robotId, reason),
@@ -151,7 +156,6 @@ export class BotGateway
     );
     this.controlHandler = new ControlHandler(
       {
-        broadcastToRoom,
         getOpenRobotClient,
         buildCommandMetadata,
         getRestriction,
@@ -181,6 +185,7 @@ export class BotGateway
       broadcastToRoom,
       enforceModerationEvent: (robotId, payload) => this.moderationEnforcer.enforce(robotId, payload),
       buildModerationSystemMessage: (event, data) => this.moderationEnforcer.buildSystemMessage(event, data),
+      announceShutdown: (notice) => this.runtime.announceShutdown(notice),
     });
   }
 
@@ -188,6 +193,11 @@ export class BotGateway
     await this.redisPubSub.start();
     this.runtime.start();
     await this.controlHandler.reconcilePendingCommands();
+    this.refundTimer = setInterval(() => {
+      void this.controlHandler.reconcilePendingCommands().catch((error: unknown) => {
+        this.logger.warn(`Check of paid commands failed: ${(error as Error).message}`);
+      });
+    }, 60_000);
     this.reconcileTimer = setInterval(() => {
       void this.turnHandler.reconcile().catch((error: unknown) => {
         this.logger.warn(`Queue check failed: ${(error as Error).message}`);
@@ -201,6 +211,7 @@ export class BotGateway
     this.runtime.stop();
     await this.redisPubSub.stop();
     if (this.reconcileTimer) clearInterval(this.reconcileTimer);
+    if (this.refundTimer) clearInterval(this.refundTimer);
     for (const timer of this.robotDisconnectTimers.values()) clearTimeout(timer);
   }
 
@@ -318,6 +329,12 @@ export class BotGateway
 
   broadcastToRoom(robotId: string, event: string, data: unknown) {
     this.runtime.broadcastToRoom(robotId, event, data);
+  }
+
+  chatRemoved(userId: string, robotId?: string) {
+    for (const id of robotId ? [robotId] : this.runtime.rooms.keys()) {
+      this.broadcastToRoom(id, WS_EVENTS.CHAT_REMOVED, { userId });
+    }
   }
 
   isInRoom(robotId: string, userId: string) {

@@ -105,6 +105,16 @@ export function useRoomChat({
     [robotId, viewerId, viewerName, wsRef],
   );
 
+  /** Also from the browser, where the next save may never happen when the page is left now. */
+  const removeFrom = useCallback(
+    (userId: string) => {
+      const others = (entries: ChatMsg[]) => entries.filter((message) => message.userId !== userId);
+      setMessages(others);
+      saveStoredChatMessages(robotId, others(loadStoredChatMessages(robotId)));
+    },
+    [robotId],
+  );
+
   const loadOlder = async () => {
     if (historyLoading || !historyHasMore) return;
     const before = historyCursor ?? messages.find((message) => !message.isSystem)?.timestamp;
@@ -150,6 +160,7 @@ export function useRoomChat({
     scrollToEnd,
     onScroll,
     send,
+    removeFrom,
     loadOlder,
   };
 }

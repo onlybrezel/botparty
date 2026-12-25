@@ -130,11 +130,12 @@ docker run --rm --init --ipc=host \
   -e E2E_USER_PASSWORD='E2eDemoPassword!2026' \
   -e E2E_TEST_FILE="${E2E_TEST_FILE:-}" \
   -e E2E_PLAYWRIGHT_PROJECT="${E2E_PLAYWRIGHT_PROJECT:-}" \
+  -e E2E_SHARD="${E2E_SHARD:-}" \
   -e E2E_SKIP_FUNCTIONAL="${E2E_SKIP_FUNCTIONAL:-false}" \
   -e E2E_SKIP_AUXILIARY="${E2E_SKIP_AUXILIARY:-false}" \
   -e E2E_UPDATE_VISUAL_SNAPSHOTS="${E2E_UPDATE_VISUAL_SNAPSHOTS:-false}" \
   "${RUNNER_IMAGE}" \
-  bash -lc 'cd /work/apps/web; code=0; playwright=/work/apps/web/node_modules/.bin/playwright; functional_args=(); if [[ -n "$E2E_TEST_FILE" ]]; then functional_args+=("$E2E_TEST_FILE"); fi; if [[ -n "$E2E_PLAYWRIGHT_PROJECT" ]]; then functional_args+=("--project=$E2E_PLAYWRIGHT_PROJECT"); fi; if [[ "$E2E_SKIP_FUNCTIONAL" != true ]]; then PLAYWRIGHT_OUTPUT_DIR=/results/functional "$playwright" test "${functional_args[@]}" || code=$?; fi; if (( code == 0 )) && [[ "$E2E_SKIP_AUXILIARY" != true ]]; then PLAYWRIGHT_OUTPUT_DIR=/results/responsive "$playwright" test --config playwright.responsive.config.ts || code=$?; fi; if (( code == 0 )) && [[ "$E2E_SKIP_AUXILIARY" != true ]]; then visual_args=(); if [[ "$E2E_UPDATE_VISUAL_SNAPSHOTS" == true ]]; then visual_args+=(--update-snapshots=all); fi; PLAYWRIGHT_OUTPUT_DIR=/results/visual "$playwright" test --config playwright.visual.config.ts "${visual_args[@]}" || code=$?; fi; chmod -R a+rwX /results; exit $code'
+  bash -lc 'cd /work/apps/web; code=0; playwright=/work/apps/web/node_modules/.bin/playwright; functional_args=(); if [[ -n "$E2E_TEST_FILE" ]]; then functional_args+=("$E2E_TEST_FILE"); fi; if [[ -n "$E2E_PLAYWRIGHT_PROJECT" ]]; then functional_args+=("--project=$E2E_PLAYWRIGHT_PROJECT"); fi; if [[ -n "$E2E_SHARD" ]]; then functional_args+=("--shard=$E2E_SHARD"); fi; if [[ "$E2E_SKIP_FUNCTIONAL" != true ]]; then PLAYWRIGHT_OUTPUT_DIR=/results/functional "$playwright" test "${functional_args[@]}" || code=$?; fi; if (( code == 0 )) && [[ "$E2E_SKIP_AUXILIARY" != true ]]; then PLAYWRIGHT_OUTPUT_DIR=/results/responsive "$playwright" test --config playwright.responsive.config.ts || code=$?; fi; if (( code == 0 )) && [[ "$E2E_SKIP_AUXILIARY" != true ]]; then visual_args=(); if [[ "$E2E_UPDATE_VISUAL_SNAPSHOTS" == true ]]; then visual_args+=(--update-snapshots=all); fi; PLAYWRIGHT_OUTPUT_DIR=/results/visual "$playwright" test --config playwright.visual.config.ts "${visual_args[@]}" || code=$?; fi; chmod -R a+rwX /results; exit $code'
 RUNNER_STATUS=$?
 set -e
 

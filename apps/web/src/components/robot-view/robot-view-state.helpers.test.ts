@@ -3,6 +3,7 @@ import {
   clearStoredRoomAccessToken,
   getErrorMessage,
   getQueuePosition,
+  isExpiredToken,
   isRobotOnline,
   loadStoredChatMessages,
   loadStoredRoomAccessToken,
@@ -66,6 +67,36 @@ describe('robot-view state helpers', () => {
       [...merged].map((entry) => entry.timestamp).sort((left, right) => left - right),
     );
     expect(merged.find((entry) => entry.userId === duplicate.userId)?.username).toBe('updated');
+  });
+
+  it('recognizes a stored message in the history, with and without an ID', () => {
+    const lol = { userId: 'sam', username: 'sam', content: 'lol' };
+    const first: ChatMsg = { ...lol, timestamp: 10_000, clientMessageId: 'a', delivery: 'sent' };
+    const second: ChatMsg = { ...lol, timestamp: 11_000, clientMessageId: 'b', delivery: 'sent' };
+
+    expect(mergeChatMessages([first, second], [first, second])).toEqual([first, second]);
+    const old = [{ ...lol, timestamp: 10_000 }, { ...lol, timestamp: 11_000 }];
+    expect(mergeChatMessages([first, second], old)).toEqual([first, second]);
+    expect(mergeChatMessages(old, [first, second])).toEqual([first, second]);
+    // Written twice, but only the first one is stored here.
+    expect(mergeChatMessages([first], old)).toHaveLength(2);
+    expect(mergeChatMessages([first], [{ ...first, userId: 'tom', clientMessageId: 'c' }])).toHaveLength(2);
+  });
+
+  it('finds out from the history that an unanswered message did arrive', () => {
+    const mine: ChatMsg = {
+      userId: 'me', username: 'me', content: 'hi', timestamp: 10_000, clientMessageId: 'a', delivery: 'failed',
+    };
+    const arrived = { userId: 'me', username: 'me', content: 'hi', timestamp: 12_000 };
+    expect(mergeChatMessages([mine], [arrived])).toEqual([{ ...mine, timestamp: 12_000, delivery: 'sent' }]);
+    expect(mergeChatMessages([mine], [{ ...arrived, timestamp: 60_000 }])).toHaveLength(2);
+  });
+
+  it('knows when a sign-in has run out', () => {
+    const token = (exp: number) => `h.${btoa(JSON.stringify({ exp }))}.s`;
+    expect(isExpiredToken(token(Date.now() / 1000 - 5))).toBe(true);
+    expect(isExpiredToken(token(Date.now() / 1000 + 60))).toBe(false);
+    expect(isExpiredToken('token')).toBe(false);
   });
 
   it('maps errors, online states, and queue positions', () => {

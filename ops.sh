@@ -282,7 +282,7 @@ keep_running_images() {
   local service id tag
   tag="$(env_value APP_VERSION)"
   tag="${tag:-local}"
-  for service in api web; do
+  for service in api web arena; do
     id="$(docker compose ps -q "$service" 2>/dev/null | head -n 1 || true)"
     [[ -n "$id" ]] || continue
     # A second build of the same version takes the name away, and Docker then forgets the running image.
@@ -293,14 +293,16 @@ keep_running_images() {
 }
 
 use_previous_images() {
-  local service tag
+  local service tag services=(api web)
   tag="$(env_value APP_VERSION)"
   tag="${tag:-local}"
-  for service in api web; do
+  # Installations from before the game have no earlier copy of it.
+  docker image inspect botparty-arena:previous >/dev/null 2>&1 && services+=(arena)
+  for service in "${services[@]}"; do
     docker image inspect "botparty-$service:previous" >/dev/null 2>&1 || return 1
     docker tag "botparty-$service:previous" "botparty-$service:$tag"
   done
-  docker compose up -d --no-build --no-deps --force-recreate api web nginx
+  docker compose up -d --no-build --no-deps --force-recreate "${services[@]}" nginx
   wait_healthy api && wait_healthy web && wait_healthy nginx
 }
 

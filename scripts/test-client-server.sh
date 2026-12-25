@@ -4,7 +4,9 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-CLIENT="${BOTPARTY_CLIENT_DIR:-../botparty-client}"
+# Also from a git worktree, which can be anywhere.
+MAIN="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || echo "$PWD/.git")")"
+CLIENT="${BOTPARTY_CLIENT_DIR:-$MAIN/../botparty-client}"
 if [[ ! -d "$CLIENT/botparty_robot" ]]; then
   echo 'Skipped: no checkout of botparty-client found. Set BOTPARTY_CLIENT_DIR to its folder.'
   exit 0

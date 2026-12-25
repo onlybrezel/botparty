@@ -40,7 +40,7 @@ test('robot owners can create, edit, open, and delete a robot through visible co
   await expect(page.getByRole('heading', { name: editedName })).toBeVisible();
 
   await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Robots', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'My robots', level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: robotName, exact: true })).toHaveCount(0);
   await page.getByRole('link', { name: editedName, exact: true }).click();
   await page.getByRole('tab', { name: 'Advanced' }).click();

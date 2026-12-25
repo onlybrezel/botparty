@@ -14,6 +14,7 @@ esac
 
 LOGS="$(mktemp -d "${TMPDIR:-/tmp}/botparty-check-XXXXXX")"
 FAILED=()
+SKIPPED=()
 names=()
 pids=()
 
@@ -35,12 +36,15 @@ wait_for_all() {
   local index name
   for index in "${!pids[@]}"; do
     name="${names[$index]}"
-    if wait "${pids[$index]}"; then
-      printf '  ok      %-12s %ss\n' "$name" "$(<"$LOGS/$name.seconds")"
-    else
+    if ! wait "${pids[$index]}"; then
       printf '  FAILED  %-12s %s\n' "$name" "$LOGS/$name.log"
       tail -n 40 "$LOGS/$name.log"
       FAILED+=("$name")
+    elif grep -s '^Skipped: ' "$LOGS/$name.log" >/dev/null; then
+      printf '  SKIPPED %-12s %s\n' "$name" "$(sed -n 's/^Skipped: //p' "$LOGS/$name.log")"
+      SKIPPED+=("$name")
+    else
+      printf '  ok      %-12s %ss\n' "$name" "$(<"$LOGS/$name.seconds")"
     fi
   done
   names=()
@@ -53,7 +57,11 @@ finish() {
     exit 1
   fi
   rm -rf "$LOGS"
-  printf '\nAll checks passed.\n'
+  if ((${#SKIPPED[@]})); then
+    printf '\nAll other checks passed. Skipped: %s\n' "${SKIPPED[*]}"
+  else
+    printf '\nAll checks passed.\n'
+  fi
   exit 0
 }
 
@@ -163,21 +171,21 @@ if [[ "$FULL" == true ]]; then
   in_background openapi check_openapi
   in_background monitoring check_monitoring
   in_background encryption ./scripts/test-backup-crypto.sh
+  # Needs nothing from the other checks, and everything below needs it.
+  export APP_VERSION="check-$$"
+  in_background images env E2E_BUILD_ONLY=true ./scripts/test-e2e-docker.sh
 fi
 wait_for_all
 
-if [[ "$FULL" == true && ${#FAILED[@]} == 0 ]]; then
-  echo 'Building the images'
-  export APP_VERSION="check-$$"
-  in_background images env E2E_BUILD_ONLY=true ./scripts/test-e2e-docker.sh
-  wait_for_all
+if [[ "$FULL" == true ]]; then
   if ((${#FAILED[@]} == 0)); then
     echo 'Testing the running site'
     export E2E_SKIP_BUILD=true
     in_background budgets ./scripts/test-e2e-docker.sh --budgets
-    in_background browsers ./scripts/test-e2e-parallel.sh
+    in_background browsers env E2E_LOG_DIR="$LOGS/e2e" ./scripts/test-e2e-parallel.sh
     in_background client ./scripts/test-client-server.sh
-    in_background operations env -u APP_VERSION ./scripts/test-operations.sh
+    in_background update env -u APP_VERSION ./scripts/test-operations.sh update
+    in_background restore env -u APP_VERSION ./scripts/test-operations.sh restore
     in_background development ./scripts/smoke-dev-compose.sh
     wait_for_all
   fi

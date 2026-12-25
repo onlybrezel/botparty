@@ -97,19 +97,16 @@ export const WS_EVENTS = {
   PRESENCE_JOIN: 'presence:join',       // User entered the room
   PRESENCE_LEAVE: 'presence:leave',     // User left the room
   PRESENCE_UPDATE: 'presence:update',   // Full viewer list snapshot
-  CROWD_INPUT: 'crowd:input',           // Someone pressed a button (visual echo)
 
   // Queue
-  QUEUE_JOIN: 'queue:join',
-  QUEUE_LEAVE: 'queue:leave',
   QUEUE_UPDATE: 'queue:update',
   QUEUE_TURN_START: 'queue:turn-start',
   QUEUE_TURN_END: 'queue:turn-end',
-  QUEUE_VOTE: 'queue:vote',
 
   // Chat
   CHAT_MESSAGE: 'chat:message',
   CHAT_SYSTEM: 'chat:system',
+  CHAT_REMOVED: 'chat:removed',
 
   // Moderation
   MOD_TIMEOUT: 'mod:timeout',           // Temporarily mute a user
@@ -124,15 +121,6 @@ export const WS_EVENTS = {
 
   // Server lifecycle
   SERVER_SHUTDOWN: 'server:shutdown',
-
-  // Internal event bus (server-side only, not exposed to clients)
-  INTERNAL_MOD_ACTION: 'internal:mod-action',
-  INTERNAL_ALERT: 'internal:alert',
-
-  // Signaling
-  SIGNAL_OFFER: 'signal:offer',
-  SIGNAL_ANSWER: 'signal:answer',
-  SIGNAL_ICE: 'signal:ice',
 
   // Generic
   ERROR: 'error',

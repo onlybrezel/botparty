@@ -25,6 +25,25 @@ function isQueueMode(value: string): value is QueueMode {
   return REALTIME_QUEUE_MODES.has(value);
 }
 
+function toHistoryMessage(row: {
+  id: string;
+  userId: string;
+  content: string;
+  createdAt: Date;
+  clientMessageId: string | null;
+  user: { username: string };
+}): ChatHistoryMessage {
+  return {
+    id: row.id,
+    userId: row.userId,
+    username: row.user.username,
+    content: row.content,
+    timestamp: row.createdAt.getTime(),
+    // The page has shown the same message live and recognises it by this ID.
+    ...(row.clientMessageId ? { clientMessageId: row.clientMessageId } : {}),
+  };
+}
+
 export interface RealtimeRobotRecord {
   id: string;
   name: string;
@@ -125,6 +144,7 @@ export class RobotRoomStateHelper {
         userId: true,
         content: true,
         createdAt: true,
+        clientMessageId: true,
         user: {
           select: {
             username: true,
@@ -133,13 +153,7 @@ export class RobotRoomStateHelper {
       },
     });
 
-    return rows.reverse().map((row) => ({
-      id: row.id,
-      userId: row.userId,
-      username: row.user.username,
-      content: row.content,
-      timestamp: row.createdAt.getTime(),
-    }));
+    return rows.reverse().map(toHistoryMessage);
   }
 
   async getChatHistoryPage(input: {
@@ -220,6 +234,7 @@ export class RobotRoomStateHelper {
         userId: true,
         content: true,
         createdAt: true,
+        clientMessageId: true,
         user: {
           select: {
             username: true,
@@ -230,13 +245,7 @@ export class RobotRoomStateHelper {
 
     const hasMore = rows.length > clampedLimit;
     const pageRows = hasMore ? rows.slice(0, clampedLimit) : rows;
-    const messages = pageRows.reverse().map((row) => ({
-      id: row.id,
-      userId: row.userId,
-      username: row.user.username,
-      content: row.content,
-      timestamp: row.createdAt.getTime(),
-    }));
+    const messages = pageRows.reverse().map(toHistoryMessage);
 
     const oldest = messages[0] ?? null;
     return {

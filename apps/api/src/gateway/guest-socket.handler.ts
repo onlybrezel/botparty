@@ -1,6 +1,7 @@
 import type { WsClient } from './gateway-types';
 
-const MAX_GUEST_SOCKETS_PER_IP = 5;
+// A school or a mobile network shares one address. This only keeps one computer from filling the rooms.
+export const MAX_GUEST_SOCKETS_PER_IP = 100;
 
 export class GuestSocketHandler {
   private readonly guestSocketsByIp = new Map<string, Set<string>>();

@@ -35,14 +35,6 @@ export class RobotRuntimeController {
     return this.runtimeService.enqueueAction(robotId, { id: user.sub, role: user.role }, body);
   }
 
-  @Get(':id/actions/pending')
-  @UseGuards(JwtAuthGuard)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'List pending remote robot actions (owner only)' })
-  async getPendingActions(@Param('id') robotId: string, @CurrentUser() user: JwtPayload) {
-    return this.runtimeService.getPendingActions(robotId, user.sub);
-  }
-
   @Post('actions/poll')
   @ApiOperation({ summary: 'Robot polls pending remote actions using robot bearer auth' })
   async pollActions(@Headers('authorization') authorization?: string) {

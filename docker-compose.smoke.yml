@@ -1,3 +1,7 @@
 services:
+  web:
+    environment:
+      # The number of file watchers is limited per user, and other projects need them too.
+      WATCHPACK_POLLING: '1000'
   livekit:
     ports: !reset []

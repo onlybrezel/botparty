@@ -51,7 +51,7 @@ export default function AnalyticsPage() {
   ];
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
-      <h1 className="text-3xl font-bold">Product analytics</h1>
+      <h1 className="text-[22px] font-bold leading-tight">Product analytics</h1>
       <p className="mt-2 text-sm text-[var(--muted-foreground)]">
         Last {data.window.days} days. User events include consented first-party activity only; funnel totals come from product records.
       </p>

@@ -1,11 +1,11 @@
 import { RobotTelemetryService } from './robot-telemetry.service';
 
 function setup() {
-  const pipeline = { set: jest.fn(), rpush: jest.fn(), ltrim: jest.fn(), expire: jest.fn(), exec: jest.fn() };
-  const redis = { get: jest.fn(), lrange: jest.fn(), pipeline: jest.fn(() => pipeline) };
-  const service = new RobotTelemetryService({ robot: { findUnique: jest.fn() } }, redis as never);
-  const stored = (): unknown => JSON.parse(String(pipeline.set.mock.calls[0]?.[1]));
-  return { service, stored };
+  const redis = { get: jest.fn(), lrange: jest.fn(), pipeline: jest.fn(), set: jest.fn() };
+  const robot = { findUnique: jest.fn().mockResolvedValue({ id: 'robot-1', ownerId: 'owner' }) };
+  const service = new RobotTelemetryService({ robot }, redis);
+  const stored = (): unknown => JSON.parse(String(redis.set.mock.calls[0]?.[1]));
+  return { redis, service, stored };
 }
 
 describe('RobotTelemetryService', () => {
@@ -44,5 +44,13 @@ describe('RobotTelemetryService', () => {
       cameras: [{ ...front, damagedPercent: 'many', extra: 1 }, { id: 'rear' }, null, broken],
     });
     expect(stored()).toHaveProperty('cameras', [front, broken]);
+  });
+
+  it('shows the owner the latest report', async () => {
+    const { redis, service } = setup();
+    await expect(service.getTelemetry('robot-1', 'owner')).resolves.toEqual({ latest: null });
+    redis.get.mockResolvedValue('{"cpuPercent":5}');
+    await expect(service.getTelemetry('robot-1', 'owner')).resolves.toEqual({ latest: { cpuPercent: 5 } });
+    await expect(service.getTelemetry('robot-1', 'someone')).rejects.toThrow('Robot not found');
   });
 });

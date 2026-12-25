@@ -37,6 +37,7 @@ describe('staff capability matrix', () => {
   it.each<[{ prototype: object }, string]>([
     [UsersController, 'getAdminUsers'],
     [ModerationController, 'getAdminOverview'],
+    [ModerationController, 'removeChat'],
     [ModerationController, 'takeRobotOffline'],
     [ModerationController, 'allowRobotAgain'],
     [ReportsController, 'list'],

@@ -104,6 +104,14 @@ function EditRobot({
   );
 }
 
+// The owner's own label says "me", which would be the moderator here.
+const entryText = (robot: StaffRobot) => {
+  const choice = entryChoice(robot);
+  return choice === 'PEOPLE'
+    ? 'only the owner and people they add'
+    : ENTRY_LABELS[choice].toLowerCase();
+};
+
 export function RobotsView({ isAdmin }: { isAdmin: boolean }) {
   const [robots, setRobots] = useState<StaffRobot[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -169,7 +177,7 @@ export function RobotsView({ isAdmin }: { isAdmin: boolean }) {
             <div className="min-w-0 flex-1 basis-48 text-sm">
               <p className="truncate font-semibold">{robot.name}</p>
               <p className="truncate text-[var(--muted-foreground)]">
-                {robot.owner.username}, {ENTRY_LABELS[entryChoice(robot)].toLowerCase()}
+                {robot.owner.username}, {entryText(robot)}
               </p>
             </div>
             <RobotStatusBadge robot={robot} />

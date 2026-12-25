@@ -40,7 +40,7 @@ This document describes the BotParty realtime protocol used on the API gateway w
 
 | Event | Payload (shape) | Auth | Notes |
 |---|---|---|---|
-| `room:join` | `{ robotId, protocolVersion?, accessToken?, roomAccessToken?, guestSessionId? }` | Optional | Joins the room. Guests send the `guestSessionId` they also use for HTTP requests. The session cookie is used when there is no `accessToken`. |
+| `room:join` | `{ robotId, protocolVersion?, accessToken?, roomAccessToken?, guestSessionId?, signedIn? }` | Optional | Joins the room. Guests send the `guestSessionId` they also use for HTTP requests. The session cookie is used when there is no `accessToken`. With `signedIn: true` and no valid login the answer is `error` with `Invalid session token` instead of joining as a guest. |
 | `robot:claim` | `{ robotAuthToken, protocolVersion? }` | Robot token | Identifies the connection as this robot. |
 | `robot:heartbeat` | `{}` | Claimed robot | Keeps the robot marked as online. |
 | `robot:telemetry` | Any of `clientVersion`, `gitBranch`, `gitCommit`, `gitDirty`, `pythonVersion`, `cpuPercent`, `memoryPercent`, `temperatureC`, `uptimeSec`, `controlConnected`, `livekitConnected`, `commandsReceived`, `cameraFrames`, `emergencyStopped` | Claimed robot | Unknown, null and malformed fields are ignored. |
@@ -60,12 +60,12 @@ Queue, votes, moderation and robot actions go through the HTTP API.
 | `room:join` | `{ ok, viewerCount, status, emergencyStop, recording, turn, ... }` | Reply to a join. `status` is `ONLINE`, `BUSY` or `OFFLINE`. `emergencyStop` is `{ by, at }` or `null`; `turn` is `{ sessionId, userId, username, expiresAt }` or `null`. |
 | `presence:join` / `presence:leave` | `{ userId, username }` | First connection of a user opened, last one closed. |
 | `presence:update` | `{ viewers: [...] }` | Everyone in the room, sent after joining. |
-| `crowd:input` | `{ userId, username, command, commandId, costCredits }` | A button press by someone else. |
 | `queue:update` | `{ queue: [...] }` | The whole queue, driver first. |
-| `queue:turn-start` / `session:start` | `{ sessionId, userId, username, expiresAt, durationMs }` | A turn begins. |
+| `queue:turn-start` / `session:start` | `{ sessionId, userId, username, expiresAt, durationMs }` | A turn begins. `queue:turn-start` alone with the same `sessionId` and a later `expiresAt`: nobody waits, so the driver keeps going. |
 | `queue:turn-end` | `{ userId, reason }` | `reason` is `handoff`, `timeout`, `clear` or `emergency-stop`. |
 | `session:end` | `{ sessionId, userId }` | |
-| `chat:message` | `{ userId, username, content, timestamp, clientMessageId, historical? }` | |
+| `chat:message` | `{ userId, username, content, timestamp, clientMessageId, historical? }` | Messages with `historical: true` follow a join. Older ones have no `clientMessageId`. |
+| `chat:removed` | `{ userId }` | Moderators removed all messages of this person. |
 | `chat:system` | `{ message, timestamp }` | |
 | `robot:status` | `{ status }` | |
 | `robot:emergency-stopped` | `{ robotId, by, at }` | Commands are refused until the owner or staff releases it with the `reset_safety` action. |
@@ -75,7 +75,7 @@ Queue, votes, moderation and robot actions go through the HTTP API.
 | `mod:timeout`, `mod:kick`, `mod:ban`, `mod:unban` | `{ userId, ... }` | |
 | `control:command-status` | `{ commandId, status, reason? }` | Paid commands: `completed`, `failed` or `duplicate`. |
 | `wallet:update` | `{ balance, commandId, status }` | |
-| `server:shutdown` | `{ reason, retryAfterMs, message }` | Planned restart. |
+| `server:shutdown` | `{ reason, retryAfterMs, message }` | Restart. Sent when an update begins and again when the server stops, then with the same data. |
 
 ## Server to Robot Events
 
@@ -85,13 +85,6 @@ Queue, votes, moderation and robot actions go through the HTTP API.
 | `control:command` | `{ commandId, command, buttonId?, value?, metadata?, timestamp }` | Chat arrives as command `chat` with `value: { message, sender, anonymous }`. |
 | `control:emergency-stop` | `{ reason, timestamp }` | Sent again when a stopped robot reconnects. |
 | `robot:actions` | `{ stream, actions: [{ id, type, createdAt, durationSec? }] }` | `stream`: `{ targetBitrateKbps, activeCameraId?, sendCameras?, pictures?, efficiencyMode? }`. With `sendCameras: "ONE"` only the active camera is sent. `pictures` maps a camera id to `SMOOTH`, `BALANCED`, `SHARP` or `DATA_SAVER`. Unless `efficiencyMode` is `false`, the robot pauses the cameras and the microphone while nobody is watching. |
-
-## Internal Server-Only Events
-
-The following constants are used only on internal pub/sub channels and are not part of the public websocket API:
-
-- `internal:mod-action`
-- `internal:alert`
 
 ## Compatibility Notes
 

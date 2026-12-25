@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ModerationService } from './moderation.service';
 import { ModerationAuditService } from './moderation-audit.service';
 import { ModerationOverviewService } from './moderation-overview.service';
+import { ChatRemovalService } from './chat-removal.service';
 import { ModerationController } from './moderation.controller';
 import { RecordingAdminService } from './recording-admin.service';
 import { ReportsController } from './reports.controller';
@@ -20,6 +21,7 @@ import { RobotsModule } from '../robots/robots.module';
     ModerationOverviewService,
     RecordingAdminService,
     ReportsService,
+    ChatRemovalService,
   ],
   exports: [
     ModerationService,

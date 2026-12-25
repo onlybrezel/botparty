@@ -4,7 +4,14 @@ import { useState } from 'react';
 import { Check, Circle } from 'lucide-react';
 import { ownerApi, readError, type GoLiveStepId, type OwnerRobot } from '@/lib/api/owner';
 import { pushToast } from '@/lib/toast';
-import { formFromRobot, GO_LIVE_STEPS, missingStepsText, updateFromForm } from './robot-form';
+import {
+  formFromRobot,
+  GO_LIVE_STEPS,
+  missingStepsText,
+  publishedText,
+  publishFields,
+  updateFromForm,
+} from './robot-form';
 
 // Publishes or hides a robot and keeps the list of steps the server still wants.
 export function usePublish(robot: OwnerRobot, onRobot: (robot: OwnerRobot) => void) {
@@ -17,11 +24,10 @@ export function usePublish(robot: OwnerRobot, onRobot: (robot: OwnerRobot) => vo
     try {
       const updated = await ownerApi.updateRobot(robot.id, {
         ...updateFromForm(formFromRobot(robot), robot, 0),
-        visibility: makePublic ? 'PUBLIC' : 'PRIVATE',
-        accessMode: 'OPEN',
+        ...publishFields(robot, makePublic),
       });
       onRobot(updated);
-      pushToast(makePublic ? `${robot.name} is public.` : `${robot.name} is private.`, 'success');
+      pushToast(publishedText(updated), 'success', 3500);
       return updated;
     } catch (error) {
       const failed = readError(error, 'Could not change who can enter.');

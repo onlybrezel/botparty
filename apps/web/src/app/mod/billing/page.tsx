@@ -59,7 +59,7 @@ function BillingEvents() {
   if (!accessToken || role !== 'ADMIN') {
     return (
       <div className="mx-auto max-w-4xl px-4 py-12">
-        <h1 className="text-2xl font-semibold">Billing events</h1>
+        <h1 className="text-[22px] font-bold leading-tight">Billing events</h1>
         <p className="mt-2 text-[var(--muted-foreground)]">Admins only.</p>
       </div>
     );
@@ -68,7 +68,7 @@ function BillingEvents() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold">Billing events</h1>
+        <h1 className="text-[22px] font-bold leading-tight">Billing events</h1>
         <div className="flex gap-2">
           <Link
             href="/mod"

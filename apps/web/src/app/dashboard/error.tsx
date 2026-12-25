@@ -14,7 +14,7 @@ export default function DashboardError({ error, reset }: ErrorProps) {
 
   return (
     <div className="flex min-h-[60vh] flex-col items-center justify-center px-4 text-center">
-      <h1 className="text-2xl font-bold">Your robots could not be loaded</h1>
+      <h1 className="text-[22px] font-bold leading-tight">Your robots could not be loaded</h1>
       <p className="mt-2 max-w-sm text-[var(--muted-foreground)]">
         Reload the page to try again.
       </p>

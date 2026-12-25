@@ -4,6 +4,10 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { passwordSchema } from '@botparty/shared/schemas/auth';
+import { AccountCard, AccountNotice, SignInLink } from '@/components/account-card';
+import { Field } from '@/components/dashboard/field';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 
 export default function ResetPasswordPage() {
@@ -17,7 +21,7 @@ export default function ResetPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [touched, setTouched] = useState<{ password?: boolean; confirmPassword?: boolean; token?: boolean }>({});
+  const [touched, setTouched] = useState<{ password?: boolean; confirmPassword?: boolean }>({});
   const passwordResult = passwordSchema.safeParse(password);
   const passwordError =
     touched.password && !passwordResult.success
@@ -25,9 +29,6 @@ export default function ResetPasswordPage() {
       : null;
   const confirmError =
     touched.confirmPassword && password !== confirmPassword ? 'Passwords do not match' : null;
-  const tokenError = !token
-    ? 'This link is incomplete. Request a new one.'
-    : null;
   const canSubmit = Boolean(token) && passwordResult.success && password === confirmPassword && !loading;
 
   useEffect(() => {
@@ -45,7 +46,7 @@ export default function ResetPasswordPage() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setTouched({ token: true, password: true, confirmPassword: true });
+    setTouched({ password: true, confirmPassword: true });
 
     if (!token) {
       setError('Missing password reset token');
@@ -78,17 +79,20 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <div className="mx-auto max-w-xl px-4 py-12">
-      <div className="rounded-[10px] border border-[var(--border)] bg-[var(--card)] p-6 sm:p-8">
-        <h1 className="text-2xl font-bold">Choose a new password</h1>
-
-        <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
-          <div>
-            <label htmlFor="password" className="text-sm font-medium">
-              New password
-            </label>
-            <input
-              id="password"
+    <AccountCard title="Choose a new password">
+      {token ? null : (
+        <p className="mt-2 text-sm text-red-700 dark:text-red-300">
+          This link is incomplete.{' '}
+          <Link href="/forgot-password" className="underline">
+            Request a new one.
+          </Link>
+        </p>
+      )}
+      <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
+        <Field label="New password" error={passwordError} hint="Use at least 8 characters.">
+          {(props) => (
+            <Input
+              {...props}
               type="password"
               required
               minLength={8}
@@ -96,24 +100,13 @@ export default function ResetPasswordPage() {
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               onBlur={() => setTouched((current) => ({ ...current, password: true }))}
-              aria-invalid={Boolean(passwordError)}
-              aria-describedby={passwordError ? 'new-password-error' : undefined}
-              className={`mt-1 w-full rounded-lg border bg-[var(--background)] px-3 py-2.5 text-base outline-none sm:text-sm transition ${
-                passwordError
-                  ? 'border-[var(--destructive)] focus:border-[var(--destructive)]'
-                  : 'border-[var(--border)] focus:border-[var(--primary)]'
-              }`}
-              placeholder="At least 8 characters"
             />
-            {passwordError ? <p id="new-password-error" className="mt-1 text-xs text-[var(--destructive)]">{passwordError}</p> : null}
-          </div>
-
-          <div>
-            <label htmlFor="confirmPassword" className="text-sm font-medium">
-              Confirm password
-            </label>
-            <input
-              id="confirmPassword"
+          )}
+        </Field>
+        <Field label="Confirm password" error={confirmError}>
+          {(props) => (
+            <Input
+              {...props}
               type="password"
               required
               minLength={8}
@@ -121,50 +114,16 @@ export default function ResetPasswordPage() {
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
               onBlur={() => setTouched((current) => ({ ...current, confirmPassword: true }))}
-              aria-invalid={Boolean(confirmError)}
-              aria-describedby={confirmError ? 'confirm-password-error' : undefined}
-              className={`mt-1 w-full rounded-lg border bg-[var(--background)] px-3 py-2.5 text-base outline-none sm:text-sm transition ${
-                confirmError
-                  ? 'border-[var(--destructive)] focus:border-[var(--destructive)]'
-                  : 'border-[var(--border)] focus:border-[var(--primary)]'
-              }`}
-              placeholder="Repeat password"
             />
-            {confirmError ? <p id="confirm-password-error" className="mt-1 text-xs text-[var(--destructive)]">{confirmError}</p> : null}
-          </div>
-
-          {tokenError ? <p className="text-xs text-[var(--destructive)]">{tokenError}</p> : null}
-
-          {error && (
-            <div role="alert" className="rounded-lg border border-[var(--destructive)]/40 bg-[var(--destructive)]/10 px-3 py-2 text-sm text-[var(--destructive)]">
-              {error}
-            </div>
           )}
-
-          {message && (
-            <div role="status" className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-200">
-              {message}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={!canSubmit}
-            className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {loading ? 'Saving…' : 'Save password'}
-          </button>
-        </form>
-
-        <div className="mt-6">
-          <Link
-            href="/login"
-            className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium"
-          >
-            Back to sign in
-          </Link>
-        </div>
-      </div>
-    </div>
+        </Field>
+        {error ? <AccountNotice tone="error">{error}</AccountNotice> : null}
+        {message ? <AccountNotice tone="success">{message}</AccountNotice> : null}
+        <Button type="submit" className="h-11 w-full" disabled={!canSubmit}>
+          {loading ? 'Saving…' : 'Save password'}
+        </Button>
+      </form>
+      <SignInLink />
+    </AccountCard>
   );
 }

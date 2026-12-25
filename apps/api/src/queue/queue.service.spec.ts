@@ -299,6 +299,7 @@ describe('QueueService', () => {
         visibility: 'PRIVATE',
         accessMode: 'OPEN',
       });
+      mockRobotsService.validateRoomAccess.mockResolvedValueOnce(false);
 
       await expect(service.getQueueForRequester('robot-1', null)).rejects.toThrow(NotFoundException);
     });
@@ -314,6 +315,19 @@ describe('QueueService', () => {
       await expect(
         service.getQueueForRequester('robot-1', 'foreign-user'),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('needs the invitation for a robot that is only open by link', async () => {
+      mockRobotsService.findById.mockResolvedValueOnce({ id: 'robot-1', visibility: 'PUBLIC', accessMode: 'LINK_ONLY' });
+      mockRobotsService.resolveGuestActorId.mockReturnValueOnce(null);
+      mockRobotsService.validateRoomAccess.mockResolvedValueOnce(false);
+
+      await expect(service.getQueueForRequester('robot-1', null)).rejects.toThrow(ForbiddenException);
+      expect(mockRobotsService.validateRoomAccess).toHaveBeenLastCalledWith({
+        robotId: 'robot-1',
+        actorId: 'guest:queue',
+        roomAccessToken: undefined,
+      });
     });
 
     it('allows verified guest viewers to read the queue in restricted rooms', async () => {

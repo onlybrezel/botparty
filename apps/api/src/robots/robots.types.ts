@@ -36,6 +36,7 @@ export interface ChatHistoryMessage {
   username: string;
   content: string;
   timestamp: number;
+  clientMessageId?: string;
 }
 
 export interface ChatHistoryPage {

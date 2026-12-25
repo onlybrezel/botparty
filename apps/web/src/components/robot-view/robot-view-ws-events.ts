@@ -27,6 +27,8 @@ type RobotWsEventHandlerParams = {
   lastErrorToastRef: RefObject<ToastThrottleState | null>;
   onOwnTurnEnded: () => void;
   onAccessLost: () => void;
+  onJoined: () => void;
+  onChatRemoved: (userId: string) => void;
   setViewers: Dispatch<SetStateAction<Viewer[]>>;
   setMessages: Dispatch<SetStateAction<ChatMsg[]>>;
   setChatHistoryCursor: Dispatch<SetStateAction<number | null>>;
@@ -105,9 +107,10 @@ export function createRobotWsEventHandler(params: RobotWsEventHandlerParams) {
     const message = typeof data['message'] === 'string' ? data['message'] : '';
 
     if (message === 'Invalid session token') {
+      const socket = params.wsRef.current;
       void api.restoreSession().finally(() => {
         api.syncTokenFromStore();
-        params.wsRef.current?.close();
+        socket?.close();
       });
       return;
     }
@@ -137,6 +140,9 @@ export function createRobotWsEventHandler(params: RobotWsEventHandlerParams) {
       case 'room:join':
         if (data['ok'] !== true) break;
         historyCount = 0;
+        params.onJoined();
+        // A mute is sent before this answer, a ban never is.
+        params.setRestriction((current) => (current?.action === 'BAN' ? null : current));
         if (isRobotStatus(data['status'])) params.setRobotStatus(data['status']);
         params.setEmergencyStop(readEmergencyStop(data['emergencyStop']));
         params.setRecording(data['recording'] === true);
@@ -185,6 +191,9 @@ export function createRobotWsEventHandler(params: RobotWsEventHandlerParams) {
         params.setMessages((current) => mergeChatMessages(current, [nextMessage]));
         break;
       }
+      case 'chat:removed':
+        if (typeof data['userId'] === 'string') params.onChatRemoved(data['userId']);
+        break;
       case 'chat:system': {
         const content = data['message'];
         if (typeof content !== 'string') break;

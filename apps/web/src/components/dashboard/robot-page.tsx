@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { OctagonAlert, TriangleAlert } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { tabClass } from '@/components/ui/selected';
 import { api, type AllowedUserRecord } from '@/lib/api';
 import { ownerApi, readError, type OwnerRobot, type OwnerTelemetry, type RobotUpdate } from '@/lib/api/owner';
 import { pushToast } from '@/lib/toast';
@@ -237,11 +238,7 @@ export function RobotPage({
             aria-controls="robot-tab-panel"
             tabIndex={tab === name ? 0 : -1}
             onClick={() => setTab(name)}
-            className={`-mb-px border-b-2 py-2.5 text-[15px] transition-colors ${
-              tab === name
-                ? 'border-[var(--primary)] font-semibold text-[var(--foreground)]'
-                : 'border-transparent font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-            }`}
+            className={tabClass(tab === name)}
           >
             {name}
           </button>

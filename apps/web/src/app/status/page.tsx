@@ -39,7 +39,7 @@ export default function StatusPage() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
-      <h1 className="text-2xl font-bold">Status</h1>
+      <h1 className="text-[22px] font-bold leading-tight">Status</h1>
       {!isStaff ? (
         <p className="mt-6 text-[var(--muted-foreground)]">Only staff can see this page.</p>
       ) : (

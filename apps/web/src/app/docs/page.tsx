@@ -40,7 +40,7 @@ export default function DocsPage() {
   return (
     <article className="mx-auto max-w-3xl space-y-8 px-4 py-8 text-sm leading-6 sm:text-base sm:leading-7">
       <header className="space-y-2">
-        <h1 className="text-2xl font-bold">Set up a robot</h1>
+        <h1 className="text-[22px] font-bold leading-tight">Set up a robot</h1>
         <p>
           You need a Raspberry Pi 3, 4, 5 or Zero 2 W with Raspberry Pi OS (64-bit), internet and a
           camera. You can start without motors.

@@ -129,7 +129,6 @@ function buildService(
   const mockActionQueue = {
     enqueueAction: jest.fn(),
     enqueueActionForRobot: jest.fn(),
-    getPendingActions: jest.fn(),
     consumeActionsByRobotId: jest.fn(),
   };
 
@@ -516,6 +515,7 @@ describe('RobotsService.getChatHistoryPage', () => {
         userId: 'user-2',
         content: 'second',
         createdAt: new Date('2025-01-04T00:00:02.000Z'),
+        clientMessageId: 'message-2',
         user: { username: 'beta' },
       },
       {
@@ -564,6 +564,7 @@ describe('RobotsService.getChatHistoryPage', () => {
           username: 'beta',
           content: 'second',
           timestamp: Date.parse('2025-01-04T00:00:02.000Z'),
+          clientMessageId: 'message-2',
         },
         {
           userId: 'user-3',

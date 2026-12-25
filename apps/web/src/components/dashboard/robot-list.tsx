@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Users } from 'lucide-react';
+import { RobotPicture } from '@/components/robot-picture';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants } from '@/components/ui/button';
 import type { OwnerRobot } from '@/lib/api/owner';
@@ -24,16 +25,21 @@ export function RobotList({ robots }: { robots: OwnerRobot[] }) {
     <ul className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
       {sortLiveFirst(robots).map((robot) => (
         <li key={robot.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3.5">
-          <div className="min-w-0 flex-1 basis-48">
-            <Link
-              href={`/dashboard?robot=${robot.id}`}
-              className="block truncate font-semibold hover:underline"
-            >
-              {robot.name}
-            </Link>
-            <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
-              {ENTRY_LABELS[entryChoice(robot)]}
-            </p>
+          <div className="flex min-w-0 flex-1 basis-full items-center gap-3.5 sm:basis-72">
+            <span className="h-[54px] w-24 shrink-0 overflow-hidden rounded-md">
+              <RobotPicture src={robot.thumbnailUrl} name={robot.name} />
+            </span>
+            <div className="min-w-0">
+              <Link
+                href={`/dashboard?robot=${robot.id}`}
+                className="block truncate font-semibold hover:underline"
+              >
+                {robot.name}
+              </Link>
+              <p className="mt-0.5 text-sm text-[var(--muted-foreground)]">
+                {ENTRY_LABELS[entryChoice(robot)]}
+              </p>
+            </div>
           </div>
           <RobotStatusBadge robot={robot} />
           <span
@@ -44,13 +50,22 @@ export function RobotList({ robots }: { robots: OwnerRobot[] }) {
             {robot.viewerCount}
             <span className="sr-only">viewers</span>
           </span>
-          <Link
-            href={roomHref(robot)}
-            aria-label={`Open room of ${robot.name}`}
-            className={buttonVariants({ variant: 'secondary', size: 'sm', className: 'touch-target' })}
-          >
-            Open room
-          </Link>
+          <div className="ml-auto flex gap-2">
+            <Link
+              href={`/dashboard?robot=${robot.id}`}
+              aria-label={`Settings of ${robot.name}`}
+              className={buttonVariants({ variant: 'secondary', size: 'sm', className: 'touch-target' })}
+            >
+              Settings
+            </Link>
+            <Link
+              href={roomHref(robot)}
+              aria-label={`Open room of ${robot.name}`}
+              className={buttonVariants({ variant: 'secondary', size: 'sm', className: 'touch-target' })}
+            >
+              Open room
+            </Link>
+          </div>
         </li>
       ))}
     </ul>

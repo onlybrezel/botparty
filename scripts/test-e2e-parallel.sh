@@ -33,7 +33,10 @@ if [[ "${E2E_SKIP_BUILD:-false}" != true ]]; then
   E2E_BUILD_ONLY=true "${SCRIPT_DIR}/test-e2e-docker.sh"
 fi
 for browser in chromium firefox webkit; do
-  start_suite "${browser}" "E2E_PLAYWRIGHT_PROJECT=${browser}" E2E_SKIP_AUXILIARY=true
+  # Each half has its own database. The tests of one file stay together and in order.
+  for half in 1 2; do
+    start_suite "${browser}-${half}" "E2E_PLAYWRIGHT_PROJECT=${browser}" "E2E_SHARD=${half}/2" E2E_SKIP_AUXILIARY=true
+  done
 done
 start_suite auxiliary E2E_SKIP_FUNCTIONAL=true
 
