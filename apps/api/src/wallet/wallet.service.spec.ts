@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { TransactionType } from '@botparty/prisma';
+import { Prisma, TransactionType } from '@botparty/prisma';
 import type { InsufficientFundsError } from './wallet.service';
 import { WalletService } from './wallet.service';
 
@@ -26,6 +26,9 @@ describe('WalletService', () => {
     payoutRequestId: null,
     controlCommandId: null,
   };
+
+  const prismaError = (code: string, message: string) =>
+    new Prisma.PrismaClientKnownRequestError(message, { code, clientVersion: '7.0.0' });
 
   function build() {
     const tx = {
@@ -488,6 +491,7 @@ describe('WalletService', () => {
           type: TransactionType.REFUND,
           amount: 12,
           controlCommandId: 'command',
+          ledgerGroupId: 'source',
         }),
       }),
     );
@@ -503,7 +507,7 @@ describe('WalletService', () => {
       userId,
       5,
       TransactionType.REFUND,
-      expect.objectContaining({ description: 'Refund of source' }),
+      expect.objectContaining({ description: 'Refund of source', ledgerGroupId: 'source' }),
     );
     expect(credit).toHaveBeenNthCalledWith(
       2,
@@ -603,8 +607,8 @@ describe('WalletService', () => {
   it('retries serialization and deadlock failures, then succeeds', async () => {
     const { service, prisma } = build();
     prisma.$transaction
-      .mockRejectedValueOnce({ code: '40001' })
-      .mockRejectedValueOnce({ code: '40P01' })
+      .mockRejectedValueOnce(prismaError('P2034', 'Transaction failed due to a write conflict or a deadlock'))
+      .mockRejectedValueOnce(prismaError('P2010', 'Raw query failed. Code: `40P01`. Message: `deadlock detected`'))
       .mockResolvedValueOnce('ok');
     await expect(service.runSerializable(async () => 'unused')).resolves.toBe('ok');
     expect(prisma.$transaction).toHaveBeenCalledTimes(3);
@@ -612,10 +616,10 @@ describe('WalletService', () => {
 
   it('stops after the retry budget and does not retry unrelated failures', async () => {
     const exhausted = build();
-    const serialization = Object.assign(new Error('serialization'), { code: '40001' });
+    const serialization = prismaError('P2034', 'write conflict');
     exhausted.prisma.$transaction.mockRejectedValue(serialization);
     await expect(exhausted.service.runSerializable(async () => null)).rejects.toBe(serialization);
-    expect(exhausted.prisma.$transaction).toHaveBeenCalledTimes(4);
+    expect(exhausted.prisma.$transaction).toHaveBeenCalledTimes(9);
 
     const unrelated = build();
     const failure = new Error('offline');

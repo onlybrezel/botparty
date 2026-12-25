@@ -14,13 +14,7 @@ import { RobotsService } from '../robots/robots.service';
 import { LiveRobots } from '../gateway/live-robots';
 import { Prisma } from '@botparty/prisma';
 import { readNonNegativeIntegerEnv } from '../common/config-number';
-
-/** Prisma reports P2034, except for raw queries: those carry the PostgreSQL code. */
-function isSerializationFailure(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  if (error.code === 'P2034') return true;
-  return error.code === 'P2010' && /\b(40001|40P01)\b/.test(`${error.message} ${JSON.stringify(error.meta)}`);
-}
+import { withSerializableRetry } from '../common/serializable-retry';
 
 @Injectable()
 export class QueueService {
@@ -83,7 +77,7 @@ export class QueueService {
       throw new ForbiddenException('This robot is currently offline');
     }
 
-    const entry = await this.withSerializableRetry(() => this.prisma.$transaction(
+    const entry = await withSerializableRetry(() => this.prisma.$transaction(
       async (tx) => {
         await tx.$executeRaw`SELECT id FROM robots WHERE id = ${robotId}::uuid FOR UPDATE`;
         if (this.maxActiveQueueEntriesPerUser > 0) {
@@ -128,7 +122,7 @@ export class QueueService {
   }
 
   async leave(robotId: string, userId: string) {
-    const result = await this.withSerializableRetry(() => this.prisma.$transaction(
+    const result = await withSerializableRetry(() => this.prisma.$transaction(
       async (tx) => {
         const existing = await tx.queueEntry.findUnique({
           where: { robotId_userId: { robotId, userId } },
@@ -199,25 +193,11 @@ export class QueueService {
     guestSessionId?: string,
   ) {
     const robot = await this.robotsService.findById(robotId);
-    const actorId = requesterUserId ?? this.robotsService.resolveGuestActorId(guestSessionId);
-    const accessRequiresVerification =
-      robot.visibility === 'PRIVATE' ||
-      robot.accessMode === 'PASSWORD' ||
-      robot.accessMode === 'ALLOWED_USERS';
-
-    if (accessRequiresVerification) {
-      if (!actorId) {
-        this.throwRoomAccessDenied(robot.visibility);
-      }
-
-      const allowed = await this.robotsService.validateRoomAccess({
-        robotId,
-        actorId,
-        roomAccessToken,
-      });
-      if (!allowed) {
-        this.throwRoomAccessDenied(robot.visibility);
-      }
+    const actorId =
+      requesterUserId ?? this.robotsService.resolveGuestActorId(guestSessionId) ?? 'guest:queue';
+    const allowed = await this.robotsService.validateRoomAccess({ robotId, actorId, roomAccessToken });
+    if (!allowed) {
+      this.throwRoomAccessDenied(robot.visibility);
     }
 
     return this.getQueue(robotId);
@@ -309,19 +289,5 @@ export class QueueService {
       ballotKey,
       userId,
     );
-  }
-
-  private async withSerializableRetry<T>(operation: () => Promise<T>): Promise<T> {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await operation();
-      } catch (error) {
-        if (!isSerializationFailure(error) || attempt >= 8) {
-          throw error;
-        }
-        const backoffMs = Math.min(250, 5 * 2 ** attempt) + Math.floor(Math.random() * 10);
-        await new Promise((resolve) => setTimeout(resolve, backoffMs));
-      }
-    }
   }
 }

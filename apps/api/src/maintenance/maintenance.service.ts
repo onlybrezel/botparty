@@ -225,13 +225,14 @@ export class MaintenanceService implements OnModuleInit, OnModuleDestroy {
     >(
       Prisma.sql`
         SELECT
-          "ledgerGroupId"::text AS "ledgerGroupId",
+          -- Refunds from older versions name their group only in the metadata.
+          COALESCE("ledgerGroupId"::text, metadata->>'sourceLedgerGroupId') AS "ledgerGroupId",
           COALESCE(SUM(amount), 0)::int AS "netAmount",
           COUNT(*)::int AS "entryCount"
         FROM transactions
-        WHERE "ledgerGroupId" IS NOT NULL
+        WHERE COALESCE("ledgerGroupId"::text, metadata->>'sourceLedgerGroupId') IS NOT NULL
           AND "createdAt" >= ${cutoff}
-        GROUP BY "ledgerGroupId"
+        GROUP BY 1
         HAVING COALESCE(SUM(amount), 0) <> 0
         ORDER BY MAX("createdAt") DESC
         LIMIT 100

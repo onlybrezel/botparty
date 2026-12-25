@@ -2,12 +2,12 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
   Inject,
 } from '@nestjs/common';
 import { Prisma, TransactionType } from '@botparty/prisma';
 import { randomUUID } from 'crypto';
+import { withSerializableRetry } from '../common/serializable-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { PlatformUserService } from './platform-user.service';
 
@@ -67,13 +67,8 @@ interface WalletDatabase {
   user: Pick<PrismaService['user'], 'findUnique'>;
 }
 
-const SERIALIZATION_ERROR_CODES = new Set(['40001', '40P01']);
-const MAX_RETRIES = 3;
-
 @Injectable()
 export class WalletService {
-  private readonly logger = new Logger(WalletService.name);
-
   constructor(
     @Inject(PrismaService) private readonly prisma: WalletDatabase,
     @Inject(PlatformUserService)
@@ -402,6 +397,7 @@ export class WalletService {
     input: { userId: string; amount: number; controlCommandId: string; sourceLedgerGroupId: string },
   ) {
     return this.creditInTransaction(tx, input.userId, input.amount, TransactionType.REFUND, {
+      ledgerGroupId: input.sourceLedgerGroupId,
       controlCommandId: input.controlCommandId,
       description: 'Paid control was not acknowledged',
       metadata: { sourceLedgerGroupId: input.sourceLedgerGroupId, controlCommandId: input.controlCommandId },
@@ -411,9 +407,8 @@ export class WalletService {
   // ─── Refund (reverse) ────────────────────────────────────────────────────────
 
   /**
-   * Reverses a debit (e.g. cooldown lost after wallet commit). Uses a fresh
-   * ledger group to keep the original event auditable; description references
-   * the source group for traceability.
+   * Reverses a debit (e.g. cooldown lost after wallet commit). Belongs to the
+   * ledger group of the debit, so the group adds up to zero again.
    */
   async refund(
     userId: string,
@@ -423,6 +418,7 @@ export class WalletService {
     description?: string,
   ) {
     return this.credit(userId, amount, type, {
+      ledgerGroupId: sourceLedgerGroupId,
       description: description ?? `Refund of ${sourceLedgerGroupId}`,
       metadata: { sourceLedgerGroupId },
     });
@@ -560,24 +556,10 @@ export class WalletService {
     });
   }
 
-  async runSerializable<T>(fn: (tx: WalletTransaction) => Promise<T>): Promise<T> {
-    let attempt = 0;
-    while (true) {
-      try {
-        return await this.prisma.$transaction(fn, {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        });
-      } catch (err) {
-        const code = (err as { code?: string }).code;
-        if (code && SERIALIZATION_ERROR_CODES.has(code) && attempt < MAX_RETRIES) {
-          attempt += 1;
-          this.logger.warn(`Retrying wallet operation after serialization error ${code}`);
-          await new Promise((resolve) => setTimeout(resolve, 10 * attempt));
-          continue;
-        }
-        throw err;
-      }
-    }
+  runSerializable<T>(fn: (tx: WalletTransaction) => Promise<T>): Promise<T> {
+    return withSerializableRetry(() =>
+      this.prisma.$transaction(fn, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }),
+    );
   }
 
   private referenceFields(opts: CreditDebitOptions) {
