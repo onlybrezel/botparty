@@ -28,6 +28,12 @@ export async function askForVideo(robotId: string, name: string) {
   return `${SITE.replace(/^http/, 'ws')}/rtc?access_token=${token}&protocol=15`;
 }
 
+/** The name in the game comes from here. */
+export async function askForArenaTicket(name: string): Promise<string> {
+  const { accessToken } = await signInAs(name);
+  return (await call('POST', '/arena/ticket', {}, accessToken)).ticket;
+}
+
 export function videoOpens(address: string) {
   return new Promise<boolean>((resolve) => {
     const socket = new WebSocket(address);

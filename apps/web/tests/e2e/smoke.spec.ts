@@ -1,5 +1,5 @@
 import { test, expect } from './support/fixtures';
-import { e2ePassword, signIn } from './support/auth';
+import { askForArenaTicket } from './support/robot';
 
 test('home page lists robots and finds them by name', async ({ page }) => {
   await page.goto('/');
@@ -62,18 +62,8 @@ test('robot football is linked and gives a visitor a robot', async ({ page }) =>
 });
 
 test('robot football shows the name of the account and what players say', async ({ page }) => {
-  await signIn(page, 'viewer');
-  const answer = await page.evaluate(async (password) => {
-    const post = async (path: string, body: object, token?: string) => {
-      const response = await fetch(`/api/v1${path}`, {
-        method: 'POST',
-        body: JSON.stringify(body),
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      });
-      return (await response.json()) as { accessToken: string; ticket: string };
-    };
-    const { accessToken } = await post('/auth/login', { email: 'viewer@botparty.test', password });
-    const { ticket } = await post('/arena/ticket', {}, accessToken);
+  await page.goto('/');
+  const answer = await page.evaluate(async (ticket) => {
     type Message = { t: string; you: string; member: boolean; seat: number | null; room: number; phrase: number; players: { seat: number; name: string }[] };
     const enter = async (query: string) => {
       const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/arena/ws?${query}`);
@@ -106,6 +96,6 @@ test('robot football shows the name of the account and what players say', async 
       phrase: said.phrase,
       listed: list.t,
     };
-  }, e2ePassword());
+  }, await askForArenaTicket('viewer'));
   expect(answer).toEqual({ member: ['e2e_viewer', true], guest: false, sameMatch: true, phrase: 1, listed: 'players' });
 });

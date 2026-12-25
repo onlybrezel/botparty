@@ -120,6 +120,9 @@ arena_status() {
 }
 [[ "$(arena_status "https://$DOMAIN")" == 101 ]] || fail 'the game does not answer'
 [[ "$(arena_status https://elsewhere.test)" == 401 ]] || fail 'the game accepts other websites'
+docker compose stop api >/dev/null 2>&1
+[[ "$(arena_status "https://$DOMAIN")" == 101 ]] || fail 'the game needs the API'
+docker compose up -d --wait api >/dev/null 2>&1
 # An own copy of the video settings hides the one from this version.
 printf 'services: {livekit-config: {volumes: ["/tmp/old.mjs:/scripts/render-livekit-config.mjs:ro"]}}\n' > docker-compose.override.yml
 problems="$(./ops.sh check 2>&1 || true)"
