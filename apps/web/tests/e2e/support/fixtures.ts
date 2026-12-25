@@ -19,6 +19,8 @@ export function monitorBrowserIssues(page: Page): BrowserIssueMonitor {
   const resourceConsoleErrors: Array<{ status: number; message: string }> = [];
   const allowedConsoleErrors: RegExp[] = [];
   const environmentConsoleWarnings = [
+    // Firefox says this when the next navigation cancels a script. Real failures arrive as requestfailed or HTTP errors.
+    /Loading failed for the <script> with source/,
     // Firefox reports the intentional legacy fallback when strict-dynamic is present.
     /Content-Security-Policy: Ignoring .*'self'.*strict-dynamic.*specified/i,
     // The isolated Docker proxy uses HTTP; production requires HTTPS for auth cookies.
