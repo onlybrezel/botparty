@@ -474,7 +474,7 @@ describe('RobotView', () => {
       expect.objectContaining({ targetUserId: 'u9', action: 'BAN' }),
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Options for mallory' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Options for mallory' }));
     fireEvent.click(screen.getByRole('button', { name: 'Report' }));
     fireEvent.click(screen.getByRole('radio', { name: 'Spam' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send report' }));

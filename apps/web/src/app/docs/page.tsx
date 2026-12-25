@@ -130,8 +130,9 @@ export default function DocsPage() {
             the copied address as the server.
           </li>
           <li>
-            Under <strong>Output</strong>, choose H.264, CBR, 2500 kbps, a keyframe interval of 1
-            second and no B-frames. Turn off the stream delay.
+            Under <strong>Output</strong>, set the output mode to <strong>Advanced</strong>. Choose
+            H.264, CBR, 2500 kbps, a keyframe interval of 1 second and no B-frames. Turn off the
+            stream delay. Otherwise the picture can freeze or fall behind.
           </li>
           <li>Start streaming. If OBS cannot connect, add the camera again with compatibility mode.</li>
         </ol>
