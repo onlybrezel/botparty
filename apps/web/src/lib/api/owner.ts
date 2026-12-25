@@ -45,16 +45,6 @@ export type OwnerActionType =
 
 export type OwnerTelemetry = Partial<RobotTelemetryPoint> & { emergencyStopped?: boolean };
 
-export type RobotReport = {
-  id: string;
-  reason: string;
-  details?: string | null;
-  createdAt: string;
-  robot?: { id: string; name: string; slug: string; takenOffline?: boolean } | null;
-  user?: { id: string; username: string } | null;
-  reporter?: { id: string; username: string } | null;
-};
-
 export type FailedRequest = {
   message: string;
   field: string | null;
@@ -114,12 +104,7 @@ export const ownerApi = {
       send('POST', data),
     ),
 
-  getOpenReports: () => api.request<RobotReport[]>('/moderation/reports?status=OPEN'),
-
   getSystemChecks: () => api.request<{ checks: Record<string, string> }>('/health'),
-
-  resolveReport: (id: string) =>
-    api.request<unknown>(`/moderation/reports/${id}`, send('PATCH', { status: 'RESOLVED' })),
 
   takeRobotOffline: (id: string) =>
     api.request<unknown>(`/moderation/robots/${id}/offline`, send('POST')),

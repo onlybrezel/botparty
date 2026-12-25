@@ -115,7 +115,7 @@ export function Dialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className="animate-dialog w-full max-w-lg rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl shadow-black/25"
+        className="animate-dialog max-h-full w-full max-w-lg overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-5 shadow-xl shadow-black/25"
       >
         <div className="mb-4">
           <h2 id={titleId} className="text-lg font-bold text-[var(--foreground)]">
