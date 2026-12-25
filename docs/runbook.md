@@ -152,7 +152,7 @@ A backup contains the database, pictures, recordings, `.env` and all secrets, en
 **Keep a copy of that key somewhere else, for example in a password manager.** Without it nobody can
 open the backups. Copy the backups to another computer too.
 
-Every night at 3:
+Every night at 3 (`./ops.sh setup` prints this line with your folder, add it with `crontab -e`):
 
 ```cron
 0 3 * * * cd /srv/botparty && ./ops.sh backup >> data/backup.log 2>&1

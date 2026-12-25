@@ -44,6 +44,8 @@ same 'file rights' '600 600' "$(stat -c %a .env docker/secrets/jwt_secret | xarg
 openssl x509 -in docker/nginx/ssl/fullchain.pem -noout -checkhost robots.example.com | grep 'does match' >/dev/null || fail 'no first certificate'
 (($(grep -c '=' .env) <= 13)) || fail '.env is too long'
 
+grep -qF "0 3 * * * cd $PWD && ./ops.sh backup" output.txt || fail 'no line for nightly backups'
+
 before="$(secrets_sum)"
 echo 'CHAT_RETENTION_DAYS=7' >> .env
 echo 'COMPOSE_PROJECT_NAME=mine' >> .env
