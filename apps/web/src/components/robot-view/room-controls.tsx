@@ -77,7 +77,7 @@ export function ExtraButtons({ state }: { state: RobotViewState }) {
   const { extraButtonControls, sliderControls, xyControls } = state.widgets;
   if (extraButtonControls.length + sliderControls.length + xyControls.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-2.5">
       {extraButtonControls.map((button) => (
         <button
           key={button.id}
@@ -114,13 +114,12 @@ export function StopButton({ state, className }: { state: RobotViewState; classN
     <button
       type="button"
       onClick={state.triggerEStop}
-      aria-label="Stop the robot"
-      className={`touch-none select-none rounded-xl bg-[var(--destructive)] text-xl font-bold text-white transition hover:brightness-110 active:brightness-90 ${className}`}
+      aria-label="Emergency stop"
+      title="Nobody can drive until the owner or a moderator allows it again."
+      className={`touch-none select-none rounded-xl bg-[var(--destructive)] px-2 text-lg font-bold leading-tight text-white transition hover:brightness-110 active:brightness-90 ${className}`}
     >
-      Stop
-      <span aria-hidden="true" className="hidden text-[13px] font-medium leading-tight lg:block">
-        {state.isDriver ? 'Esc' : null}
-      </span>
+      Emergency stop
+      <span className="mt-1 block text-[13px] font-medium">for everyone</span>
     </button>
   );
 }
@@ -132,7 +131,7 @@ export function OverlayControls({ state }: { state: RobotViewState }) {
       <div className="absolute bottom-16 left-4 z-20 opacity-90">
         <Arrows state={state} />
       </div>
-      <div className="absolute bottom-16 right-4 top-16 z-20 flex max-w-52 flex-col items-end justify-end gap-3">
+      <div className="pointer-events-none absolute bottom-16 right-4 top-[var(--own-buttons-top,0.5rem)] z-20 flex max-w-52 flex-col items-end justify-end gap-3 *:pointer-events-auto">
         <div className="min-h-0 overflow-y-auto rounded-lg bg-[var(--card)] p-2 empty:hidden">
           <ExtraButtons state={state} />
         </div>

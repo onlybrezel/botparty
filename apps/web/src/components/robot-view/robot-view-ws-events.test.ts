@@ -47,6 +47,8 @@ function buildHandler() {
   const reconnectRetryAfterRef = { current: null as number | null };
   const onOwnTurnEnded = vi.fn();
   const onAccessLost = vi.fn();
+  const onJoined = vi.fn();
+  const onChatRemoved = vi.fn();
 
   const handler = createRobotWsEventHandler({
     currentViewerId: 'user-1',
@@ -55,6 +57,8 @@ function buildHandler() {
     lastErrorToastRef: { current: null },
     onOwnTurnEnded,
     onAccessLost,
+    onJoined,
+    onChatRemoved,
     setViewers: states.viewers.set,
     setMessages: states.messages.set,
     setChatHistoryCursor: states.historyCursor.set,
@@ -66,7 +70,7 @@ function buildHandler() {
     setEmergencyStop: states.emergencyStop.set,
     setRecording: states.recording.set,
   });
-  return { handler, states, ws, reconnectRetryAfterRef, onOwnTurnEnded, onAccessLost };
+  return { handler, states, ws, reconnectRetryAfterRef, onOwnTurnEnded, onAccessLost, onJoined, onChatRemoved };
 }
 
 describe('createRobotWsEventHandler', () => {
@@ -78,6 +82,23 @@ describe('createRobotWsEventHandler', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('lifts a ban after joining but keeps a mute, and passes removed chat on', () => {
+    const { handler, states, onJoined, onChatRemoved } = buildHandler();
+    handler('mod:ban', { userId: 'user-1', expiresAt: null });
+    expect(states.restriction.get()?.action).toBe('BAN');
+    handler('room:join', { ok: true });
+    expect(onJoined).toHaveBeenCalledTimes(1);
+    expect(states.restriction.get()).toBeNull();
+
+    handler('mod:timeout', { userId: 'user-1', expiresAt: null });
+    handler('room:join', { ok: true });
+    expect(states.restriction.get()?.action).toBe('TIMEOUT');
+
+    handler('chat:removed', { userId: 'user-2' });
+    handler('chat:removed', {});
+    expect(onChatRemoved.mock.calls).toEqual([['user-2']]);
   });
 
   it('takes emergency stop, recording and the running turn from the join reply', () => {

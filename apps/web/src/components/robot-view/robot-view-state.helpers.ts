@@ -12,6 +12,9 @@ import {
 } from './types';
 
 const MAX_CHAT_BUFFER = 500;
+/** Nobody can write faster than this. */
+const CONFIRMED_GAP_MS = 200;
+const UNCONFIRMED_GAP_MS = 10_000;
 const CHAT_STORAGE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const CHAT_STORAGE_PREFIX = 'botparty.chat.';
 const ROOM_ACCESS_STORAGE_PREFIX = 'botparty.room-access.';
@@ -35,24 +38,59 @@ function getRoomAccessStorageKey(robotId: string) {
   return `${ROOM_ACCESS_STORAGE_PREFIX}${robotId}`;
 }
 
-function chatMessageKey(message: ChatMsg): string {
-  return message.clientMessageId
-    ? `client:${message.clientMessageId}`
-    : `msg:${message.userId}:${message.timestamp}:${message.content}`;
+const isUnconfirmed = (message: ChatMsg) => message.delivery === 'sending' || message.delivery === 'failed';
+
+/**
+ * Where the same message already is, or -1. Older copies have no ID. They have the time of the server like every
+ * confirmed message, only a message without an answer still has the time of this device.
+ */
+function findSameMessage(messages: ChatMsg[], wanted: ChatMsg): number {
+  let found = -1;
+  let foundGapMs = Infinity;
+  for (const [index, message] of messages.entries()) {
+    if (message.clientMessageId && wanted.clientMessageId) {
+      if (message.clientMessageId === wanted.clientMessageId) return index;
+      continue;
+    }
+    if (message.userId !== wanted.userId || message.content !== wanted.content) continue;
+    const gapMs = Math.abs(message.timestamp - wanted.timestamp);
+    const allowedMs = isUnconfirmed(message) || isUnconfirmed(wanted) ? UNCONFIRMED_GAP_MS : CONFIRMED_GAP_MS;
+    if (gapMs > allowedMs || gapMs >= foundGapMs) continue;
+    found = index;
+    foundGapMs = gapMs;
+  }
+  return found;
 }
 
 export function mergeChatMessages(existing: ChatMsg[], incoming: ChatMsg[]): ChatMsg[] {
-  const merged = new Map<string, ChatMsg>();
+  const merged = [...existing];
 
-  for (const message of [...existing, ...incoming]) {
-    const key = chatMessageKey(message);
-    const previous = merged.get(key);
-    merged.set(key, previous ? { ...previous, ...message } : message);
+  for (const message of incoming) {
+    const index = findSameMessage(merged, message);
+    const previous = merged[index];
+    if (!previous) {
+      merged.push(message);
+      continue;
+    }
+    // A copy without a delivery state comes from the server, so the message did arrive.
+    const delivery = message.delivery ?? (previous.delivery ? 'sent' : undefined);
+    merged[index] = { ...previous, ...message, ...(delivery ? { delivery } : {}) };
   }
 
-  return [...merged.values()]
+  return merged
     .sort((left, right) => left.timestamp - right.timestamp)
     .slice(-MAX_CHAT_BUFFER);
+}
+
+/** Whether a sign-in has run out, by the clock of this device. */
+export function isExpiredToken(token: string) {
+  try {
+    const payload = (token.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/');
+    const { exp } = JSON.parse(atob(payload)) as { exp?: unknown };
+    return typeof exp === 'number' && exp * 1000 <= Date.now();
+  } catch {
+    return false;
+  }
 }
 
 export function getErrorMessage(error: unknown, fallback: string) {

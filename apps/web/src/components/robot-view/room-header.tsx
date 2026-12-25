@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
-import type { ReactNode } from 'react';
 import type { RobotPublic } from '@botparty/shared';
 
 type Props = {
@@ -8,10 +7,9 @@ type Props = {
   isOnline: boolean;
   watching: number;
   recording?: boolean;
-  children?: ReactNode;
 };
 
-export function RoomHeader({ robot, isOnline, watching, recording = false, children }: Props) {
+export function RoomHeader({ robot, isOnline, watching, recording = false }: Props) {
   return (
     <header className="flex h-14 items-center gap-2 lg:h-[68px]">
       <Link
@@ -40,7 +38,6 @@ export function RoomHeader({ robot, isOnline, watching, recording = false, child
           {isOnline && watching > 0 ? `, ${watching} watching` : ''}
         </span>
       </p>
-      {children}
     </header>
   );
 }

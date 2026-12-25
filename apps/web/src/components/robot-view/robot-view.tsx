@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RobotPublic } from '@botparty/shared';
+import { RobotPicture } from '@/components/robot-picture';
 import { buttonVariants } from '@/components/ui/button';
 import { loginPath } from '@/lib/next-path';
 import { recordingEnabled, releaseFeatures } from '@/lib/release-features';
@@ -33,29 +34,32 @@ const LiveKitPlayer = dynamic(
 export default function RobotView({ robot }: { robot: RobotPublic }) {
   const router = useRouter();
   const state = useRobotViewState(robot);
-  // Only for phones held sideways: there the video covers the chat.
-  const [chatInFront, setChatInFront] = useState(false);
+  // Only for phones held sideways: there the video fills the screen and the chat opens next to it.
+  const [chatOpen, setChatOpen] = useState(false);
   const [openMessage, setOpenMessage] = useState<ChatMsg | null>(null);
   const [report, setReport] = useState<ReportTarget | null>(null);
   const [donateOpen, setDonateOpen] = useState(false);
-  const stage = useRoomStage(!chatInFront && state.room.access === 'open');
+  const entered = state.room.access === 'open';
+  const stage = useRoomStage(entered);
   const { overlay } = stage;
+  const sideways = overlay && !stage.isFullscreen;
+  const chatBeside = sideways && chatOpen;
   useWindowHeight();
 
   const here = canonicalRobotPath(robot);
   const query = typeof window === 'undefined' ? '' : window.location.search;
-  const hrefWithQuery = (drive: boolean) => {
+  const hrefWithQuery = (drive: boolean, mode?: 'register') => {
     const params = new URLSearchParams(query);
     params.delete('drive');
     if (drive) params.set('drive', '1');
     const text = params.toString();
-    return loginPath(text ? `${here}?${text}` : here);
+    return loginPath(text ? `${here}?${text}` : here, mode);
   };
 
   const { scrollToEnd } = state.chat;
   useEffect(() => {
-    if (!overlay) scrollToEnd();
-  }, [overlay, scrollToEnd]);
+    if (!overlay || chatBeside) scrollToEnd();
+  }, [chatBeside, overlay, scrollToEnd]);
 
   const runAction = (action: Exclude<RoomAction, 'sign-in' | 'other-robots'>) => {
     if (action === 'join') void state.joinQueue();
@@ -80,12 +84,16 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
   if (state.chatOff) chatClosed = 'Chat is turned off for this robot.';
   else if (!state.canChat) chatClosed = state.chatNeedsSignIn ? 'Sign in to chat' : '';
 
+  // In fullscreen Esc only leaves the fullscreen.
+  const { hint, ...statusWithoutHint } = state.status;
   const statusLine = (
     <RoomStatusLine
-      status={state.status}
+      status={hint && !overlay ? state.status : statusWithoutHint}
       busy={state.busyAction}
       signInHref={hrefWithQuery(true)}
+      registerHref={hrefWithQuery(true, 'register')}
       turnMs={robot.maxTurnTime}
+      compact={overlay}
       onNotify={state.canAskToNotify ? state.askForNotifications : undefined}
       onAction={runAction}
     />
@@ -103,178 +111,249 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
   ) : null;
 
   const steering = state.isDriver && state.controlsLoaded;
-  const chatSwitch = stage.isLandscape && !stage.isFullscreen && state.room.access === 'open' && (
-    <button
-      type="button"
-      onClick={() => setChatInFront(!chatInFront)}
-      className={buttonVariants({
-        variant: 'secondary',
-        className: `h-11 ${overlay ? 'fixed right-2 top-2 z-[61]' : 'shrink-0'}`,
-      })}
-    >
-      {chatInFront ? 'Drive' : 'Chat'}
-    </button>
-  );
+  const locked = state.isOnline && !entered;
+  const { extraButtonControls, sliderControls, xyControls } = state.widgets;
+  const hasOwnButtons = extraButtonControls.length + sliderControls.length + xyControls.length > 0;
+
+  // The second camera keeps clear of the status, the own buttons and the chat button.
+  let stageClass =
+    'order-2 bg-[var(--background)] max-lg:z-30 max-lg:[@media(min-height:30rem)]:sticky max-lg:top-0';
+  if (chatBeside) {
+    stageClass =
+      'fixed inset-y-0 left-0 right-72 z-[60] bg-black [--own-buttons-top:max(7.75rem,calc((100vw-18rem)*0.1875+1rem))]';
+  } else if (overlay) {
+    stageClass = `fixed inset-0 z-[60] bg-black max-sm:[--second-camera-top:7.5rem] max-sm:[--own-buttons-top:calc(8.5rem+19vw)] ${
+      sideways ? 'sm:[--own-buttons-top:3.75rem]' : ''
+    } ${hasOwnButtons ? 'sm:[--second-camera-right:14.5rem]' : sideways ? 'sm:[--second-camera-right:5.5rem]' : ''}`;
+  }
 
   return (
     <>
       {/* On phones everything is one column that fills the screen. The order classes sort it. */}
-      <div className="flex min-h-[min(100svh,var(--window-height,100svh))] flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div
+        className={`flex min-h-[min(100svh,var(--window-height,100svh))] flex-col ${
+          entered ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]' : 'lg:block'
+        }`}
+      >
         <div className="max-lg:contents lg:px-7">
           {/* On large screens the video is only as wide as the height for it and the controls allows. */}
-          <div className="max-lg:contents lg:mx-auto lg:max-w-[max(30rem,calc((100svh-17rem)*16/9))]">
+          <div className="max-lg:contents lg:mx-auto lg:max-w-[max(30rem,calc((100svh-18.5rem)*16/9))]">
             <div className="order-1 px-4 lg:px-0">
               <RoomHeader
                 robot={robot}
                 isOnline={state.isOnline}
                 watching={state.viewers.length}
                 recording={state.recording}
-              >
-                {overlay ? null : chatSwitch}
-              </RoomHeader>
+              />
             </div>
-            <div ref={stage.stageRef} className={overlay ? 'fixed inset-0 z-[60] bg-black' : 'max-lg:contents'}>
+            {/* Video, arrows, time and Stop stay on screen while the own buttons and the chat scroll. */}
+            <div ref={stage.stageRef} className={stageClass}>
               <div
                 className={
                   overlay
                     ? 'absolute inset-0'
-                    : 'sticky top-0 z-30 order-2 aspect-video w-full shrink-0 overflow-hidden bg-black max-lg:landscape:max-h-[45svh] lg:relative lg:z-auto lg:rounded-[10px]'
+                    : `relative aspect-video w-full overflow-hidden bg-black lg:rounded-[10px] ${
+                        locked ? 'max-lg:landscape:max-h-[70svh]' : 'max-lg:landscape:max-h-[45svh]'
+                      }`
                 }
               >
-              {state.video.credentials && !state.video.openElsewhere && (
-                <LiveKitPlayer
-                  key={state.video.credentials.id}
-                  token={state.video.credentials.token}
-                  livekitUrl={state.video.credentials.url}
-                  streamConfig={robot.metadata?.stream}
-                  volumeStorageKey={`botparty:robot:${robot.id}:stream-volume`}
-                  onPlaying={state.video.onVideoPlaying}
-                  onStreamStalled={state.video.retryVideo}
-                  onOpenElsewhere={state.video.onOpenElsewhere}
-                  isFullscreen={stage.isFullscreen}
-                  onToggleFullscreen={stage.toggleFullscreen}
-                />
-              )}
-              {(state.videoText !== null || !state.video.credentials) && (
-                <div className="pointer-events-none absolute inset-0 z-[5] flex flex-col items-center justify-center gap-3 bg-black px-6 text-center text-sm text-zinc-200">
-                  <p>{state.videoText ?? 'Loading video…'}</p>
-                  {state.video.openElsewhere && (
+                {state.video.credentials && !state.video.openElsewhere && (
+                  <LiveKitPlayer
+                    key={state.video.credentials.id}
+                    token={state.video.credentials.token}
+                    livekitUrl={state.video.credentials.url}
+                    streamConfig={robot.metadata?.stream}
+                    volumeStorageKey={`botparty:robot:${robot.id}:stream-volume`}
+                    onPlaying={state.video.onVideoPlaying}
+                    onStreamStalled={state.video.retryVideo}
+                    onOpenElsewhere={state.video.onOpenElsewhere}
+                    isFullscreen={stage.isFullscreen}
+                    onToggleFullscreen={stage.toggleFullscreen}
+                  />
+                )}
+                {locked && (
+                  <>
+                    <RobotPicture
+                      src={robot.thumbnailUrl}
+                      name={robot.name}
+                      className="absolute inset-0 h-full w-full opacity-40"
+                    />
+                    <div className="absolute inset-0 flex items-center justify-center p-3">
+                      <div className="w-full max-w-sm rounded-lg bg-[var(--card)] px-4 py-3">
+                        {statusLine}
+                        {state.room.access === 'password' && (
+                          <RoomPassword
+                            error={state.room.error}
+                            loading={state.room.loading}
+                            onSubmit={(password) => void state.room.submitPassword(password)}
+                          />
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+                {!locked && (state.videoText !== null || !state.video.credentials) && (
+                  <div className="pointer-events-none absolute inset-0 z-[5] flex flex-col items-center justify-center gap-3 bg-black px-6 text-center text-sm text-zinc-200">
+                    <p>{state.videoText ?? 'Loading video…'}</p>
+                    {state.video.openElsewhere && (
+                      <button
+                        type="button"
+                        onClick={state.video.playHere}
+                        className={buttonVariants({ className: 'pointer-events-auto h-11' })}
+                      >
+                        Watch here
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!state.isOnline && stage.isFullscreen && (
+                  <button
+                    type="button"
+                    onClick={stage.toggleFullscreen}
+                    className={buttonVariants({
+                      variant: 'secondary',
+                      className: 'absolute right-3 top-3 z-20 h-11',
+                    })}
+                  >
+                    Exit fullscreen
+                  </button>
+                )}
+              </div>
+
+              {overlay ? (
+                <>
+                  <div className="absolute left-2 top-2 z-20 rounded-lg bg-[var(--card)] px-3 py-1.5 max-sm:right-2 sm:max-w-[calc(100%-min(33.4%,18rem)-var(--second-camera-right,0.5rem)-1.25rem)]">
+                    {statusLine}
+                  </div>
+                  <OverlayControls state={state} />
+                  {sideways && !chatOpen && (
                     <button
                       type="button"
-                      onClick={state.video.playHere}
-                      className={buttonVariants({ className: 'pointer-events-auto h-11' })}
+                      onClick={() => setChatOpen(true)}
+                      className={buttonVariants({
+                        variant: 'secondary',
+                        className: 'absolute right-2 top-2 z-20 h-11',
+                      })}
                     >
-                      Watch here
+                      Chat
                     </button>
                   )}
-                </div>
-              )}
-              {!state.isOnline && stage.isFullscreen && (
-                <button
-                  type="button"
-                  onClick={stage.toggleFullscreen}
-                  className={buttonVariants({ variant: 'secondary', className: 'absolute right-3 top-3 z-20 h-11' })}
-                >
-                  Exit fullscreen
-                </button>
-              )}
-            </div>
-
-            {overlay ? (
-              <>
-                <div className="absolute left-2 top-2 z-20 min-w-64 max-w-[70%] rounded-lg bg-[var(--card)] px-3 py-1.5">
-                  {statusLine}
-                </div>
-                <OverlayControls state={state} />
-              </>
-            ) : (
-              <div className="max-lg:contents lg:mt-5 lg:flex lg:items-center lg:gap-7">
-                <div className="max-lg:contents lg:order-2 lg:flex lg:min-w-0 lg:flex-1 lg:flex-wrap lg:items-center lg:gap-x-7 lg:gap-y-4">
-                <div className="order-3 px-4 pt-3.5 lg:order-none lg:flex-1 lg:basis-52 lg:p-0">
-                  {statusLine}
-                  {state.recording && (
-                    <p className="mt-1 text-sm text-[var(--muted-foreground)]">This session is recorded.</p>
-                  )}
-                  {state.room.access === 'password' && state.isOnline && (
-                    <RoomPassword
-                      error={state.room.error}
-                      loading={state.room.loading}
-                      onSubmit={(password) => void state.room.submitPassword(password)}
-                    />
-                  )}
-                </div>
-                <div className="order-4 px-4 pt-3 empty:hidden lg:order-none lg:max-w-64 lg:p-0 2xl:max-w-80">
-                  <ExtraButtons state={state} />
-                </div>
-                </div>
-                <div className="order-5 flex items-end justify-between gap-4 px-4 pb-4 pt-4 empty:hidden lg:contents">
+                </>
+              ) : locked ? null : (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3 sm:flex-nowrap sm:gap-x-7 lg:px-0 lg:pb-0 lg:pt-5">
                   {steering && (
-                    <div className="lg:order-1">
+                    <div className="empty:hidden max-sm:order-2">
                       <Arrows state={state} />
                     </div>
                   )}
+                  <div className="min-w-0 flex-1 max-sm:order-1 max-sm:basis-full">
+                    {statusLine}
+                    {state.recording && (
+                      <p className="mt-1 text-sm text-[var(--muted-foreground)]">
+                        This session is recorded.
+                      </p>
+                    )}
+                  </div>
                   <StopButton
                     state={state}
-                    className={`lg:order-3 lg:h-[114px] lg:w-32 lg:shrink-0 ${steering ? 'h-[134px] w-32 max-w-[40%]' : 'h-14 w-full'}`}
+                    className={`max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 sm:h-[114px] sm:w-32 sm:shrink-0 ${
+                      steering
+                        ? 'max-sm:h-[134px] max-[359px]:px-0 max-[359px]:text-xs'
+                        : 'max-sm:h-14'
+                    }`}
                   />
                 </div>
-              </div>
-            )}
-          </div>
-
-          {queue && <div className="order-7 border-t border-[var(--border)] px-4 py-4 empty:hidden lg:hidden">{queue}</div>}
-
-          <div className="order-8 space-y-3 border-t border-[var(--border)] px-4 py-5 lg:mt-6 lg:px-0">
-            <RoomAbout robot={robot} />
-            <div className="flex flex-wrap items-center gap-x-4">
-              {!state.isOwner && (
-                <button
-                  type="button"
-                  onClick={() => openReport({ name: robot.name, robotId: robot.id })}
-                  className="text-sm text-[var(--muted-foreground)] underline hover:text-[var(--foreground)]"
-                >
-                  Report this robot
-                </button>
-              )}
-              {releaseFeatures.donations && state.signedIn && (
-                <button
-                  type="button"
-                  onClick={() => setDonateOpen(true)}
-                  className="text-sm text-[var(--link)] underline"
-                >
-                  Donate
-                </button>
               )}
             </div>
-            {recordingEnabled && state.isAdmin && (
-              <RoomRecording robotId={robot.id} robotStatus={state.robotStatus} accessToken={state.accessToken} />
+
+            {!overlay && (
+              <div className="order-4 px-4 pb-4 pt-1 empty:hidden lg:px-0 lg:pb-0 lg:pt-3">
+                <ExtraButtons state={state} />
+              </div>
             )}
-          </div>
+
+            {queue && (
+              <div className="order-7 border-t border-[var(--border)] px-4 py-4 empty:hidden lg:hidden">
+                {queue}
+              </div>
+            )}
+
+            <div className="order-8 space-y-3 border-t border-[var(--border)] px-4 py-5 lg:mt-6 lg:px-0">
+              <RoomAbout robot={robot} />
+              <div className="flex flex-wrap items-center gap-x-4">
+                {!state.isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => openReport({ name: robot.name, robotId: robot.id })}
+                    className="text-sm text-[var(--muted-foreground)] underline hover:text-[var(--foreground)]"
+                  >
+                    Report this robot
+                  </button>
+                )}
+                {releaseFeatures.donations && state.signedIn && (
+                  <button
+                    type="button"
+                    onClick={() => setDonateOpen(true)}
+                    className="text-sm text-[var(--link)] underline"
+                  >
+                    Donate
+                  </button>
+                )}
+              </div>
+              {recordingEnabled && state.isAdmin && (
+                <RoomRecording
+                  robotId={robot.id}
+                  robotStatus={state.robotStatus}
+                  accessToken={state.accessToken}
+                />
+              )}
+            </div>
           </div>
         </div>
 
-        <aside className="relative order-6 min-h-36 flex-1 lg:order-none lg:min-h-0 lg:border-l lg:border-[var(--border)]">
-          {/* Fills the space that is left and scrolls inside, instead of making the page longer. */}
-          <div className="flex flex-col px-4 py-3 max-lg:absolute max-lg:inset-0 lg:sticky lg:top-0 lg:h-svh lg:gap-4 lg:px-[18px] lg:py-5">
-            {queue && <div className="empty:hidden max-lg:hidden">{queue}</div>}
-          <RobotChatPanel
-            messages={state.chat.messages}
-            viewerId={state.viewerId}
-            closedText={chatClosed}
-            signInHref={state.chatNeedsSignIn ? hrefWithQuery(false) : null}
-            hasOlderMessages={state.chat.historyHasMore}
-            historyLoading={state.chat.historyLoading}
-            scrollRef={state.chat.scrollRef}
-            onScroll={state.chat.onScroll}
-            onLoadOlder={() => void state.chat.loadOlder()}
-            onSend={state.chat.send}
-            onOpenUser={(message) => (state.canModerate ? setOpenMessage(message) : reportMessage(message))}
-            userAction={state.canModerate ? 'Options for' : 'Report'}
-          />
-          </div>
-        </aside>
+        {entered && (
+          <aside
+            className={
+              chatBeside
+                ? 'fixed inset-y-0 right-0 z-[60] w-72 bg-[var(--background)]'
+                : 'relative order-6 min-h-36 flex-1 lg:order-none lg:min-h-0 lg:border-l lg:border-[var(--border)]'
+            }
+          >
+            {/* Fills the space that is left and scrolls inside, instead of making the page longer. */}
+            <div className="flex flex-col px-4 py-3 max-lg:absolute max-lg:inset-0 lg:sticky lg:top-0 lg:h-svh lg:gap-4 lg:px-[18px] lg:py-5">
+              {chatBeside && (
+                <button
+                  type="button"
+                  onClick={() => setChatOpen(false)}
+                  className={buttonVariants({
+                    variant: 'secondary',
+                    className: 'mb-2 h-11 shrink-0 self-end',
+                  })}
+                >
+                  Hide chat
+                </button>
+              )}
+              {queue && <div className="empty:hidden max-lg:hidden">{queue}</div>}
+              <RobotChatPanel
+                messages={state.chat.messages}
+                viewerId={state.viewerId}
+                closedText={chatClosed}
+                signInHref={state.chatNeedsSignIn ? hrefWithQuery(false) : null}
+                hasOlderMessages={state.chat.historyHasMore}
+                historyLoading={state.chat.historyLoading}
+                scrollRef={state.chat.scrollRef}
+                onScroll={state.chat.onScroll}
+                onLoadOlder={() => void state.chat.loadOlder()}
+                onSend={state.chat.send}
+                onOpenUser={(message) =>
+                  state.canModerate ? setOpenMessage(message) : reportMessage(message)
+                }
+                userAction={state.canModerate ? 'Options for' : 'Report'}
+              />
+            </div>
+          </aside>
+        )}
       </div>
-      {overlay ? chatSwitch : null}
 
       {openMessage && (
         <ChatUserDialog

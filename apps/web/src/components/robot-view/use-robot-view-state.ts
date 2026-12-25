@@ -17,6 +17,7 @@ import {
   buildWidgetControlGroups,
   getErrorMessage,
   getQueuePosition,
+  isExpiredToken,
   isRobotOnline,
   type ToastThrottleState,
 } from './robot-view-state.helpers';
@@ -38,7 +39,10 @@ import { useControlKeyboard, useGamepadControl, useHeldControls } from './use-co
 import { useRoomAccess } from './use-room-access';
 import { useRoomChat } from './use-room-chat';
 
+/** How often a banned visitor tries to enter again. */
+const BAN_RETRY_MS = 60_000;
 const TURN_OVER_SHOWN_MS = 60_000;
+const FIRST_RECONNECT_MS = 1000;
 /** The new queue arrives within this time after a reconnect. */
 const RECONNECT_SETTLE_MS = 10_000;
 const DEFAULT_COOLDOWN_MS = 150;
@@ -72,6 +76,7 @@ export function useRobotViewState(robot: RobotPublic) {
   // First effect, so every request below is sent with the current sign-in.
   useEffect(() => {
     api.setToken(accessToken);
+    accessTokenRef.current = accessToken;
   }, [accessToken]);
 
   const signedIn = Boolean(accessToken && userId);
@@ -113,6 +118,8 @@ export function useRobotViewState(robot: RobotPublic) {
   const [moderatingUserId, setModeratingUserId] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const accessTokenRef = useRef(accessToken);
+  const reconnectDelayRef = useRef(FIRST_RECONNECT_MS);
   const wsEventHandlerRef = useRef<(event: string, data: Record<string, unknown>) => void>(() => undefined);
   const reconnectRetryAfterRef = useRef<number | null>(null);
   const reconnectedAtRef = useRef(0);
@@ -197,7 +204,7 @@ export function useRobotViewState(robot: RobotPublic) {
     roomAccessToken: room.token,
     wsRef,
   });
-  const { setMessages, setHistoryCursor, setHistoryHasMore } = chat;
+  const { setMessages, setHistoryCursor, setHistoryHasMore, removeFrom } = chat;
   const { forget: forgetAccess, token: roomAccessToken } = room;
 
   wsEventHandlerRef.current = useMemo(
@@ -209,6 +216,10 @@ export function useRobotViewState(robot: RobotPublic) {
         lastErrorToastRef,
         onOwnTurnEnded: () => setTurnEndedAt(Date.now()),
         onAccessLost: forgetAccess,
+        onJoined: () => {
+          reconnectDelayRef.current = FIRST_RECONNECT_MS;
+        },
+        onChatRemoved: removeFrom,
         setViewers,
         setMessages,
         setChatHistoryCursor: setHistoryCursor,
@@ -220,8 +231,24 @@ export function useRobotViewState(robot: RobotPublic) {
         setEmergencyStop,
         setRecording,
       }),
-    [forgetAccess, setHistoryCursor, setHistoryHasMore, setMessages, viewerId],
+    [forgetAccess, removeFrom, setHistoryCursor, setHistoryHasMore, setMessages, viewerId],
   );
+
+  const sendToRoom = useCallback((event: string, data: Record<string, unknown>) => {
+    if (wsRef.current?.readyState !== WebSocket.OPEN) return;
+    wsRef.current.send(JSON.stringify({ event, data }));
+  }, []);
+
+  const enterRoom = useCallback(() => {
+    sendToRoom('room:join', {
+      robotId: robot.id,
+      protocolVersion: WS_PROTOCOL_VERSION,
+      ...(roomAccessToken ? { roomAccessToken } : {}),
+      // Then the server does not let us in as a guest when the sign-in has run out.
+      ...(signedIn ? { signedIn: true } : {}),
+      guestSessionId,
+    });
+  }, [guestSessionId, robot.id, roomAccessToken, sendToRoom, signedIn]);
 
   useEffect(() => {
     if (!inRoom) {
@@ -230,16 +257,22 @@ export function useRobotViewState(robot: RobotPublic) {
     }
 
     let active = true;
-    let delayMs = 1000;
+    reconnectDelayRef.current = FIRST_RECONNECT_MS;
     let wasLost = false;
     let timer: number | undefined;
 
-    const connect = () => {
+    const connect = async () => {
+      // The connection takes over the sign-in when it is opened. Tabs in the background only renew it when the
+      // server asks for it, because one tab does that for all of them.
+      const token = accessTokenRef.current;
+      if (signedIn && token && !document.hidden && isExpiredToken(token)) {
+        await api.restoreSession();
+        if (!active) return;
+      }
       const ws = new WebSocket(resolveWsUrl());
       wsRef.current = ws;
       ws.onopen = () => {
         if (!active) return;
-        delayMs = 1000;
         if (wasLost) {
           reconnectedAtRef.current = Date.now();
           // The server only sends the queue again when it changes.
@@ -248,28 +281,20 @@ export function useRobotViewState(robot: RobotPublic) {
         reconnectRetryAfterRef.current = null;
         setReconnectAt(null);
         setConnection('open');
-        ws.send(
-          JSON.stringify({
-            event: 'room:join',
-            data: {
-              robotId: robot.id,
-              protocolVersion: WS_PROTOCOL_VERSION,
-              ...(roomAccessToken ? { roomAccessToken } : {}),
-              guestSessionId,
-            },
-          }),
-        );
+        // A mute is sent again after joining, a lifted one is not mentioned.
+        setRestriction((current) => (current?.action === 'TIMEOUT' ? null : current));
+        enterRoom();
       };
       ws.onclose = () => {
         if (!active) return;
         wasLost = true;
         setConnection('lost');
         const announcedMs = reconnectRetryAfterRef.current;
-        const nextDelayMs = Math.max(delayMs, announcedMs ?? 0);
+        const nextDelayMs = Math.max(reconnectDelayRef.current, announcedMs ?? 0);
         setReconnectAt(announcedMs === null ? null : Date.now() + nextDelayMs);
         reconnectRetryAfterRef.current = null;
-        delayMs = Math.min(delayMs * 2, 8000);
-        timer = window.setTimeout(connect, nextDelayMs);
+        reconnectDelayRef.current = Math.min(reconnectDelayRef.current * 2, 8000);
+        timer = window.setTimeout(() => void connect(), nextDelayMs);
       };
       ws.onmessage = (message) => {
         if (!active || typeof message.data !== 'string') return;
@@ -285,12 +310,10 @@ export function useRobotViewState(robot: RobotPublic) {
         }
       };
     };
-    connect();
+    void connect();
 
     const ping = window.setInterval(() => {
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({ event: 'room:ping', data: { robotId: robot.id } }));
-      }
+      sendToRoom('room:ping', { robotId: robot.id });
     }, 15_000);
 
     return () => {
@@ -299,12 +322,15 @@ export function useRobotViewState(robot: RobotPublic) {
       window.clearInterval(ping);
       wsRef.current?.close();
     };
-  }, [guestSessionId, inRoom, loadQueue, robot.id, roomAccessToken, viewerId]);
+  }, [enterRoom, inRoom, loadQueue, robot.id, sendToRoom, signedIn, viewerId]);
 
-  const sendToRoom = useCallback((event: string, data: Record<string, unknown>) => {
-    if (wsRef.current?.readyState !== WebSocket.OPEN) return;
-    wsRef.current.send(JSON.stringify({ event, data }));
-  }, []);
+  // Nobody tells a banned visitor that the ban is over.
+  useVisibilityPolling(enterRoom, {
+    enabled: inRoom && banned,
+    intervalMs: BAN_RETRY_MS,
+    hiddenIntervalMs: null,
+    runImmediately: false,
+  });
 
   // ─── Driving ──────────────────────────────────────────────────────────────
 
@@ -561,9 +587,9 @@ export function useRobotViewState(robot: RobotPublic) {
     if (restrictionEndsAt === null) return;
     const leftMs = Math.max(0, restrictionEndsAt - Date.now());
     if (leftMs > 24 * 60 * 60 * 1000) return;
-    const timer = window.setTimeout(() => setRestriction(null), leftMs);
+    const timer = window.setTimeout(() => (banned ? enterRoom() : setRestriction(null)), leftMs);
     return () => window.clearTimeout(timer);
-  }, [restrictionEndsAt]);
+  }, [banned, enterRoom, restrictionEndsAt]);
 
   // ─── What to show ─────────────────────────────────────────────────────────
 
@@ -596,7 +622,7 @@ export function useRobotViewState(robot: RobotPublic) {
   else if (banned) videoText = 'You are banned from this room.';
   else if (policy?.video === 'DISABLED' && !isOwner) videoText = 'Video is turned off for this robot.';
   else if (hasHydrated && !videoAllowed) videoText = 'Sign in to watch.';
-  else if (!inRoom) videoText = '';
+  else if (room.access !== 'open') videoText = '';
   else if (video.openElsewhere) videoText = 'This robot is open in another tab.';
   else if (video.videoMissing) videoText = 'No video from the robot. Retrying…';
 
