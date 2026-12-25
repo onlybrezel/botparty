@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 
 /**
  * Returns true when the given role is staff-level (admin or moderator).
@@ -17,4 +17,11 @@ export function assertRobotOwner(
 ) {
   if (!robot) throw new NotFoundException('Robot not found');
   if (robot.ownerId !== userId) throw new NotFoundException('Robot not found');
+}
+
+/** Moderators cannot act against admins. */
+export function assertMayModerate(actorRole: string, targetRole: string | null | undefined) {
+  if (targetRole === 'ADMIN' && actorRole !== 'ADMIN') {
+    throw new ForbiddenException('Only an admin can do this to another admin');
+  }
 }

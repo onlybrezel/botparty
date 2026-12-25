@@ -5,6 +5,7 @@ describe('ControlsController', () => {
   let controlsService: {
     getVisibleButtons: jest.Mock;
     getAllButtons: jest.Mock;
+    copy: jest.Mock;
     create: jest.Mock;
     update: jest.Mock;
     remove: jest.Mock;
@@ -24,6 +25,7 @@ describe('ControlsController', () => {
     controlsService = {
       getVisibleButtons: jest.fn(),
       getAllButtons: jest.fn(),
+      copy: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
       remove: jest.fn(),

@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
     hasHydrated: true,
   },
   search: '',
-  push: vi.fn(),
+  router: { push: vi.fn(), refresh: vi.fn() },
   player: null as Player | null,
   api: {
     setToken: vi.fn(),
@@ -36,7 +36,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: mocks.push }),
+  useRouter: () => mocks.router,
   useSearchParams: () => new URLSearchParams(mocks.search),
 }));
 vi.mock('next/dynamic', () => ({
@@ -188,6 +188,17 @@ describe('RobotView', () => {
     expect(FakeSocket.last.commands()).toEqual(['forward', 'stop']);
   });
 
+  it('says that the room was closed and asks for its new rules', async () => {
+    const { rerender } = await openRoom();
+    FakeSocket.last.receive('error', { message: 'Room access verification required' });
+    expect(await screen.findByText('This room was closed.')).toBeInTheDocument();
+    expect(mocks.router.refresh).toHaveBeenCalledTimes(1);
+
+    mocks.api.robots.verifyRobotAccess.mockRejectedValue(new ApiError('Forbidden', 403));
+    rerender(<RobotView robot={{ ...robot, accessMode: RobotAccessMode.ALLOWED_USERS }} />);
+    expect(await screen.findByText('Only invited people can enter this room.')).toBeInTheDocument();
+  });
+
   it('tries now and then to enter again while banned', async () => {
     await openRoom();
     vi.useFakeTimers();
@@ -218,6 +229,23 @@ describe('RobotView', () => {
     expect(screen.queryByText('rude')).not.toBeInTheDocument();
     const stored = window.localStorage.getItem(`botparty.chat.${robot.id}`);
     expect(stored).toContain('hello');
+    expect(stored).not.toContain('rude');
+  });
+
+  it('drops a single removed message and keeps the others of that person', async () => {
+    await openRoom();
+    const now = Date.now();
+    const said = (content: string, timestamp: number) => ({ userId: 'u9', username: 'u9', content, timestamp });
+    FakeSocket.last.receive('chat:message', said('fine', now - 1_000));
+    FakeSocket.last.receive('chat:message', said('rude', now));
+    await waitFor(() => expect(window.localStorage.getItem(`botparty.chat.${robot.id}`)).toContain('rude'), {
+      timeout: 2_000,
+    });
+    FakeSocket.last.receive('chat:message-removed', { id: 'm1', userId: 'u9', clientMessageId: null, timestamp: now });
+    expect(screen.queryByText('rude')).not.toBeInTheDocument();
+    expect(screen.getByText('fine')).toBeInTheDocument();
+    const stored = window.localStorage.getItem(`botparty.chat.${robot.id}`);
+    expect(stored).toContain('fine');
     expect(stored).not.toContain('rude');
   });
 

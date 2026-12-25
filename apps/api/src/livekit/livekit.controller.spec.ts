@@ -23,6 +23,7 @@ function buildController() {
     generateViewerToken: jest.fn().mockResolvedValue('viewer-token'),
     generateRobotToken: jest.fn().mockResolvedValue('robot-token'),
     getLivekitUrl: jest.fn().mockReturnValue('wss://livekit.example.test'),
+    mayJoin: jest.fn(async (token: string) => token !== 'old'),
   };
   const robots = {
     findById: jest.fn(),
@@ -50,6 +51,22 @@ function robot(
     metadata: { access: { video } },
   };
 }
+
+describe('LivekitController admit', () => {
+  it('refuses a connection when any of its tokens no longer counts', async () => {
+    const { controller } = buildController();
+    await expect(controller.admit('/rtc/v1?access_token=new&x=1')).resolves.toBeUndefined();
+    await expect(controller.admit('/rtc', 'Bearer new')).resolves.toBeUndefined();
+    for (const [uri, header] of [
+      ['/rtc?access_token=old'],
+      ['/rtc?access_token=new&access%5Ftoken=old'],
+      ['/rtc?access_token=new', 'Bearer old'],
+      ['/rtc'],
+    ] as const) {
+      await expect(controller.admit(uri, header)).rejects.toBeInstanceOf(ForbiddenException);
+    }
+  });
+});
 
 describe('LivekitController access policy', () => {
   const matrix = VISIBILITIES.flatMap((visibility) =>
@@ -80,6 +97,7 @@ describe('LivekitController access policy', () => {
           'robot-1',
           expect.stringMatching(/^guest:/),
           'Guest',
+          expect.any(Number),
         );
       } else {
         await expect(request).rejects.toBeInstanceOf(
@@ -122,6 +140,7 @@ describe('LivekitController access policy', () => {
         'robot-1',
         'guest:grant-holder',
         'Guest',
+        expect.any(Number),
       );
     },
   );

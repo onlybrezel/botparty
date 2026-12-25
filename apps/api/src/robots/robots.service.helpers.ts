@@ -52,6 +52,7 @@ type RobotAclPatch = {
   video?: GuestAccess | undefined;
   control?: GuestAccess | undefined;
   chat?: GuestAccess | undefined;
+  chatPauseSec?: number | undefined;
 };
 
 type RobotStreamPatch = {

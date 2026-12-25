@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import type { RobotPublic } from '@botparty/shared';
 import { api, ApiError } from '@/lib/api';
 import type { RoomAccess } from './room-status';
@@ -29,6 +30,10 @@ export function useRoomAccess({
     robot.accessMode === 'OPEN' ? null : loadStoredRoomAccessToken(robot.id),
   );
   const [denied, setDenied] = useState(false);
+  // The robot this page knows is open to everyone, but the room refused this visitor.
+  const [closed, setClosed] = useState(false);
+  const router = useRouter();
+  useEffect(() => setClosed(false), [robot]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,13 +100,19 @@ export function useRoomAccess({
     clearStoredRoomAccessToken(robot.id);
     setToken(null);
     setDenied(false);
-  }, [robot.id]);
+    if (robot.accessMode === 'OPEN') {
+      setClosed(true);
+      // Brings the new rules of the room.
+      router.refresh();
+    }
+  }, [robot.accessMode, robot.id, router]);
 
   let access: RoomAccess;
-  if (robot.accessMode === 'OPEN' || token !== null) access = 'open';
+  if (robot.accessMode === 'OPEN') access = closed ? 'closed' : 'open';
+  else if (token !== null) access = 'open';
   else if (!ready || verifyAlone) access = 'checking';
   else if (robot.accessMode === 'PASSWORD') access = 'password';
-  else if (robot.accessMode === 'ALLOWED_USERS') access = signedIn ? 'denied' : 'sign-in';
+  else if (robot.accessMode === 'ALLOWED_USERS') access = signedIn ? 'denied' : inviteCode ? 'invited' : 'sign-in';
   else access = inviteCode ? 'denied' : 'no-link';
 
   return { access, token, loading, error, submitPassword, forget };

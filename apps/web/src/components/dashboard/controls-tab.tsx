@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Plus } from 'lucide-react';
 import type { ControlButtonAccess } from '@botparty/shared';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { api, type ControlButtonRecord } from '@/lib/api';
-import { readError } from '@/lib/api/owner';
+import { ownerApi, readError, type OwnerRobot } from '@/lib/api/owner';
 import { releaseFeatures } from '@/lib/release-features';
 import { pushToast } from '@/lib/toast';
 import {
@@ -198,7 +198,107 @@ export function ButtonEditor({
 const describe = (button: ControlButtonRecord) =>
   `${button.isEnabled === false ? 'Hidden, ' : ''}${describeControl(button)}`;
 
-export function ControlsTab({ robotId }: { robotId: string }) {
+/** Buttons whose command is already here are left out. */
+function CopyButtons({
+  robotId,
+  others,
+  commands,
+  onCopied,
+  onClose,
+}: {
+  robotId: string;
+  others: ReadonlyArray<Pick<OwnerRobot, 'id' | 'name'>>;
+  commands: ReadonlySet<string>;
+  onCopied: (buttons: ControlButtonRecord[]) => void;
+  onClose: () => void;
+}) {
+  const [from, setFrom] = useState(others.length === 1 ? (others[0]?.id ?? '') : '');
+  const [found, setFound] = useState<ControlButtonRecord[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => form.current?.querySelector('select')?.focus(), []);
+
+  useEffect(() => {
+    setFound(null);
+    setError(null);
+    if (!from) return;
+    let active = true;
+    api.controls
+      .getAllControls(from)
+      .then((rows) => active && setFound(rows))
+      .catch((failure: unknown) => active && setError(readError(failure, 'Could not load the buttons.').message));
+    return () => {
+      active = false;
+    };
+  }, [from]);
+
+  const fresh = found?.filter((button) => !commands.has(button.command)).length ?? 0;
+  const skipped = (found?.length ?? 0) - fresh;
+  const count = (value: number) => `${value} ${value === 1 ? 'button' : 'buttons'}`;
+  const preview = !found
+    ? null
+    : found.length === 0
+      ? 'This robot has no buttons.'
+      : fresh === 0
+        ? 'All of its buttons are already here.'
+        : `${count(fresh)} will be added.${skipped > 0 ? ` ${skipped} already here.` : ''}`;
+
+  const copy = async (event: FormEvent) => {
+    event.preventDefault();
+    if (fresh === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      onCopied(await ownerApi.copyControls(robotId, from));
+      pushToast(`${count(fresh)} copied.`, 'success');
+    } catch (failure) {
+      setError(readError(failure, 'Could not copy the buttons.').message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      ref={form}
+      aria-label="Copy from another robot"
+      onSubmit={(event) => void copy(event)}
+      className="animate-fade-in space-y-4 rounded-lg border border-[var(--border)] p-4"
+    >
+      <Field label="Copy buttons from" error={error}>
+        {(field) => (
+          <Select {...field} value={from} disabled={busy} onChange={(event) => setFrom(event.target.value)}>
+            {others.length > 1 ? <option value="">Choose a robot</option> : null}
+            {others.map((robot) => (
+              <option key={robot.id} value={robot.id}>
+                {robot.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      <p role="status" className="min-h-5 text-sm text-[var(--muted-foreground)] empty:hidden">
+        {preview}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy || fresh === 0}>
+          {busy ? 'Copying...' : 'Copy'}
+        </Button>
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function ControlsTab({
+  robotId,
+  others = [],
+}: {
+  robotId: string;
+  others?: ReadonlyArray<Pick<OwnerRobot, 'id' | 'name'>>;
+}) {
   const [buttons, setButtons] = useState<ControlButtonRecord[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -245,6 +345,11 @@ export function ControlsTab({ robotId }: { robotId: string }) {
 
   const close = (id: string) => {
     focusNext.current = [`edit-${id}`];
+    setEditing(null);
+  };
+
+  const closeCopy = () => {
+    focusNext.current = ['copy-buttons'];
     setEditing(null);
   };
 
@@ -400,11 +505,30 @@ export function ControlsTab({ robotId }: { robotId: string }) {
       )}
       {editing === 'new' ? (
         <ButtonEditor title="New button" start={EMPTY_DRAFT} onSave={create} onCancel={() => setEditing(null)} />
+      ) : editing === 'copy' ? (
+        <CopyButtons
+          robotId={robotId}
+          others={others}
+          commands={new Set(buttons.map((button) => button.command))}
+          onCopied={(next) => {
+            setButtons([...next].sort((a, b) => a.position - b.position));
+            closeCopy();
+          }}
+          onClose={closeCopy}
+        />
       ) : (
-        <Button type="button" variant="secondary" onClick={() => setEditing('new')}>
-          <Plus className="h-4 w-4" />
-          Add button
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" onClick={() => setEditing('new')}>
+            <Plus className="h-4 w-4" />
+            Add button
+          </Button>
+          {others.length > 0 ? (
+            <Button id="copy-buttons" type="button" variant="ghost" onClick={() => setEditing('copy')}>
+              <Copy className="h-4 w-4" />
+              Copy from another robot
+            </Button>
+          ) : null}
+        </div>
       )}
     </Section>
   );

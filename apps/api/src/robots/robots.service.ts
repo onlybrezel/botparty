@@ -16,7 +16,7 @@ import { RobotAccessService } from './robot-access.service';
 import { RobotWebhookService } from './robot-webhook.service';
 import { RobotDeviceService } from './robot-device.service';
 import { RobotSlugService } from './robot-slug.service';
-import { RobotInviteService } from './robot-invite.service';
+import { isJoinCode, RobotInviteService } from './robot-invite.service';
 import { ChatPersistenceService } from './chat-persistence.service';
 import { RobotCameraService } from './robot-camera.service';
 import { RobotActionQueueService } from './robot-action-queue.service';
@@ -39,6 +39,7 @@ import {
 import { staleRobotCutoff } from './robot-public-state';
 import { NotificationsService } from '../notifications/notifications.service';
 import { StorageDeletionService } from '../storage/storage-deletion.service';
+import { StaffLogService } from '../moderation/staff-log.service';
 import type {
   AllowedUserSummary,
   ChatHistoryMessage,
@@ -66,6 +67,27 @@ function accessRules(robot: {
 }) {
   const video = normalizeRobotMetadata(robot.metadata).access?.video;
   return JSON.stringify([robot.visibility, robot.accessMode, robot.accessPassword, robot.inviteCode, video]);
+}
+
+const LOGGED_SETTINGS = [
+  ['name', 'name'],
+  ['slug', 'web address'],
+  ['description', 'description'],
+  ['tags', 'tags'],
+  ['visibility', 'visibility'],
+  ['accessMode', 'who may enter'],
+  ['accessPassword', 'room password'],
+  ['queueMode', 'line'],
+  ['maxTurnTime', 'turn length'],
+  ['metadata', 'access and video'],
+] as const;
+
+type LoggedSettings = Record<(typeof LOGGED_SETTINGS)[number][0], unknown>;
+
+function changedSettings(before: LoggedSettings, after: LoggedSettings): string[] {
+  return LOGGED_SETTINGS.filter(([key]) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map(
+    ([, label]) => label,
+  );
 }
 
 type PublicRobot = ReturnType<typeof toPublicRobot>;
@@ -112,6 +134,7 @@ export class RobotsService {
     private readonly access: Pick<
       RobotAccessService,
       | 'addAllowedUser'
+      | 'allowUsers'
       | 'getAccessPolicy'
       | 'getAllowedUsers'
       | 'getStreamPolicy'
@@ -157,7 +180,7 @@ export class RobotsService {
       'consumeActionsByRobotId' | 'enqueueAction' | 'enqueueActionForRobot'
     >,
     @Inject(LiveRobots)
-    private readonly connections: Pick<LiveRobots, 'accessChanged' | 'disconnectRobot'>,
+    private readonly connections: Pick<LiveRobots, 'accessChanged' | 'disconnectRobot' | 'viewers'>,
     @Inject(PlatformUserService)
     private readonly platformUser: Pick<PlatformUserService, 'getPlatformUserId'>,
     @Inject(NotificationsService)
@@ -167,6 +190,7 @@ export class RobotsService {
       StorageDeletionService,
       'enqueue' | 'recordingBucket' | 'thumbnailBucket'
     >,
+    @Inject(StaffLogService) private readonly staffLog: Pick<StaffLogService, 'record'>,
   ) {
     this.maxRobotsPerOwner = readNonNegativeIntegerEnv(
       this.configService,
@@ -391,8 +415,21 @@ export class RobotsService {
     return this.applyUpdate(await this.findOwned(id, ownerId), input);
   }
 
-  async updateByStaff(id: string, input: unknown) {
-    return this.applyUpdate(await this.findById(id), input);
+  async updateByStaff(id: string, input: unknown, staffId: string) {
+    const robot = await this.findById(id);
+    const updated = await this.applyUpdate(robot, input);
+    const changed = changedSettings(robot, await this.findById(id));
+    if (robot.ownerId !== staffId && changed.length > 0) {
+      await this.staffLog.record({
+        actorId: staffId,
+        action: 'update_robot',
+        targetType: 'robot',
+        targetId: id,
+        target: updated.name,
+        detail: `Changed: ${changed.join(', ')}`,
+      });
+    }
+    return updated;
   }
 
   private async applyUpdate(
@@ -483,11 +520,21 @@ export class RobotsService {
     this.logger.log(`Robot deleted: ${name}`);
   }
 
-  async deleteByStaff(id: string) {
+  async deleteByStaff(id: string, staffId: string) {
+    const { ownerId, owner } = await this.findById(id);
     const name = await this.deleteWithObjects(id, null);
     await this.robotChanged(id);
     await this.connections.disconnectRobot(id, 'This robot was deleted.');
     this.logger.log(`Robot deleted by staff: ${name}`);
+    if (ownerId === staffId) return;
+    await this.staffLog.record({
+      actorId: staffId,
+      action: 'delete_robot',
+      targetType: 'robot',
+      targetId: id,
+      target: name,
+      detail: `Owner: ${owner.username}`,
+    });
   }
 
   private async deleteWithObjects(id: string, ownerId: string | null) {
@@ -544,22 +591,23 @@ export class RobotsService {
 
   async regenerateInviteCode(id: string, ownerId: string) {
     const robot = await this.findOwned(id, ownerId);
-    if (robot.accessMode !== 'LINK_ONLY') {
-      throw inputError('accessMode', 'Invite links are only used for “People with the link”.');
+    if (robot.accessMode !== 'LINK_ONLY' && robot.accessMode !== 'ALLOWED_USERS') {
+      throw inputError('accessMode', 'Everyone can enter this room, it has no invite link.');
     }
 
-    const result = await this.writeHelper.regenerateInviteCode(robot.id);
-    await this.connections.accessChanged(id);
+    const result = await this.writeHelper.regenerateInviteCode(robot);
+    // People on the list stay on it. Only the old link stops working.
+    if (robot.accessMode === 'LINK_ONLY') await this.connections.accessChanged(id);
     return result;
   }
 
   async ensureInviteCode(id: string, ownerId: string) {
     const robot = await this.findOwned(id, ownerId);
-    if (robot.inviteCode) {
+    if (robot.inviteCode && (robot.accessMode !== 'ALLOWED_USERS' || isJoinCode(robot.inviteCode))) {
       return { id: robot.id, inviteCode: robot.inviteCode };
     }
 
-    return this.writeHelper.regenerateInviteCode(robot.id);
+    return this.writeHelper.regenerateInviteCode(robot);
   }
 
   async saveRobotThumbnail(id: string, ownerId: string, dataUrl: string) {
@@ -607,12 +655,71 @@ export class RobotsService {
     ownerId: string,
     username: string,
   ): Promise<AllowedUserSummary> {
-    return this.access.addAllowedUser(robotId, ownerId, username);
+    const added = await this.access.addAllowedUser(robotId, ownerId, username);
+    const robot = await this.findById(robotId);
+    if (robot.visibility !== 'PRIVATE' && robot.accessMode === 'ALLOWED_USERS' && added.id !== ownerId) {
+      await this.notifications.publishSafely({
+        userId: added.id,
+        kind: 'ROBOT_INVITE',
+        category: 'ROBOT',
+        title: `${robot.owner.displayName ?? robot.owner.username} invited you to ${robot.name}`,
+        body: 'You can enter the room now. The robot is also on your start page.',
+        actionUrl: `/robot/${robot.owner.username}/${robot.slug}`,
+        dedupeKey: `robot-invite:${robotId}:${added.id}`,
+        email: false,
+      });
+    }
+    return added;
   }
 
-  async removeAllowedUser(robotId: string, ownerId: string, userId: string) {
-    const result = await this.access.removeAllowedUser(robotId, ownerId, userId);
-    await this.connections.accessChanged(robotId);
+  /** Robots of others that this person was added to. */
+  async findInvited(userId: string) {
+    const robots = await this.prisma.robot.findMany({
+      where: {
+        accessMode: 'ALLOWED_USERS',
+        visibility: { not: 'PRIVATE' },
+        takenOffline: false,
+        ownerId: { not: userId },
+        allowedUsers: { some: { userId } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      include: {
+        owner: { select: { id: true, username: true, displayName: true, avatarUrl: true } },
+      },
+    });
+    return robots.map((robot) => toPublicRobot(robot));
+  }
+
+  /** Who is in the room now, asked before a robot becomes private. */
+  async peopleInRoom(id: string, ownerId: string): Promise<{ people: string[]; guests: number }> {
+    await this.findOwned(id, ownerId);
+    const others = this.connections.viewers(id).filter(({ userId }) => userId !== ownerId);
+    const people = others.filter(({ userId }) => !userId.startsWith('guest:'));
+    return { people: people.map(({ username }) => username), guests: others.length - people.length };
+  }
+
+  /** Only for invited people from now on. The signed-in people in the room are put on the list, guests leave. */
+  async keepPeopleInRoom(id: string, ownerId: string) {
+    const robot = await this.findOwned(id, ownerId);
+    await this.access.allowUsers(
+      id,
+      this.connections
+        .viewers(id)
+        .map(({ userId }) => userId)
+        .filter((userId) => userId !== ownerId && !userId.startsWith('guest:')),
+    );
+    return this.applyUpdate(robot, { visibility: 'UNLISTED', accessMode: 'ALLOWED_USERS' });
+  }
+
+  /** Someone the owner removed knows the invite link, so it gets a new one. */
+  async removeAllowedUser(robotId: string, requesterId: string, userId: string) {
+    const robot = await this.findById(robotId);
+    if (robot.ownerId === requesterId && isJoinCode(robot.inviteCode)) {
+      await this.writeHelper.regenerateInviteCode({ id: robotId, accessMode: 'ALLOWED_USERS' });
+    }
+    const result = await this.access.removeAllowedUser(robotId, requesterId, userId);
+    await this.connections.accessChanged(robotId, userId);
     return result;
   }
 
@@ -676,8 +783,22 @@ export class RobotsService {
     return this.actionQueueService.enqueueAction(robotId, ownerId, payload);
   }
 
-  async enqueueActionForRobot(robotId: string, payload: RobotActionPayload) {
-    return this.actionQueueService.enqueueActionForRobot(robotId, payload);
+  /** Staff may send actions to every robot. */
+  async enqueueActionByStaff(robotId: string, staffId: string, payload: RobotActionPayload) {
+    const action = await this.actionQueueService.enqueueActionForRobot(robotId, payload);
+    if (payload.type === 'reset_safety') {
+      const robot = await this.findById(robotId);
+      if (robot.ownerId !== staffId) {
+        await this.staffLog.record({
+          actorId: staffId,
+          action: 'release_stop',
+          targetType: 'robot',
+          targetId: robotId,
+          target: robot.name,
+        });
+      }
+    }
+    return action;
   }
 
   async consumeActionsByRobotId(robotId: string) {

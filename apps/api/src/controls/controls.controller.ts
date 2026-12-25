@@ -17,12 +17,13 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { ControlsService } from './controls.service';
-import { CreateControlButtonDto, UpdateControlButtonDto, ReorderControlButtonsDto } from './controls.dto';
+import { CopyControlButtonsDto, CreateControlButtonDto, UpdateControlButtonDto, ReorderControlButtonsDto } from './controls.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RobotsService } from '../robots/robots.service';
 import { ConfigService } from '@nestjs/config';
 import type { JwtPayload } from '@botparty/shared';
+import { Throttle } from '@nestjs/throttler';
 import { extractBearerToken, getAccessCookieName, parseCookie } from '../auth/auth.cookies';
 import { AuthService } from '../auth/auth.service';
 
@@ -30,7 +31,7 @@ import { AuthService } from '../auth/auth.service';
 @Controller('controls')
 export class ControlsController {
   constructor(
-    @Inject(ControlsService) private readonly controlsService: Pick<ControlsService, 'getVisibleButtons' | 'getAllButtons' | 'create' | 'update' | 'remove' | 'reorder'>,
+    @Inject(ControlsService) private readonly controlsService: Pick<ControlsService, 'getVisibleButtons' | 'getAllButtons' | 'copy' | 'create' | 'update' | 'remove' | 'reorder'>,
     @Inject(RobotsService) private readonly robotsService: Pick<RobotsService, 'findByIdCached' | 'getAccessPolicy' | 'resolveGuestActorId' | 'validateRoomAccess'>,
     @Inject(AuthService) private readonly authService: Pick<AuthService, 'resolveValidAccessTokenPayload'>,
     @Inject(ConfigService) private readonly configService: Pick<ConfigService, 'get'>,
@@ -103,6 +104,20 @@ export class ControlsController {
     @CurrentUser('sub') userId: string,
   ) {
     return this.controlsService.create(robotId, dto, userId);
+  }
+
+  @Post('robot/:robotId/copy')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @ApiOperation({ summary: 'Copy the buttons of another own robot (owner only)' })
+  copy(
+    @Param('robotId', ParseUUIDPipe) robotId: string,
+    @Body() dto: CopyControlButtonsDto,
+    @CurrentUser('sub') userId: string,
+  ) {
+    return this.controlsService.copy(robotId, dto.fromRobotId, userId);
   }
 
   @Patch(':buttonId')

@@ -216,10 +216,10 @@ export class RobotWriteHelper {
     return { ...rotated, claimToken };
   }
 
-  async regenerateInviteCode(robotId: string) {
-    const inviteCode = await this.inviteService.generateUniqueInviteCode();
+  async regenerateInviteCode(robot: { id: string; accessMode: string }) {
+    const inviteCode = await this.inviteService.generateUniqueInviteCode(robot.accessMode);
     return this.prisma.robot.update({
-      where: { id: robotId },
+      where: { id: robot.id },
       data: { inviteCode },
       select: { id: true, inviteCode: true },
     });

@@ -9,6 +9,7 @@ import { api, type AdminRecordingFile, type AdminRobotRecordingStatus } from '@/
 import { recordingEnabled } from '@/lib/release-features';
 import { ownerApi, readError } from '@/lib/api/owner';
 import { pushToast } from '@/lib/toast';
+import { Settings } from './settings';
 
 const CHECKS: ReadonlyArray<{ id: string; label: string }> = [
   { id: 'migrations', label: 'Database' },
@@ -196,8 +197,9 @@ function Recordings() {
 
 export function SystemView() {
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       <Status />
+      <Settings />
       {recordingEnabled ? <Recordings /> : null}
     </div>
   );

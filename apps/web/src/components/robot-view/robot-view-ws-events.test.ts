@@ -96,9 +96,23 @@ describe('createRobotWsEventHandler', () => {
     handler('room:join', { ok: true });
     expect(states.restriction.get()?.action).toBe('TIMEOUT');
 
+    const said = (userId: string): ChatMsg => ({ userId, username: userId, content: 'hi', timestamp: NOW });
     handler('chat:removed', { userId: 'user-2' });
-    handler('chat:removed', {});
-    expect(onChatRemoved.mock.calls).toEqual([['user-2']]);
+    expect([said('user-1'), said('user-2')].map((message) => onChatRemoved.mock.lastCall?.[0](message))).toEqual([false, true]);
+  });
+
+  it('finds the one removed message by its ID, the ID of the sender or its time', () => {
+    const { handler, onChatRemoved } = buildHandler();
+    const message = { userId: 'user-2', username: 'Bob', content: 'hi', timestamp: NOW };
+    handler('chat:message-removed', { id: 'm1', userId: 'user-2', clientMessageId: 'c1', timestamp: NOW });
+    const isRemoved = onChatRemoved.mock.lastCall?.[0] as (message: ChatMsg) => boolean;
+    expect(isRemoved({ ...message, id: 'm1' })).toBe(true);
+    expect(isRemoved({ ...message, id: 'm2' })).toBe(false);
+    expect(isRemoved({ ...message, clientMessageId: 'c1', timestamp: NOW + 5 })).toBe(true);
+    expect(isRemoved({ ...message, clientMessageId: 'c2' })).toBe(false);
+    expect(isRemoved(message)).toBe(true);
+    expect(isRemoved({ ...message, timestamp: NOW + 5 })).toBe(false);
+    expect(isRemoved({ ...message, userId: 'user-1' })).toBe(false);
   });
 
   it('takes emergency stop, recording and the running turn from the join reply', () => {

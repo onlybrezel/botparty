@@ -18,7 +18,7 @@ const robot = createRobotManaged({
   description: 'Old text',
   tags: ['rover', 'claw'],
   metadata: {
-    access: { video: 'ALL', control: 'ALL', chat: 'DISABLED' },
+    access: { video: 'ALL', control: 'ALL', chat: 'DISABLED', chatPauseSec: 30 },
     stream: { targetBitrateKbps: 1800 },
   },
 });
@@ -53,7 +53,7 @@ describe('robot form', () => {
       queueMode: QueueMode.FIRST_COME,
       maxTurnTime: 60_000,
       tags: ['rover', 'claw'],
-      acl: { video: 'ALL', control: 'ALL', chat: 'DISABLED' },
+      acl: { video: 'ALL', control: 'ALL', chat: 'DISABLED', chatPauseSec: 30 },
       // Older robots have a limit that no longer has a field.
       stream: { targetBitrateKbps: null },
     });
@@ -144,6 +144,7 @@ describe('robot form', () => {
 
   it('finds the form field for an API field', () => {
     expect(formFieldFromApi('maxTurnTime')).toBe('turnSeconds');
+    expect(formFieldFromApi('acl.chatPauseSec')).toBe('chatPause');
     expect(formFieldFromApi('accessPassword')).toBe('password');
     expect(formFieldFromApi('stream.pictures.front')).toBe('pictures');
     expect(formFieldFromApi('stream.sendCameras')).toBe('onlyCamera');

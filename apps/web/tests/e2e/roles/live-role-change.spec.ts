@@ -10,6 +10,7 @@ async function updateViewerRole(adminPage: Page, role: 'USER' | 'MOD') {
   // The list moves when the result arrives, a click before that can miss.
   await expect(adminPage.getByRole('main').getByRole('listitem')).toHaveCount(1);
   await adminPage.getByRole('button').filter({ hasText: 'viewer@botparty.test' }).click();
+  await adminPage.getByRole('button', { name: 'Edit account' }).click();
 
   const roleSelect = adminPage.getByLabel('Role');
   if ((await roleSelect.inputValue()) === role) {

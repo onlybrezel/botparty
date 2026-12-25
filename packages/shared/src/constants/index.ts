@@ -106,7 +106,8 @@ export const WS_EVENTS = {
   // Chat
   CHAT_MESSAGE: 'chat:message',
   CHAT_SYSTEM: 'chat:system',
-  CHAT_REMOVED: 'chat:removed',
+  CHAT_REMOVED: 'chat:removed',                 // All messages of a person: { userId }
+  CHAT_MESSAGE_REMOVED: 'chat:message-removed', // One message: { id, userId, clientMessageId, timestamp }
 
   // Moderation
   MOD_TIMEOUT: 'mod:timeout',           // Temporarily mute a user
@@ -156,7 +157,7 @@ export const LIMITS = {
   CHAT_RATE_LIMIT_MS: 900,       // Minimum ms between chat messages (normal users)
   CHAT_RATE_LIMIT_ADMIN_MS: 250, // Admins & moderators
   CHAT_HISTORY_ON_JOIN: 25,      // Messages loaded on room join
-  MOD_TIMEOUT_MAX_SEC: 3600,     // Max 1-hour timeout
+  MOD_TIMEOUT_MAX_SEC: 2_592_000, // 30 days
   WS_EVENT_RATE_WINDOW_MS: 1000, // Sliding window for generic WS event rate limiting
   WS_EVENT_RATE_LIMIT: 30,       // Max events per window (normal users & guests)
   WS_EVENT_RATE_LIMIT_ADMIN: 60, // Max events per window (admin / mod / robot)

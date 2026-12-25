@@ -46,12 +46,12 @@ export class ReportsController {
   @Patch('moderation/reports/:id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.MOD)
-  @ApiOperation({ summary: 'Mark a report as resolved (staff only)' })
-  resolve(
+  @ApiOperation({ summary: 'Close a report or open it again (staff only)' })
+  setStatus(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser('sub') staffId: string,
-    @Body(new ZodValidationPipe(updateReportSchema)) _body: { status: 'RESOLVED' },
+    @Body(new ZodValidationPipe(updateReportSchema)) body: { status: 'OPEN' | 'RESOLVED' },
   ) {
-    return this.reports.resolve(id, staffId);
+    return this.reports.setStatus(id, body.status, staffId);
   }
 }

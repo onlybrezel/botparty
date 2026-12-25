@@ -48,7 +48,7 @@ This document describes the BotParty realtime protocol used on the API gateway w
 | `control:command` | `{ robotId, commandId, command, buttonId?, value? }` | Driver, or by button access | `commandId` is a UUID. A `timestamp` is accepted and ignored: clocks are never compared. |
 | `control:ack` | `{ commandId, status, message? }` | Claimed robot | `status` is `ACK` or `NACK`. Only paid commands wait for it. |
 | `control:emergency-stop` | `{ robotId }` | Driver, owner, staff | Without a queue, anyone who may drive. |
-| `chat:message` | `{ robotId, content, clientMessageId }` | Depends on robot policy | Undelivered messages are answered with `error`, code `CHAT_NOT_SENT`. |
+| `chat:message` | `{ robotId, content, clientMessageId }` | Depends on robot policy | Undelivered messages are answered with `error`, code `CHAT_NOT_SENT`. The robot can require a pause between messages, and the site can stop guests from writing. |
 
 Queue, votes, moderation and robot actions go through the HTTP API.
 
@@ -66,6 +66,7 @@ Queue, votes, moderation and robot actions go through the HTTP API.
 | `session:end` | `{ sessionId, userId }` | |
 | `chat:message` | `{ userId, username, content, timestamp, clientMessageId, historical? }` | Messages with `historical: true` follow a join. Older ones have no `clientMessageId`. |
 | `chat:removed` | `{ userId }` | Moderators removed all messages of this person. |
+| `chat:message-removed` | `{ id, userId, clientMessageId, timestamp }` | Moderators removed one message. `clientMessageId` can be `null`; then `userId` and `timestamp` identify it. |
 | `chat:system` | `{ message, timestamp }` | |
 | `robot:status` | `{ status }` | |
 | `robot:emergency-stopped` | `{ robotId, by, at }` | Commands are refused until the owner or staff releases it with the `reset_safety` action. |

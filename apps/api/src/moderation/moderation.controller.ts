@@ -15,13 +15,13 @@ import {
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { FeatureFlagsService } from '../common/feature-flags.service';
 import { ModerationService } from './moderation.service';
-import { ChatRemovalService } from './chat-removal.service';
+import { StaffChatService } from './staff-chat.service';
 import { ModerateUserDto, RemoveChatDto } from './moderation.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { ModerationActionType, Role } from '@botparty/shared';
+import { ModerationActionType, Role, type JwtPayload } from '@botparty/shared';
 import { EnqueueActionDto } from '../robots/robots.dto';
 
 @ApiTags('moderation')
@@ -32,7 +32,7 @@ export class ModerationController {
   constructor(
     private readonly moderationService: ModerationService,
     private readonly features: FeatureFlagsService,
-    private readonly chatRemoval: ChatRemovalService,
+    private readonly chat: StaffChatService,
   ) {}
 
   @Post('robot/:robotId')
@@ -65,8 +65,8 @@ export class ModerationController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN, Role.MOD)
   @ApiOperation({ summary: 'Remove the chat messages of a person, in one room or in all (staff only)' })
-  removeChat(@Body() dto: RemoveChatDto, @CurrentUser('sub') staffId: string) {
-    return this.chatRemoval.remove(dto, staffId);
+  removeChat(@Body() dto: RemoveChatDto, @CurrentUser() staff: JwtPayload) {
+    return this.chat.removeAll(dto, staff);
   }
 
   @Post('robots/:id/offline')

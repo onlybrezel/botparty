@@ -84,6 +84,14 @@ describe('LivekitService', () => {
   };
 
   const live = { setRecording: jest.fn() };
+  const stored = new Map<string, string>();
+  const redis = {
+    mget: jest.fn(async (...keys: string[]) => keys.map((key) => stored.get(key) ?? null)),
+    set: jest.fn(async (key: string, value: string) => {
+      stored.set(key, value);
+      return 'OK' as const;
+    }),
+  };
 
   let values: Record<string, string | undefined>;
   let config: { get: jest.Mock; getOrThrow: jest.Mock };
@@ -91,7 +99,7 @@ describe('LivekitService', () => {
 
   function instantiate(overrides: Record<string, string | undefined> = {}) {
     Object.assign(values, overrides);
-    service = new LivekitService(config, prisma, live);
+    service = new LivekitService(config, prisma, live, redis as never);
     return service;
   }
 
@@ -212,9 +220,9 @@ describe('LivekitService', () => {
     });
 
     it('gives viewers a short token that cannot publish anything', async () => {
-      await service.generateViewerToken(robotId, 'user-1', 'Alice');
+      await service.generateViewerToken(robotId, 'user-1', 'Alice', 1_000);
       expect(mockTokens[0]?.options).toEqual(
-        expect.objectContaining({ identity: expect.stringMatching(/^user-user-1:.+/), ttl: '15m' }),
+        expect.objectContaining({ identity: expect.stringMatching(/^user-user-1:1000-.+/), ttl: '15m' }),
       );
       expect(mockTokens[0]?.grants[0]).toEqual(
         expect.objectContaining({ canPublish: false, canPublishData: false, canSubscribe: true }),
@@ -229,6 +237,26 @@ describe('LivekitService', () => {
       expect(mockRoomService.listRooms).toHaveBeenCalledWith(['one']);
     });
 
+    it('no longer accepts video tokens from before a ban or a change of the rules', async () => {
+      stored.clear();
+      const token = (sub: string) =>
+        `x.${Buffer.from(JSON.stringify({ sub, video: { room: roomName } })).toString('base64url')}.y`;
+      const now = Date.now();
+      const [ben, anna, later] = [`user-ben:${now}-a`, `user-anna:${now}-b`, `user-ben:${now + 60_000}-c`].map(token);
+      await expect(service.mayJoin(ben ?? '')).resolves.toBe(true);
+
+      await service.removeViewer(robotId, 'ben');
+      await expect(service.mayJoin(ben ?? '')).resolves.toBe(false);
+      await expect(service.mayJoin(anna ?? '')).resolves.toBe(true);
+      await expect(service.mayJoin(later ?? '')).resolves.toBe(true);
+
+      await service.removeViewers(robotId);
+      await expect(service.mayJoin(anna ?? '')).resolves.toBe(false);
+      await expect(service.mayJoin(token('user-old:without-a-time'))).resolves.toBe(false);
+      await expect(service.mayJoin(token(`robot-${robotId}`))).resolves.toBe(true);
+      stored.clear();
+    });
+
     it('removes a banned viewer and treats an absent one as done', async () => {
       const windows = ['user-user-1:a', 'user-user-1:b', 'user-user-12:a'].map((identity) => ({ identity, tracks: [] }));
       mockRoomService.listParticipants.mockResolvedValueOnce(windows).mockResolvedValueOnce(windows);
@@ -241,8 +269,20 @@ describe('LivekitService', () => {
       await expect(service.removeViewer(robotId, 'user-1')).resolves.toBeUndefined();
     });
 
+    it('does not wait for a viewer LiveKit takes long to remove, and removes the others meanwhile', async () => {
+      mockRoomService.listParticipants.mockResolvedValueOnce([
+        { identity: 'user-a:1-x', tracks: [] },
+        { identity: 'user-b:1-x', tracks: [] },
+      ]);
+      mockRoomService.removeParticipant.mockReturnValueOnce(new Promise(() => undefined));
+      const before = Date.now();
+      await service.removeViewers(robotId);
+      expect(Date.now() - before).toBeLessThan(3_000);
+      expect(mockRoomService.removeParticipant).toHaveBeenCalledWith(roomName, 'user-b:1-x');
+    });
+
     it('finds the video of a banned guest', async () => {
-      await service.generateViewerToken(robotId, 'guest:browser-1', 'Guest');
+      await service.generateViewerToken(robotId, 'guest:browser-1', 'Guest', 1_000);
       const identity = String(mockTokens[0]?.options['identity']);
       expect(identity).toMatch(/^user-guest-browser-1:.+/);
       mockRoomService.listParticipants.mockResolvedValueOnce([{ identity, tracks: [] }]);

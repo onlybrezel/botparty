@@ -63,6 +63,8 @@ interface ThumbnailDatabase {
   user: Pick<PrismaService['user'], 'findUnique'>;
 }
 
+/** Matches no account, for visitors who are not signed in */
+const NOBODY = '00000000-0000-0000-0000-000000000000';
 const MAX_INPUT_PIXELS = 4_096 * 4_096;
 
 @Injectable()
@@ -151,13 +153,23 @@ export class RobotThumbnailService {
     const objectStorage = this._requireObjectStorageConfig();
     const robot = await this.prisma.robot.findUnique({
       where: { id: robotId },
-      select: { id: true, ownerId: true, visibility: true, takenOffline: true, thumbnailUrl: true },
+      select: {
+        id: true,
+        ownerId: true,
+        visibility: true,
+        accessMode: true,
+        takenOffline: true,
+        thumbnailUrl: true,
+        allowedUsers: { where: { userId: requesterId ?? NOBODY }, select: { userId: true } },
+      },
     });
     if (!robot) throw new NotFoundException('Thumbnail not found');
     if (!robot.thumbnailUrl) throw new NotFoundException('Thumbnail not found');
 
-    const hidden = robot.visibility === 'PRIVATE' || robot.takenOffline;
-    if (hidden && robot.ownerId !== requesterId) {
+    const closed = robot.visibility === 'PRIVATE' || robot.takenOffline;
+    const hidden = closed || robot.accessMode === 'ALLOWED_USERS';
+    const invited = !closed && robot.allowedUsers.length > 0;
+    if (hidden && !invited && robot.ownerId !== requesterId) {
       const requester = requesterId
         ? await this.prisma.user.findUnique({ where: { id: requesterId }, select: { role: true } })
         : null;

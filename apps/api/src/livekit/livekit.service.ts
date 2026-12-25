@@ -5,6 +5,7 @@ import { AccessToken, EgressClient, IngressClient, IngressInput, RoomServiceClie
 import { EncodedFileOutput, EncodedFileType, S3Upload, TrackType } from '@livekit/protocol';
 import { PrismaService } from '../prisma/prisma.service';
 import { LiveRobots } from '../gateway/live-robots';
+import { RedisService } from '../redis/redis.service';
 import {
   resolveS3CompatibleStorageConfig,
   type S3CompatibleStorageConfig,
@@ -39,6 +40,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function readTrimmedString(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key];
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+/** Longer than any video token is valid */
+const ENDED_TOKEN_TTL_SEC = 60 * 60;
+
+const endedKey = (room: string, prefix: string) => `video:ended:${room}:${prefix}`;
+
+function readTokenClaims(token: string): { identity: string; room: string } {
+  try {
+    const claims: unknown = JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString());
+    const video = isRecord(claims) && isRecord(claims['video']) ? claims['video'] : {};
+    return {
+      identity: (isRecord(claims) && readTrimmedString(claims, 'sub')) || '',
+      room: readTrimmedString(video, 'room') ?? '',
+    };
+  } catch {
+    return { identity: '', room: '' };
+  }
 }
 
 type ActiveRecordingSession = {
@@ -77,6 +96,7 @@ export class LivekitService {
     @Inject(PrismaService)
     private readonly prisma: { recording: Pick<PrismaService['recording'], 'create' | 'updateMany'> },
     @Inject(LiveRobots) private readonly live: Pick<LiveRobots, 'setRecording'>,
+    @Inject(RedisService) private readonly redis: Pick<RedisService, 'mget' | 'set'>,
   ) {
     const readRequired = (key: string): string => {
       const value = config.getOrThrow(key);
@@ -130,16 +150,18 @@ export class LivekitService {
 
   /**
    * Generate a LiveKit token for a viewer. Viewers only watch; commands go through our own server.
+   * `askedAt` is the time before the access rules were checked, see `mayJoin`.
    */
   async generateViewerToken(
     robotId: string,
     userId: string,
     username: string,
+    askedAt: number,
   ): Promise<string> {
     const roomName = `robot-${robotId}`;
     const at = new AccessToken(this.apiKey, this.apiSecret, {
       // One per window, otherwise a second window ends the video in the first.
-      identity: `${this.viewerIdentity(userId)}${randomUUID()}`,
+      identity: `${this.viewerIdentity(userId)}${askedAt}-${randomUUID()}`,
       name: username,
       ttl: '15m',
     });
@@ -168,12 +190,44 @@ export class LivekitService {
 
   /** For banned users. Everyone else keeps watching after their turn. */
   async removeViewer(robotId: string, userId: string): Promise<void> {
-    await this.removeParticipants(robotId, this.viewerIdentity(userId));
+    await this.endVideo(robotId, this.viewerIdentity(userId));
   }
 
   /** After a change of the access rules. Pages ask for a new token, which checks the new rules. */
   async removeViewers(robotId: string): Promise<void> {
-    await this.removeParticipants(robotId, 'user-');
+    await this.endVideo(robotId, 'user-');
+  }
+
+  /**
+   * LiveKit accepts a token until it expires, also from people who were removed. nginx therefore
+   * asks here before every connection. Tokens from before the last change do not count any more.
+   */
+  async mayJoin(token: string): Promise<boolean> {
+    const claims = readTokenClaims(token);
+    const viewer = /^(user-.+:)(?:(\d+)-)?[^:]*$/.exec(claims.identity);
+    // Robots, recordings and OBS cameras. LiveKit itself checks the signature.
+    if (!viewer?.[1]) return true;
+    const [everyone, person] = await this.redis.mget(
+      endedKey(claims.room, 'user-'),
+      endedKey(claims.room, viewer[1]),
+    );
+    return Number(viewer[2] ?? 0) > Math.max(Number(everyone ?? 0), Number(person ?? 0));
+  }
+
+  private async endVideo(robotId: string, prefix: string): Promise<void> {
+    const endedAt = Date.now();
+    await this.redis
+      .set(endedKey(`robot-${robotId}`, prefix), String(endedAt), 'EX', ENDED_TOKEN_TTL_SEC)
+      .catch((error: unknown) => {
+        this.logger.error(`Old video tokens of ${robotId} stay valid: ${(error as Error).message}`);
+      });
+    // LiveKit answers late for someone who is leaving anyway. The old tokens are blocked already.
+    let timer: NodeJS.Timeout | undefined;
+    const enough = new Promise<void>((resolve) => (timer = setTimeout(resolve, 1_000)));
+    await Promise.race([this.removeParticipants(robotId, prefix), enough]);
+    clearTimeout(timer);
+    // Somebody may have been let in at the very moment of the change.
+    setTimeout(() => void this.removeParticipants(robotId, prefix, endedAt), 3_000).unref();
   }
 
   /** Ends the video of a robot that lost its access. */
@@ -186,11 +240,15 @@ export class LivekitService {
     return `user-${userId.replace(/^guest:/, 'guest-')}:`;
   }
 
-  private async removeParticipants(robotId: string, prefix: string): Promise<void> {
+  private async removeParticipants(robotId: string, prefix: string, askedUntil = Infinity): Promise<void> {
     const roomName = `robot-${robotId}`;
-    for (const { identity } of await this.safeListParticipants(roomName)) {
-      if (identity.startsWith(prefix)) await this.removeParticipant(roomName, identity);
-    }
+    const participants = await this.safeListParticipants(roomName);
+    await Promise.all(
+      participants.map(async ({ identity }) => {
+        const askedAt = Number(/:(\d+)-[^:]*$/.exec(identity)?.[1] ?? 0);
+        if (identity.startsWith(prefix) && askedAt <= askedUntil) await this.removeParticipant(roomName, identity);
+      }),
+    );
   }
 
   private async removeParticipant(roomName: string, identity: string): Promise<void> {

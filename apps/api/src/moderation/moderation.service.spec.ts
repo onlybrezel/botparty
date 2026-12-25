@@ -1,5 +1,7 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ModerationActionType, WS_EVENTS } from '@botparty/shared';
+import { validate } from 'class-validator';
+import { ModerateUserDto } from './moderation.dto';
 import { ModerationAuditService } from './moderation-audit.service';
 import { ModerationService } from './moderation.service';
 
@@ -14,7 +16,7 @@ function createPipeline() {
   };
 }
 
-function buildService() {
+function buildService(blockedWords: string[] = []) {
   const pipeline = createPipeline();
   const prisma = {
     robot: {
@@ -41,7 +43,9 @@ function buildService() {
     lrange: jest.fn().mockResolvedValue([]),
     pipeline: jest.fn().mockReturnValue(pipeline),
   };
-  const auditService = new ModerationAuditService(prisma, redis);
+  const auditService = new ModerationAuditService(prisma, redis, {
+    current: { registrationOpen: true, guestChat: true, blockedWords, notice: null },
+  });
   const overviewService = {
     getAdminOverview: jest.fn(),
     setRobotTakenOffline: jest.fn(),
@@ -54,14 +58,17 @@ function buildService() {
     streamSignedAdminRecording: jest.fn(),
   };
 
+  const log = { record: jest.fn().mockResolvedValue(undefined) };
+
   const service = new ModerationService(
     prisma,
     redis,
     auditService,
     overviewService,
+    log,
   );
 
-  return { service, prisma, redis, pipeline };
+  return { service, prisma, redis, pipeline, log };
 }
 
 describe('ModerationService text filtering', () => {
@@ -76,6 +83,14 @@ describe('ModerationService text filtering', () => {
   it('detects obvious profanity patterns', () => {
     expect(service.containsProfanity('this is shit')).toBe(true);
     expect(service.containsProfanity('friendly message')).toBe(false);
+  });
+
+  it('also blocks the words of this site, whole and in any spelling', () => {
+    const { service: site } = buildService(['Banana', 'red card']);
+    for (const text of ['a BANANA', 'b4nana', 'banana!', '!banana', 'bánana?', 'red   card']) {
+      expect(site.containsProfanity(text)).toBe(true);
+    }
+    for (const text of ['bananas', 'red', 'cards']) expect(site.containsProfanity(text)).toBe(false);
   });
 
   it('detects forbidden hate symbols and masked hate phrases', () => {
@@ -229,10 +244,36 @@ describe('ModerationService moderation flows', () => {
         displayName: null,
       }),
     );
-    const ban = { targetUserId: 'admin-1', action: ModerationActionType.BAN };
+    const ban = { targetUserId: 'admin-1', action: ModerationActionType.BAN as const };
 
     await expect(service.moderate('robot-1', ban, 'mod-1')).rejects.toThrow(ForbiddenException);
     await expect(service.moderate('robot-1', ban, 'admin-2')).resolves.toEqual({ id: 'entry-1' });
+  });
+
+  it('logs what staff do in a readable way, but not what owners do in their own room', async () => {
+    const { service, prisma, log } = buildService();
+    prisma.robot.findUnique.mockResolvedValue({ id: 'robot-1', name: 'Rover', ownerId: 'owner-1' });
+    prisma.robotModerationEntry.create.mockResolvedValue({ id: 'entry-1' });
+    prisma.user.findUnique.mockImplementation(({ where }) =>
+      Promise.resolve({ id: where.id, role: where.id === 'mod-1' ? 'MOD' : 'USER', username: where.id, displayName: 'Al' }),
+    );
+    const timeout = { targetUserId: 'user-1', action: ModerationActionType.TIMEOUT as const, durationSec: 7200, reason: 'Spam' };
+
+    await service.moderate('robot-1', timeout, 'owner-1');
+    expect(log.record).not.toHaveBeenCalled();
+    await service.moderate('robot-1', timeout, 'mod-1');
+    expect(log.record).toHaveBeenCalledWith({
+      actorId: 'mod-1', action: 'timeout', targetType: 'user', targetId: 'user-1',
+      target: 'Al (user-1) on Rover', detail: '2 hours, Spam',
+    });
+  });
+
+  it.each([
+    [{ action: 'TIMEOUT', durationSec: 2_592_000 }, 0],
+    [{ action: 'TIMEOUT', durationSec: 2_592_001 }, 1],
+    [{ action: 'WARN' }, 1],
+  ])('checks the request %j', async (input, errors) => {
+    expect(await validate(Object.assign(new ModerateUserDto(), { targetUserId: 'user-1', ...input }))).toHaveLength(errors);
   });
 
   it('stores guest timeout restrictions in Redis and publishes the moderation event', async () => {

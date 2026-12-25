@@ -5,9 +5,23 @@ import { RedisService } from '../redis/redis.service';
 import { ModerateUserDto } from './moderation.dto';
 import { ModerationAuditService } from './moderation-audit.service';
 import { ModerationOverviewService } from './moderation-overview.service';
+import { StaffLogService, personLabel } from './staff-log.service';
 import type { RobotActionPayload } from '../robots/robots.types';
-import { isStaffRole } from '../common/robot-access';
+import { assertMayModerate, isStaffRole } from '../common/robot-access';
 import { parseJsonRecord } from '../common/json-value';
+
+const LOG_ACTIONS = {
+  TIMEOUT: 'timeout',
+  KICK: 'remove_from_line',
+  BAN: 'ban',
+  UNBAN: 'unban',
+} as const;
+
+function durationText(seconds: number): string {
+  const [size, unit] = seconds < 3600 ? [60, 'minute'] : seconds < 86_400 ? [3600, 'hour'] : [86_400, 'day'];
+  const count = Math.max(1, Math.round((seconds / size) * 10) / 10);
+  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+}
 
 @Injectable()
 export class ModerationService {
@@ -35,9 +49,17 @@ export class ModerationService {
       | 'streamAdminRecording'
       | 'streamSignedAdminRecording'
     >,
+    @Inject(StaffLogService) private readonly log: Pick<StaffLogService, 'record'>,
   ) {}
 
   async moderate(robotId: string, dto: ModerateUserDto, moderatorId: string) {
+    const { robot, target, result } = await this._moderate(robotId, dto, moderatorId);
+    // On their own robot staff act as the owner.
+    if (robot.ownerId !== moderatorId) await this._logModeration(robot, dto, moderatorId, target);
+    return result;
+  }
+
+  private async _moderate(robotId: string, dto: ModerateUserDto, moderatorId: string) {
     const isGuestTarget = this._isGuestUserId(dto.targetUserId);
     const [robot, moderator, target] = await Promise.all([
       this.prisma.robot.findUnique({ where: { id: robotId } }),
@@ -54,16 +76,14 @@ export class ModerationService {
       throw new NotFoundException('Robot not found');
     }
 
-    if (target?.role === 'ADMIN' && moderator.role !== 'ADMIN') {
-      throw new ForbiddenException('Only an admin can do this to another admin');
-    }
+    assertMayModerate(moderator.role, target?.role);
 
     if (isStaffRole(target?.role) && !isSiteStaff) {
       throw new ForbiddenException('Only site staff can do this to a moderator');
     }
 
     if (isGuestTarget) {
-      return this._moderateGuest(robotId, dto, moderatorId);
+      return { robot, target, result: await this._moderateGuest(robotId, dto, moderatorId) };
     }
 
     await this._assertActionNotCoolingDown(robotId, dto.targetUserId, dto.action, moderatorId);
@@ -120,7 +140,7 @@ export class ModerationService {
           },
         }),
       );
-      return { action: 'UNBAN', userId: dto.targetUserId };
+      return { robot, target, result: { action: 'UNBAN', userId: dto.targetUserId } };
     }
 
     const entry = await this.prisma.robotModerationEntry.create({
@@ -159,7 +179,24 @@ export class ModerationService {
       }),
     );
 
-    return entry;
+    return { robot, target, result: entry };
+  }
+
+  private async _logModeration(
+    robot: { name: string },
+    dto: ModerateUserDto,
+    moderatorId: string,
+    target: { username: string; displayName: string | null } | null,
+  ) {
+    const duration = dto.action === ModerationActionType.TIMEOUT && dto.durationSec ? durationText(dto.durationSec) : null;
+    await this.log.record({
+      actorId: moderatorId,
+      action: LOG_ACTIONS[dto.action],
+      targetType: 'user',
+      ...(target ? { targetId: dto.targetUserId } : {}),
+      target: `${personLabel(target ?? this._getTargetLabel(dto.targetUserId, null))} on ${robot.name}`,
+      detail: [duration, dto.reason?.trim()].filter(Boolean).join(', '),
+    });
   }
 
   async getActiveRestriction(robotId: string, userId: string) {
@@ -343,7 +380,7 @@ export class ModerationService {
     action: ModerationActionType,
     moderatorId: string,
   ) {
-    if (action === ModerationActionType.WARN || action === ModerationActionType.UNBAN) {
+    if (action === ModerationActionType.UNBAN) {
       return;
     }
 

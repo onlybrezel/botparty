@@ -6,6 +6,8 @@ export interface RobotAccessPolicy {
   video: GuestAccess;
   control: GuestAccess;
   chat: GuestAccess;
+  /** Pause between two chat messages of the same viewer */
+  chatPauseSec: number;
 }
 
 export interface RobotStreamCameraDescriptor {

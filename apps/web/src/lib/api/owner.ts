@@ -1,5 +1,11 @@
-import type { CameraPicture, RobotStreamCameraConfig, RobotTelemetryPoint } from '@botparty/shared';
-import { api, type RobotManaged } from '@/lib/api';
+import type {
+  CameraPicture,
+  RobotActivity,
+  RobotStreamCameraConfig,
+  RobotTelemetryPoint,
+  RoomAction,
+} from '@botparty/shared';
+import { api, type ControlButtonRecord, type RobotManaged } from '@/lib/api';
 
 // Calls and types used by the owner dashboard, the staff pages and the help page.
 
@@ -13,6 +19,9 @@ export type OwnerRobot = RobotManaged & {
   takenOffline?: boolean;
 };
 
+/** Without the owner */
+export type PeopleInRoom = { people: string[]; guests: number };
+
 export type Audience = 'ALL' | 'AUTHENTICATED' | 'DISABLED';
 
 export type RobotUpdate = {
@@ -25,7 +34,7 @@ export type RobotUpdate = {
   queueMode?: 'FIRST_COME' | 'VOTING' | 'DISABLED';
   maxTurnTime?: number;
   tags?: string[];
-  acl?: { video: Audience; control: Audience; chat: Audience };
+  acl?: { video: Audience; control: Audience; chat: Audience; chatPauseSec?: number };
   stream?: {
     targetBitrateKbps?: number | null;
     activeCameraId?: string;
@@ -44,16 +53,6 @@ export type OwnerActionType =
   | 'set_log_stream';
 
 export type OwnerTelemetry = Partial<RobotTelemetryPoint> & { emergencyStopped?: boolean };
-
-export type RobotReport = {
-  id: string;
-  reason: string;
-  details?: string | null;
-  createdAt: string;
-  robot?: { id: string; name: string; slug: string; takenOffline?: boolean } | null;
-  user?: { id: string; username: string } | null;
-  reporter?: { id: string; username: string } | null;
-};
 
 export type FailedRequest = {
   message: string;
@@ -108,18 +107,29 @@ export const ownerApi = {
   getTelemetry: (id: string) =>
     api.request<{ latest: OwnerTelemetry | null }>(`/robots/${id}/telemetry`),
 
+  getPeopleInRoom: (id: string) => api.request<PeopleInRoom>(`/robots/${id}/people`),
+
+  /** Closes the room for everyone else. The signed-in people in it go on the list. */
+  keepPeopleInRoom: (id: string) => api.request<OwnerRobot>(`/robots/${id}/keep-people`, send('POST')),
+
+  getActivity: (id: string) => api.request<RobotActivity>(`/robots/${id}/activity`),
+
+  runRoomAction: (id: string, action: RoomAction) =>
+    api.request<unknown>(`/robots/${id}/room/${action}`, send('POST')),
+
+  removeFromLine: (id: string, userId: string) =>
+    api.request<unknown>(`/robots/${id}/line/${encodeURIComponent(userId)}`, { method: 'DELETE' }),
+
+  copyControls: (id: string, fromRobotId: string) =>
+    api.request<ControlButtonRecord[]>(`/controls/robot/${id}/copy`, send('POST', { fromRobotId })),
+
   createWebhook: (id: string, data: { url: string; events: string[] }) =>
     api.request<{ id: string; url: string; events: string[]; secret: string }>(
       `/robots/${id}/webhooks`,
       send('POST', data),
     ),
 
-  getOpenReports: () => api.request<RobotReport[]>('/moderation/reports?status=OPEN'),
-
   getSystemChecks: () => api.request<{ checks: Record<string, string> }>('/health'),
-
-  resolveReport: (id: string) =>
-    api.request<unknown>(`/moderation/reports/${id}`, send('PATCH', { status: 'RESOLVED' })),
 
   takeRobotOffline: (id: string) =>
     api.request<unknown>(`/moderation/robots/${id}/offline`, send('POST')),

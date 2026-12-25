@@ -27,6 +27,7 @@ function buildService() {
       findUnique: jest.fn(),
     },
     robotAllowedUser: {
+      createMany: jest.fn(),
       deleteMany: jest.fn(),
       findMany: jest.fn(),
       upsert: jest.fn(),
@@ -59,6 +60,32 @@ function robotContext(
 }
 
 describe('RobotAccessService room authorization', () => {
+  it('puts a signed-in person on the list who opens the invite link of the list', async () => {
+    const enter = async (code: string, requesterUserId: string | null, inviteCode: string) => {
+      const { service, prisma } = buildService();
+      prisma.robot.findUnique.mockResolvedValue(robotContext({ accessMode: 'ALLOWED_USERS', inviteCode }));
+      prisma.user.findUnique.mockResolvedValue({ role: 'USER' });
+      const entered = await service
+        .issueRoomAccessGrant({ robotId: 'robot-1', requesterUserId, inviteCode: code })
+        .then(() => true, () => false);
+      return { entered, added: prisma.robotAllowedUser.createMany.mock.calls.length };
+    };
+    await expect(enter('join-1', 'user-1', 'join-1')).resolves.toEqual({ entered: true, added: 1 });
+    await expect(enter('join-0', 'user-1', 'join-1')).resolves.toEqual({ entered: false, added: 0 });
+    await expect(enter('join-1', null, 'join-1')).resolves.toEqual({ entered: false, added: 0 });
+    // A link from the time when everyone with the link could enter
+    await expect(enter('abc', 'user-1', 'abc')).resolves.toEqual({ entered: false, added: 0 });
+  });
+
+  it('lets people leave a list, but not remove others', async () => {
+    const { service, prisma } = buildService();
+    prisma.robot.findUnique.mockResolvedValue({ ownerId: 'owner-1' });
+    await service.removeAllowedUser('robot-1', 'user-1', 'user-1');
+    expect(prisma.robotAllowedUser.deleteMany).toHaveBeenCalledTimes(1);
+    await expect(service.removeAllowedUser('robot-1', 'user-1', 'user-2')).rejects.toThrow('Robot not found');
+    expect(prisma.robotAllowedUser.deleteMany).toHaveBeenCalledTimes(1);
+  });
+
   const services: RobotAccessService[] = [];
 
   afterEach(() => {

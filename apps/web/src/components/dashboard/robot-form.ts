@@ -12,6 +12,7 @@ export type RobotForm = {
   watch: Audience;
   driving: boolean;
   chat: Audience;
+  chatPause: number;
   turnSeconds: string;
   slug: string;
   tags: string;
@@ -65,6 +66,7 @@ const API_FIELDS: Record<string, keyof RobotForm> = {
   'acl.video': 'watch',
   'acl.control': 'driving',
   'acl.chat': 'chat',
+  'acl.chatPauseSec': 'chatPause',
   stream: 'pictures',
   'stream.sendCameras': 'onlyCamera',
   'stream.activeCameraId': 'onlyCamera',
@@ -156,6 +158,7 @@ export function formFromRobot(robot: OwnerRobot): RobotForm {
     watch: access?.video ?? 'AUTHENTICATED',
     driving: access?.control !== 'DISABLED',
     chat: access?.chat ?? 'AUTHENTICATED',
+    chatPause: access?.chatPauseSec ?? 0,
     turnSeconds: String(robot.maxTurnTime / 1000),
     slug: robot.slug,
     tags: robot.tags.join(', '),
@@ -208,6 +211,7 @@ export function updateFromForm(form: RobotForm, robot: OwnerRobot, peopleCount: 
       video: form.watch,
       control: form.driving ? openControl : 'DISABLED',
       chat: form.chat,
+      chatPauseSec: form.chatPause,
     },
     stream: videoUpdate(form, robot),
   };
@@ -229,11 +233,18 @@ export function statusLabel(robot: Pick<OwnerRobot, 'status' | 'takenOffline'>) 
   return robot.status === 'ONLINE' ? 'Online' : 'Offline';
 }
 
+/** The invite link of a robot. It is empty until the robot has the right code. */
+export function inviteHref(robot: Pick<OwnerRobot, 'owner' | 'slug' | 'accessMode' | 'inviteCode'>) {
+  const code = robot.inviteCode;
+  if (!code || (robot.accessMode === 'ALLOWED_USERS' && !code.startsWith('join-'))) return null;
+  return `/robot/${robot.owner.username}/${robot.slug}?invite=${encodeURIComponent(code)}`;
+}
+
 export function roomHref(
   robot: Pick<OwnerRobot, 'owner' | 'slug' | 'accessMode' | 'inviteCode'>,
 ) {
-  const path = `/robot/${robot.owner.username}/${robot.slug}`;
-  return robot.accessMode === 'LINK_ONLY' && robot.inviteCode
-    ? `${path}?invite=${encodeURIComponent(robot.inviteCode)}`
-    : path;
+  return (
+    (robot.accessMode === 'LINK_ONLY' ? inviteHref(robot) : null)
+    ?? `/robot/${robot.owner.username}/${robot.slug}`
+  );
 }

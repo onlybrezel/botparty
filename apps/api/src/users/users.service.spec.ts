@@ -9,6 +9,8 @@ const connections = {
   disconnectRobot: jest.fn().mockResolvedValue(undefined),
 };
 
+const staffLog = { record: jest.fn().mockResolvedValue(undefined) };
+
 const adminActor = {
   sub: 'admin-1',
   username: 'admin',
@@ -70,6 +72,7 @@ describe('UsersService staff data minimization', () => {
     { getPlatformUserId: () => '00000000-0000-0000-0000-00000000fee5', isPlatformUser: () => false },
     { recordingBucket: '', thumbnailBucket: '', enqueue: jest.fn() },
     connections,
+    staffLog,
   );
 
   beforeEach(() => findMany.mockClear());
@@ -114,6 +117,7 @@ describe('UsersService staff data minimization', () => {
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       { recordingBucket: '', thumbnailBucket: '', enqueue: jest.fn() },
       connections,
+      staffLog,
     );
 
     await updateService.updateUserByStaff(
@@ -150,6 +154,7 @@ describe('UsersService staff data minimization', () => {
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       { recordingBucket: '', thumbnailBucket: '', enqueue: jest.fn() },
       connections,
+      staffLog,
     );
 
     await expect(updateService.updateUserByStaff(
@@ -173,6 +178,7 @@ describe('UsersService staff data minimization', () => {
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       { recordingBucket: '', thumbnailBucket: '', enqueue: jest.fn() },
       connections,
+      staffLog,
     );
 
     await expect(updateService.updateUserByStaff(
@@ -202,6 +208,7 @@ describe('UsersService staff data minimization', () => {
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       storageDeletion,
       connections,
+      staffLog,
     );
 
     const { user } = database;
@@ -236,7 +243,7 @@ describe('UsersService staff data minimization', () => {
     tx.user.findUnique.mockImplementation(({ where }: { where: { id: string } }) => Promise.resolve(
           where.id === 'admin-1'
             ? { id: 'admin-1', role: 'ADMIN', isActive: true }
-            : { id: 'user-1', role: 'USER', isActive: true },
+            : { id: 'user-1', username: 'eve', displayName: 'Eve', role: 'USER', isActive: true },
         ));
     const storageDeletion = {
       recordingBucket: 'botparty-recordings',
@@ -249,6 +256,7 @@ describe('UsersService staff data minimization', () => {
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       storageDeletion,
       connections,
+      staffLog,
     );
 
     await deletionService.deleteUserByStaff('user-1', adminActor);
@@ -256,6 +264,27 @@ describe('UsersService staff data minimization', () => {
     expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
     expect(tx.user.findUnique).toHaveBeenCalledTimes(2);
     expect(tx.user.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'user-1' } }));
+    expect(staffLog.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'delete_user', target: 'Eve (eve)' }));
+  });
+
+  it('logs what an admin changed without the email address or the password', async () => {
+    const tx = createTransaction();
+    const before = {
+      id: 'user-1', username: 'eve', displayName: null, email: 'old@example.test', role: 'USER',
+      isActive: true, deletedAt: null, credits: 0, balance: 0,
+    };
+    tx.user.findUnique.mockImplementation(({ where }: { where: { id?: string } }) => Promise.resolve(
+      where.id === 'admin-1' ? { id: 'admin-1', role: 'ADMIN', isActive: true } : where.id ? before : null,
+    ));
+    tx.user.update.mockResolvedValue({ ...before, email: 'new@example.test', role: 'MOD' });
+    staffLog.record.mockClear();
+    await staffService(tx).updateUserByStaff('user-1', adminActor, {
+      email: 'new@example.test', role: 'MOD', password: 'a-new-password',
+    });
+    expect(staffLog.record).toHaveBeenCalledWith({
+      actorId: 'admin-1', action: 'update_user', targetType: 'user', targetId: 'user-1',
+      target: 'eve', detail: 'Role: MOD, Email changed, New password',
+    });
   });
 
   it('rejects a staff deletion when the locked actor no longer has the admin role', async () => {
@@ -271,6 +300,7 @@ describe('UsersService staff data minimization', () => {
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       { enqueue: jest.fn(), recordingBucket: '', thumbnailBucket: '' },
       connections,
+      staffLog,
     );
 
     await expect(deletionService.deleteUserByStaff('user-1', adminActor))
@@ -284,6 +314,7 @@ describe('UsersService staff data minimization', () => {
       { isPlatformUser: () => false, getPlatformUserId: () => 'platform' },
       { enqueue: jest.fn(), recordingBucket: '', thumbnailBucket: '' },
       connections,
+      staffLog,
     );
   }
 

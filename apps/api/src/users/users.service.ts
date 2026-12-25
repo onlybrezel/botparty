@@ -16,6 +16,7 @@ import { PlatformUserService } from '../wallet/platform-user.service';
 import { LiveRobots } from '../gateway/live-robots';
 import { inputError } from '../common/input-error';
 import { StorageDeletionService } from '../storage/storage-deletion.service';
+import { StaffLogService, personLabel } from '../moderation/staff-log.service';
 
 type UsersTransaction = {
   $queryRaw: Prisma.TransactionClient['$queryRaw'];
@@ -49,6 +50,29 @@ type StaffWallet = {
   ): Promise<unknown>;
 };
 
+type StaffEditableUser = {
+  username: string;
+  displayName: string | null;
+  email: string;
+  role: string;
+  isActive: boolean;
+  credits: number;
+  balance: number;
+};
+
+/** For the staff log, so without the email address itself. */
+function describeChanges(before: StaffEditableUser, after: StaffEditableUser, newPassword: boolean): string {
+  return [
+    before.role !== after.role && `Role: ${after.role}`,
+    before.isActive !== after.isActive && (after.isActive ? 'Switched on' : 'Switched off'),
+    before.username !== after.username && `Username: ${after.username}`,
+    before.displayName !== after.displayName && 'Name changed',
+    before.email !== after.email && 'Email changed',
+    newPassword && 'New password',
+    (before.credits !== after.credits || before.balance !== after.balance) && 'Credits changed',
+  ].filter(Boolean).join(', ');
+}
+
 @Injectable()
 export class UsersService {
   constructor(
@@ -60,6 +84,7 @@ export class UsersService {
     private readonly storageDeletion: Pick<StorageDeletionService, 'enqueue' | 'recordingBucket' | 'thumbnailBucket'>,
     @Inject(LiveRobots)
     private readonly connections: Pick<LiveRobots, 'accountChanged' | 'disconnectRobot'>,
+    @Inject(StaffLogService) private readonly staffLog: Pick<StaffLogService, 'record'>,
   ) {}
 
   async findById(id: string) {
@@ -284,7 +309,7 @@ export class UsersService {
     requester: JwtPayload,
     input: UpdateAdminUserInput,
   ) {
-    const result = await this.prisma.$transaction(async (tx) => {
+    const { result, target, changes } = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`
         SELECT id FROM "users"
         WHERE id IN (${id}::uuid, ${requester.sub}::uuid)
@@ -301,10 +326,12 @@ export class UsersService {
           select: {
             id: true,
             username: true,
+            displayName: true,
             email: true,
             role: true,
             isActive: true,
             deletedAt: true,
+            credits: true,
             balance: true,
           },
         }),
@@ -458,9 +485,19 @@ export class UsersService {
             },
           });
 
-      return updated;
+      return { result: updated, target, changes: describeChanges(target, updated, input.password !== undefined) };
     });
     await this.connections.accountChanged(id);
+    if (changes) {
+      await this.staffLog.record({
+        actorId: requester.sub,
+        action: 'update_user',
+        targetType: 'user',
+        targetId: id,
+        target: personLabel(target),
+        detail: changes,
+      });
+    }
     return result;
   }
 
@@ -473,7 +510,7 @@ export class UsersService {
       throw new ForbiddenException('You cannot delete your own account from the staff dashboard');
     }
 
-    const robotIds = await this.prisma.$transaction(async (tx) => {
+    const { robotIds, name } = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw(Prisma.sql`
         SELECT id FROM "users"
         WHERE id IN (${id}::uuid, ${requester.sub}::uuid)
@@ -487,7 +524,7 @@ export class UsersService {
         }),
         tx.user.findUnique({
           where: { id },
-          select: { id: true, role: true, isActive: true },
+          select: { id: true, username: true, displayName: true, role: true, isActive: true },
         }),
       ]);
       if (!actor?.isActive || actor.role !== 'ADMIN') {
@@ -499,10 +536,17 @@ export class UsersService {
       if (target.role === 'ADMIN') {
         await this.ensureAnotherActiveAdminExists(tx, target.id);
       }
-      return this.removeAccountData(tx, target.id);
+      return { robotIds: await this.removeAccountData(tx, target.id), name: personLabel(target) };
     });
     await this.connections.accountChanged(id);
     await this.disconnectRobots(robotIds);
+    await this.staffLog.record({
+      actorId: requester.sub,
+      action: 'delete_user',
+      targetType: 'user',
+      targetId: id,
+      target: name,
+    });
   }
 
   async deleteOwnAccount(userId: string, password: string) {

@@ -16,6 +16,8 @@ import { ModerationService } from '../moderation/moderation.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { QueueService } from '../queue/queue.service';
 import { RedisService } from '../redis/redis.service';
+import { SiteSettingsService } from '../site/site-settings.service';
+import { StaffLogService } from '../moderation/staff-log.service';
 import { RobotsService } from '../robots/robots.service';
 import { SessionsService } from '../sessions/sessions.service';
 import { WalletService } from '../wallet/wallet.service';
@@ -189,6 +191,7 @@ async function start(savedValues: Record<string, string> = {}) {
       return { removed: true };
     },
   };
+  const staffLog = { record: jest.fn().mockResolvedValue(undefined) };
   const notifications = { publishSafely: jest.fn().mockResolvedValue(null) };
   let sessionNumber = 0;
   const sessions = {
@@ -238,6 +241,8 @@ async function start(savedValues: Record<string, string> = {}) {
       { provide: WalletService, useValue: { listStaleReservedControlIds: async () => [] } },
       { provide: FeatureFlagsService, useValue: { isEnabled: () => false } },
       { provide: NotificationsService, useValue: notifications },
+      { provide: SiteSettingsService, useValue: { current: { guestChat: true } } },
+      { provide: StaffLogService, useValue: staffLog },
     ],
   }).compile();
   const app = module.createNestApplication<NestFastifyApplication>(new FastifyAdapter(), { logger: false });
@@ -298,7 +303,7 @@ async function start(savedValues: Record<string, string> = {}) {
   };
   return {
     access, actions, app, auth, claim, connect, connectRobot, drive, enqueue, join, live, livekit, moderate,
-    notifications, queue, redis, restrictions, robot, robots, sessions, stop, visit,
+    notifications, queue, redis, restrictions, robot, robots, sessions, staffLog, stop, visit,
   };
 }
 
@@ -566,6 +571,30 @@ describe('Gateway over real WebSocket connections', () => {
     });
   });
 
+  describe('without entering the room', () => {
+    it('ends a turn like any other: robot stops, everyone is told, the next person drives', async () => {
+      const { robotSocket, driver } = await server.drive('alice');
+      const next = await server.join('bob');
+      await server.enqueue('bob');
+      await server.live.removeFromLine(ROBOT_ID, 'alice');
+      await robotSocket.next('control:command', { command: 'stop' });
+      await driver.next('queue:turn-end', { userId: 'alice' });
+      await next.next('queue:turn-start', { userId: 'bob' });
+      expect(server.queue).toEqual(['bob']);
+      expect(server.live.viewerCount(ROBOT_ID)).toBe(2);
+      expect(server.live.viewerCount()).toBe(2);
+    });
+
+    it('stops a robot once and names who did it', async () => {
+      const { robotSocket, driver } = await server.drive('alice');
+      await expect(server.live.stopRobot(ROBOT_ID, 'mod', 'mod-1')).resolves.toBe(true);
+      await robotSocket.next('control:emergency-stop');
+      await driver.next('robot:emergency-stopped', { by: 'mod' });
+      await expect(server.live.stopRobot(ROBOT_ID, 'other', 'mod-2')).resolves.toBe(false);
+      await expect(server.live.stoppedBy(ROBOT_ID)).resolves.toBe('mod');
+    });
+  });
+
   describe('emergency stop', () => {
     it('stops the robot, ends the turn, tells everyone and refuses commands until it is released', async () => {
       const { robotSocket, driver } = await server.drive('alice');
@@ -599,6 +628,8 @@ describe('Gateway over real WebSocket connections', () => {
       const staff = await server.join(user);
       staff.send('control:emergency-stop', { robotId: ROBOT_ID });
       await robotSocket.next('control:emergency-stop');
+      await staff.settle();
+      expect(server.staffLog.record).toHaveBeenCalledTimes(user === 'owner' ? 0 : 1);
     });
 
     it('tells the owner once when someone else pressed it', async () => {
@@ -857,6 +888,10 @@ describe('Gateway over real WebSocket connections', () => {
     server.live.chatRemoved('trudy');
     await viewer.next('chat:removed', { userId: 'mallory' });
     await viewer.next('chat:removed', { userId: 'trudy' });
+
+    const message = { id: 'message-1', userId: 'mallory', clientMessageId: null, timestamp: 1 };
+    server.live.messageRemoved(ROBOT_ID, message);
+    await viewer.next('chat:message-removed', message);
   });
 
   it('announces a shutdown', async () => {

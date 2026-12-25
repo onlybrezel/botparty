@@ -10,7 +10,8 @@ test('my recordings lists only turns that were recorded', async ({ page }) => {
 });
 
 test('notifications open, close with Escape and restore focus', async ({ page }) => {
-  await signIn(page, 'viewer');
+  // Nobody writes to this account in the other tests.
+  await signIn(page, 'moderator');
 
   const notifications = page.getByRole('button', { name: 'Notifications' });
   await notifications.click();

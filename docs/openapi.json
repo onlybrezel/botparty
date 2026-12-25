@@ -125,6 +125,59 @@
         ]
       }
     },
+    "/site": {
+      "get": {
+        "operationId": "SiteController_getSite",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Whether new accounts are possible, and the notice shown on every page",
+        "tags": [
+          "site"
+        ]
+      }
+    },
+    "/moderation/settings": {
+      "get": {
+        "operationId": "SiteController_getSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get the site settings (admin only)",
+        "tags": [
+          "site"
+        ]
+      },
+      "put": {
+        "operationId": "SiteController_saveSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save all site settings (admin only)",
+        "tags": [
+          "site"
+        ]
+      }
+    },
     "/analytics/consent": {
       "get": {
         "operationId": "AnalyticsController_consent",
@@ -753,6 +806,84 @@
         ]
       }
     },
+    "/robots/invited": {
+      "get": {
+        "operationId": "RobotsController_getInvitedRobots",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Robots of others that I was added to",
+        "tags": [
+          "robots"
+        ]
+      }
+    },
+    "/robots/{id}/people": {
+      "get": {
+        "operationId": "RobotsController_getPeopleInRoom",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Who is in the room now (owner only)",
+        "tags": [
+          "robots"
+        ]
+      }
+    },
+    "/robots/{id}/keep-people": {
+      "post": {
+        "operationId": "RobotsController_keepPeopleInRoom",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Close the room for everyone else and put the people in it on the allow list (owner only)",
+        "tags": [
+          "robots"
+        ]
+      }
+    },
     "/robots/private/{slug}": {
       "get": {
         "operationId": "RobotsController_findPrivateBySlug",
@@ -1171,7 +1302,7 @@
             "bearer": []
           }
         ],
-        "summary": "Remove a user from the robot allow list (owner only)",
+        "summary": "Remove a user from the robot allow list (owner, or the user)",
         "tags": [
           "robots"
         ]
@@ -2051,6 +2182,245 @@
         ]
       }
     },
+    "/moderation/admin/summary": {
+      "get": {
+        "operationId": "StaffController_getSummary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Live rooms and figures of the site (staff only)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/moderation/chat": {
+      "get": {
+        "operationId": "StaffController_listChat",
+        "parameters": [
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "userId",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          },
+          {
+            "name": "robotId",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Chat of all robots that are not private, newest first (staff only)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/moderation/chat/{messageId}": {
+      "delete": {
+        "operationId": "StaffController_removeMessage",
+        "parameters": [
+          {
+            "name": "messageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove one chat message (staff only)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/moderation/people/{id}": {
+      "get": {
+        "operationId": "StaffController_getPerson",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Everything staff need to know about a person (staff only)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/moderation/people/{id}/message": {
+      "post": {
+        "operationId": "StaffController_messagePerson",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send a person a message on the website (staff only)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/moderation/robots/{id}/message": {
+      "post": {
+        "operationId": "StaffController_messageOwner",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Send the owner of a robot a message on the website (staff only)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/moderation/people/{id}/sign-out": {
+      "post": {
+        "operationId": "StaffController_signOut",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Sign a person out on all devices (admin only)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/moderation/log": {
+      "get": {
+        "operationId": "StaffController_getLog",
+        "parameters": [
+          {
+            "name": "before",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What moderators and admins did, newest first (staff only)",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
     "/reports": {
       "post": {
         "operationId": "ReportsController_create",
@@ -2102,7 +2472,7 @@
     },
     "/moderation/reports/{id}": {
       "patch": {
-        "operationId": "ReportsController_resolve",
+        "operationId": "ReportsController_setStatus",
         "parameters": [
           {
             "name": "id",
@@ -2123,7 +2493,7 @@
             "bearer": []
           }
         ],
-        "summary": "Mark a report as resolved (staff only)",
+        "summary": "Close a report or open it again (staff only)",
         "tags": [
           "reports"
         ]
@@ -2821,6 +3191,45 @@
         ]
       }
     },
+    "/controls/robot/{robotId}/copy": {
+      "post": {
+        "operationId": "ControlsController_copy",
+        "parameters": [
+          {
+            "name": "robotId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyControlButtonsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Copy the buttons of another own robot (owner only)",
+        "tags": [
+          "controls"
+        ]
+      }
+    },
     "/controls/{buttonId}": {
       "patch": {
         "operationId": "ControlsController_update",
@@ -3013,6 +3422,115 @@
         "summary": "Receive browser Content Security Policy violation reports",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/robots/{id}/room/{action}": {
+      "post": {
+        "operationId": "RobotRoomController_act",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "enum": [
+                "end-turn",
+                "clear-line",
+                "stop",
+                "release-stop"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "End the turn, clear the line, stop the robot or release the stop (owner / staff)",
+        "tags": [
+          "robots"
+        ]
+      }
+    },
+    "/robots/{id}/activity": {
+      "get": {
+        "operationId": "RobotRoomController_getActivity",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Who drives, waits and drove a robot (owner / staff)",
+        "tags": [
+          "robots"
+        ]
+      }
+    },
+    "/robots/{id}/line/{userId}": {
+      "delete": {
+        "operationId": "RobotRoomController_removeFromLine",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Take a person out of the line (owner / staff)",
+        "tags": [
+          "robots"
         ]
       }
     },
@@ -3408,6 +3926,10 @@
         "properties": {}
       },
       "CreateControlButtonDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "CopyControlButtonsDto": {
         "type": "object",
         "properties": {}
       },

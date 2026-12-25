@@ -1,5 +1,20 @@
-import { Controller, Post, Param, UseGuards, Query, ForbiddenException, Inject, Ip, NotFoundException } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import {
+  Controller,
+  ForbiddenException,
+  Get,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Ip,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
+import { ApiTags, ApiOperation, ApiBearerAuth, ApiExcludeEndpoint } from '@nestjs/swagger';
 import { LivekitService } from './livekit.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -15,7 +30,10 @@ import { randomUUID } from 'crypto';
 export class LivekitController {
   constructor(
     @Inject(LivekitService)
-    private readonly livekitService: Pick<LivekitService, 'generateRobotToken' | 'generateViewerToken' | 'getLivekitUrl'>,
+    private readonly livekitService: Pick<
+      LivekitService,
+      'generateRobotToken' | 'generateViewerToken' | 'getLivekitUrl' | 'mayJoin'
+    >,
     @Inject(RobotsService)
     private readonly robotsService: Pick<
       RobotsService,
@@ -23,6 +41,22 @@ export class LivekitController {
     >,
     @Inject(LiveRobots) private readonly live: Pick<LiveRobots, 'getRestriction'>,
   ) {}
+
+  /** nginx asks before it passes a connection on to the video server. */
+  @Get('admit')
+  @Public()
+  @SkipThrottle()
+  @ApiExcludeEndpoint()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async admit(
+    @Headers('x-original-uri') uri = '',
+    @Headers('authorization') authorization = '',
+  ) {
+    const query = new URLSearchParams(uri.split('?').slice(1).join('?'));
+    const tokens = [...query.getAll('access_token'), authorization.replace(/^Bearer /i, '')].filter(Boolean);
+    const answers = await Promise.all(tokens.map((token) => this.livekitService.mayJoin(token)));
+    if (answers.length === 0 || answers.includes(false)) throw new ForbiddenException();
+  }
 
   @Post('token/viewer/:robotId')
   @UseGuards(JwtAuthGuard)
@@ -33,6 +67,7 @@ export class LivekitController {
     @CurrentUser() user: JwtPayload,
     @Query('roomAccessToken') roomAccessToken?: string,
   ) {
+    const askedAt = Date.now();
     const robot = await this.robotsService.findById(robotId);
     const allowed = await this.robotsService.validateRoomAccess({
       robotId,
@@ -55,6 +90,7 @@ export class LivekitController {
       robotId,
       user.sub,
       user.username,
+      askedAt,
     );
     return {
       token,
@@ -71,6 +107,7 @@ export class LivekitController {
     @Query('guestSessionId') guestSessionId?: string,
     @Query('roomAccessToken') roomAccessToken?: string,
   ) {
+    const askedAt = Date.now();
     const robot = await this.robotsService.findById(robotId);
     if (robot.visibility === 'PRIVATE') {
       throw new NotFoundException('Robot not found');
@@ -97,6 +134,7 @@ export class LivekitController {
       robotId,
       guestActorId,
       'Guest',
+      askedAt,
     );
 
     return {

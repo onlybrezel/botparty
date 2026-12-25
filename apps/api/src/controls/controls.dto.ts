@@ -68,6 +68,11 @@ export class CreateControlButtonDto {
   costCredits?: number;
 }
 
+export class CopyControlButtonsDto {
+  @IsUUID()
+  declare fromRobotId: string;
+}
+
 export class UpdateControlButtonDto {
   @IsOptional()
   @IsString()

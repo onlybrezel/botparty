@@ -4,6 +4,7 @@ import { WS_EVENTS, LIMITS, chatMessageSchema } from '@botparty/shared';
 import { isStaffRole } from '../common/robot-access';
 import type { ModerationService } from '../moderation/moderation.service';
 import type { RobotsService } from '../robots/robots.service';
+import type { SiteSettingsService } from '../site/site-settings.service';
 import type { CommandMetadata, WsClient } from './gateway-types';
 import type { Restriction } from './live-robots';
 
@@ -12,6 +13,8 @@ type ChatModeration = Pick<
   ModerationService,
   'containsForbiddenSymbols' | 'containsProfanity' | 'recordProfanityEvent' | 'sanitizeChatContent'
 >;
+
+const LONGEST_CHAT_PAUSE_MS = 60_000;
 
 export interface ChatHandlerContext {
   broadcastToRoom(robotId: string, event: string, data: unknown, excludeClientId?: string): void;
@@ -24,11 +27,14 @@ export interface ChatHandlerContext {
 
 export class ChatHandler {
   private readonly logger = new Logger(ChatHandler.name);
+  /** Last message of each viewer in rooms with a pause */
+  private readonly lastMessages = new Map<string, { id: string; at: number }>();
 
   constructor(
     private readonly ctx: ChatHandlerContext,
     private readonly robotsService: ChatRobots,
     private readonly moderationService: ChatModeration,
+    private readonly site: Pick<SiteSettingsService, 'current'>,
   ) {}
 
   async handle(client: WsClient, rawPayload: unknown): Promise<void> {
@@ -72,6 +78,9 @@ export class ChatHandler {
     if (access.chat === 'DISABLED' && client.userId !== robot.ownerId) {
       return { message: 'Chat is off for this robot' };
     }
+    if (client.isGuest && !this.site.current.guestChat) {
+      return { message: 'Sign in to write in the chat.' };
+    }
     if (access.chat === 'AUTHENTICATED' && client.isGuest) {
       return { message: 'Please sign in to chat in this room' };
     }
@@ -103,6 +112,17 @@ export class ChatHandler {
     if (client.lastChatAt && now - client.lastChatAt < rateMs) {
       return { message: 'You are writing too fast. Message not sent.' };
     }
+    if (access.chatPauseSec > 0 && client.userId !== robot.ownerId && !isStaffRole(client.role)) {
+      const key = `${data.robotId}:${client.userId}`;
+      const last = this.lastMessages.get(key);
+      // Sent again after a lost connection, it was already delivered.
+      if (last?.id === data.clientMessageId) return null;
+      const waitSec = last ? Math.ceil((last.at - now) / 1000 + access.chatPauseSec) : 0;
+      if (waitSec > 0) {
+        return { message: `Wait ${waitSec} more second${waitSec === 1 ? '' : 's'} before your next message.` };
+      }
+      this.rememberMessage(key, { id: data.clientMessageId, at: now });
+    }
     client.lastChatAt = now;
     // A repeated message was already delivered.
     if (!(await this.ctx.reserveChatMessage(client.userId, data.clientMessageId))) return null;
@@ -133,5 +153,14 @@ export class ChatHandler {
       });
     }
     return null;
+  }
+
+  private rememberMessage(key: string, message: { id: string; at: number }) {
+    if (this.lastMessages.size >= 1_000) {
+      for (const [other, { at }] of this.lastMessages) {
+        if (message.at - at > LONGEST_CHAT_PAUSE_MS) this.lastMessages.delete(other);
+      }
+    }
+    this.lastMessages.set(key, message);
   }
 }

@@ -489,6 +489,18 @@ model AdminAuditLog {
 }
 
 // ═════════════════════════════════════════════════════
+// SITE SETTINGS (changed by admins on the website)
+// ═════════════════════════════════════════════════════
+
+model SiteSetting {
+  key       String   @id @db.VarChar(64)
+  value     Json
+  updatedAt DateTime @updatedAt
+
+  @@map("site_settings")
+}
+
+// ═════════════════════════════════════════════════════
 // RECORDINGS (authoritative session/object relation)
 // ═════════════════════════════════════════════════════
 

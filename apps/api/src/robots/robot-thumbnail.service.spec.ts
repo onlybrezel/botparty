@@ -186,6 +186,7 @@ describe('RobotThumbnailService', () => {
       id: 'robot-1',
       ownerId: 'owner-1',
       visibility: 'PUBLIC',
+      allowedUsers: [],
       thumbnailUrl: 'https://cdn.example.com/robot-thumbnails/robot-1/1700000000000.webp',
     });
 
@@ -216,6 +217,7 @@ describe('RobotThumbnailService', () => {
       id: 'private-robot',
       ownerId: 'owner-1',
       visibility: 'PRIVATE',
+      allowedUsers: [],
       thumbnailUrl: 'https://cdn.example.com/robot-thumbnails/private-robot/image.webp',
     });
     prisma.user.findUnique.mockResolvedValue({ role: 'USER' });
@@ -242,6 +244,7 @@ describe('RobotThumbnailService', () => {
       id: 'private-robot',
       ownerId: 'owner-1',
       visibility: 'PRIVATE',
+      allowedUsers: [],
       thumbnailUrl: 'https://cdn.example.com/robot-thumbnails/private-robot/image.webp',
     });
     prisma.user.findUnique.mockResolvedValue(requester);
@@ -258,6 +261,41 @@ describe('RobotThumbnailService', () => {
     });
   });
 
+  it('shows the picture of a robot for invited people only to them', async () => {
+    process.env['THUMBNAIL_S3_BUCKET'] = 'botparty-thumbnails';
+    process.env['THUMBNAIL_S3_REGION'] = 'auto';
+    process.env['THUMBNAIL_S3_ACCESS_KEY_ID'] = 'access-key';
+    process.env['THUMBNAIL_S3_SECRET_ACCESS_KEY'] = 'secret-key';
+    process.env['THUMBNAIL_PUBLIC_BASE_URL'] = 'https://cdn.example.com';
+    const robot = {
+      id: 'robot-1',
+      ownerId: 'owner-1',
+      visibility: 'UNLISTED',
+      accessMode: 'ALLOWED_USERS',
+      allowedUsers: [] as Array<{ userId: string }>,
+      thumbnailUrl: 'https://cdn.example.com/robot-thumbnails/robot-1/image.webp',
+    };
+    prisma.user.findUnique.mockResolvedValue({ role: 'USER' });
+    objectStorageClientFactory.mockReturnValue({
+      send: jest.fn().mockResolvedValue({
+        Body: { transformToByteArray: jest.fn().mockResolvedValue(Uint8Array.from([7])) },
+        ContentType: 'image/webp',
+      }),
+    });
+
+    prisma.robot.findUnique.mockResolvedValue(robot);
+    await expect(service.read('robot-1', null)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.read('robot-1', 'user-1')).rejects.toBeInstanceOf(NotFoundException);
+
+    const invited = { ...robot, allowedUsers: [{ userId: 'user-1' }] };
+    prisma.robot.findUnique.mockResolvedValue(invited);
+    await expect(service.read('robot-1', 'user-1')).resolves.toMatchObject({
+      cacheControl: 'private, no-store',
+    });
+    prisma.robot.findUnique.mockResolvedValue({ ...invited, visibility: 'PRIVATE' });
+    await expect(service.read('robot-1', 'user-1')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it('reads the latest object for a robot when the stored thumbnail url is legacy', async () => {
     process.env['THUMBNAIL_S3_BUCKET'] = 'botparty-thumbnails';
     process.env['THUMBNAIL_S3_REGION'] = 'auto';
@@ -269,6 +307,7 @@ describe('RobotThumbnailService', () => {
       id: 'robot-1',
       ownerId: 'owner-1',
       visibility: 'PUBLIC',
+      allowedUsers: [],
       thumbnailUrl: '/api/v1/robots/robot-1/thumbnail-image?v=123',
     });
 

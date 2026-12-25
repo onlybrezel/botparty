@@ -1,6 +1,7 @@
+import { LEGAL_POLICY_VERSIONS } from '@botparty/shared';
 import { AuthController } from './auth.controller';
 
-function createController() {
+function createController(registrationOpen = true) {
   const configService = {
     get: jest.fn((key: string) => {
       const values: Record<string, string> = {
@@ -25,7 +26,8 @@ function createController() {
     verifyEmail: jest.fn(),
   };
 
-  return new AuthController(authService, configService);
+  const site = { current: { registrationOpen, guestChat: true, blockedWords: [], notice: null } };
+  return new AuthController(authService, configService, site);
 }
 
 function createReply() {
@@ -60,5 +62,22 @@ describe('AuthController CSRF bootstrap', () => {
     const replacement = controller.getCsrfToken('bp_csrf=not-a-valid-token', createReply());
     expect(replacement.csrfToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(replacement.csrfToken).not.toBe('not-a-valid-token');
+  });
+});
+
+describe('AuthController registration', () => {
+  const body = {
+    username: 'alice',
+    email: 'alice@example.test',
+    password: 'long-enough',
+    acceptedTermsVersion: LEGAL_POLICY_VERSIONS.TERMS,
+    acceptedPrivacyVersion: LEGAL_POLICY_VERSIONS.PRIVACY,
+  };
+
+  it('refuses new accounts while registration is closed', async () => {
+    await expect(createController(false).register(body, createReply())).rejects.toMatchObject({
+      status: 403,
+      message: 'New accounts are not possible at the moment.',
+    });
   });
 });

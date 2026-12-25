@@ -116,6 +116,7 @@ function buildService(
     getStreamPolicy: jest.fn(),
     getAllowedUsers: jest.fn(),
     addAllowedUser: jest.fn(),
+    allowUsers: jest.fn(),
     removeAllowedUser: jest.fn(),
     issueRoomAccessGrant: jest.fn(),
     validateRoomAccess: jest.fn(),
@@ -144,12 +145,16 @@ function buildService(
   const mockConnections = {
     accessChanged: jest.fn().mockResolvedValue(undefined),
     disconnectRobot: jest.fn().mockResolvedValue(undefined),
+    viewers: jest.fn().mockReturnValue([]),
   };
   const mockStorageDeletion = {
     recordingBucket: 'botparty-recordings',
     thumbnailBucket: 'botparty-thumbnails',
     enqueue: jest.fn().mockResolvedValue(undefined),
   };
+
+  const mockNotifications = { publishSafely: jest.fn().mockResolvedValue(null) };
+  const mockStaffLog = { record: jest.fn().mockResolvedValue(undefined) };
 
   const service = new RobotsService(
     mockPrisma,
@@ -167,8 +172,9 @@ function buildService(
     mockActionQueue,
     mockConnections,
     mockPlatformUser,
-    { publishSafely: jest.fn().mockResolvedValue(null) },
+    mockNotifications,
     mockStorageDeletion,
+    mockStaffLog,
   );
 
   return {
@@ -179,7 +185,9 @@ function buildService(
     mockConfig,
     mockActionQueue,
     mockConnections,
+    mockNotifications,
     mockStorageDeletion,
+    mockStaffLog,
   };
 }
 
@@ -849,6 +857,69 @@ describe('RobotsService private owner isolation', () => {
     await expect(
       missing.service.findPrivateBySlugForUser('missing-robot', 'user-2'),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('RobotsService invited people', () => {
+  const anna = { userId: 'anna', username: 'anna' };
+  const inRoom = [{ userId: 'owner-1', username: 'owner' }, anna, { userId: 'guest:1', username: 'Guest' }];
+
+  function withRobot(overrides: Partial<RobotFixture> = {}) {
+    const robot = robotFixture({ emergencyStopTestedAt: new Date(), ...overrides });
+    const update = jest.fn(({ data }: { data: Record<string, unknown> }) =>
+      Promise.resolve({ ...robot, ...data }),
+    );
+    const findUnique = jest.fn(({ where }: { where: { id?: string } }) => Promise.resolve(where.id ? robot : null));
+    const built = buildService({ robot: { findUnique, update } });
+    built.mockConnections.viewers.mockReturnValue(inRoom);
+    return { ...built, update };
+  }
+
+  it('names the people in the room without the owner, and only to the owner', async () => {
+    const { service } = withRobot();
+    await expect(service.peopleInRoom('robot-1', 'owner-1')).resolves.toEqual({ people: ['anna'], guests: 1 });
+    await expect(service.peopleInRoom('robot-1', 'anna')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('puts signed-in people on the list before the room closes for everyone else', async () => {
+    const { service, mockAccess, mockConnections, update } = withRobot();
+    const order: string[] = [];
+    mockAccess.allowUsers.mockImplementation(async () => void order.push('list'));
+    mockConnections.accessChanged.mockImplementation(async () => void order.push('closed'));
+
+    await expect(service.keepPeopleInRoom('robot-1', 'anna')).rejects.toBeInstanceOf(NotFoundException);
+    const robot = await service.keepPeopleInRoom('robot-1', 'owner-1');
+    expect(robot).toMatchObject({ visibility: 'UNLISTED', accessMode: 'ALLOWED_USERS' });
+    expect(mockAccess.allowUsers).toHaveBeenCalledWith('robot-1', ['anna']);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['list', 'closed']);
+  });
+
+  it('gives the robot a new invite link when the owner removes a person, not when a person leaves', async () => {
+    const { service, update, mockAccess, mockConnections } = withRobot({ accessMode: 'ALLOWED_USERS', inviteCode: 'join-1' });
+    mockAccess.removeAllowedUser.mockResolvedValue({ ok: true });
+    await service.removeAllowedUser('robot-1', 'anna', 'anna');
+    expect(update).not.toHaveBeenCalled();
+
+    await service.removeAllowedUser('robot-1', 'owner-1', 'anna');
+    const inviteCode = update.mock.calls[0]?.[0].data['inviteCode'];
+    expect(inviteCode).toMatch(/^join-/);
+    expect(inviteCode).not.toBe('join-1');
+    // The others keep their video.
+    expect(mockConnections.accessChanged).toHaveBeenLastCalledWith('robot-1', 'anna');
+  });
+
+  it('tells a person about the invite only when they can enter', async () => {
+    const add = async (overrides: Partial<RobotFixture>) => {
+      const { service, mockAccess, mockNotifications } = withRobot(overrides);
+      mockAccess.addAllowedUser.mockResolvedValue({ id: 'anna', username: 'anna', displayName: null });
+      await service.addAllowedUser('robot-1', 'owner-1', 'anna');
+      return mockNotifications.publishSafely.mock.calls;
+    };
+    await expect(add({ visibility: 'PRIVATE', accessMode: 'ALLOWED_USERS' })).resolves.toEqual([]);
+    await expect(add({ visibility: 'UNLISTED', accessMode: 'ALLOWED_USERS' })).resolves.toEqual([
+      [expect.objectContaining({ userId: 'anna', kind: 'ROBOT_INVITE', email: false })],
+    ]);
   });
 });
 

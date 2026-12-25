@@ -1,4 +1,12 @@
-import type { RobotStreamCameraConfig } from '@botparty/shared';
+import type {
+  ModerationLogPage,
+  ModerationSummary,
+  PersonDetails,
+  RobotStreamCameraConfig,
+  RoomAction,
+  SiteSettings,
+  StaffChatPage,
+} from '@botparty/shared';
 import type {
   AdminRecordingFile,
   AdminRobotRecordingStatus,
@@ -6,11 +14,91 @@ import type {
 } from '../api-types';
 import type { RequestFn } from './types';
 
+export type StaffReport = {
+  id: string;
+  status: 'OPEN' | 'RESOLVED';
+  reason: string;
+  details?: string | null;
+  createdAt: string;
+  resolvedAt?: string | null;
+  robot?: { id: string; name: string; slug: string; takenOffline?: boolean } | null;
+  user?: { id: string; username: string } | null;
+  reporter?: { id: string; username: string } | null;
+};
+
+const query = (values: Record<string, string | undefined>) => {
+  const search = new URLSearchParams();
+  for (const [name, value] of Object.entries(values)) if (value) search.set(name, value);
+  return search.size > 0 ? `?${search}` : '';
+};
+
+const send = (method: 'POST' | 'PUT' | 'PATCH', body: unknown = {}) => ({
+  method,
+  body: JSON.stringify(body),
+});
+
 export class ModerationApi {
   constructor(
     private readonly req: RequestFn,
     private readonly baseUrl: string,
   ) {}
+
+  async getSummary() {
+    return this.req<ModerationSummary>('/moderation/admin/summary');
+  }
+
+  async runRoomAction(robotId: string, action: RoomAction) {
+    return this.req<{ ok: true }>(`/robots/${robotId}/room/${action}`, send('POST'));
+  }
+
+  async getReports(status: StaffReport['status']) {
+    return this.req<StaffReport[]>(`/moderation/reports?status=${status}`);
+  }
+
+  async setReportStatus(id: string, status: StaffReport['status']) {
+    return this.req<unknown>(`/moderation/reports/${id}`, send('PATCH', { status }));
+  }
+
+  async getChat(filter: {
+    robotId?: string | undefined;
+    userId?: string | undefined;
+    q?: string | undefined;
+    before?: string | undefined;
+  }) {
+    return this.req<StaffChatPage>(`/moderation/chat${query(filter)}`);
+  }
+
+  async removeMessage(id: string) {
+    return this.req<{ removed: number }>(`/moderation/chat/${id}`, { method: 'DELETE' });
+  }
+
+  async getPerson(id: string) {
+    return this.req<PersonDetails>(`/moderation/people/${encodeURIComponent(id)}`);
+  }
+
+  async messagePerson(id: string, text: string) {
+    return this.req<{ sent: true }>(`/moderation/people/${id}/message`, send('POST', { text }));
+  }
+
+  async messageOwner(robotId: string, text: string) {
+    return this.req<{ sent: true }>(`/moderation/robots/${robotId}/message`, send('POST', { text }));
+  }
+
+  async signOutPerson(id: string) {
+    return this.req<{ signedOut: true }>(`/moderation/people/${id}/sign-out`, send('POST'));
+  }
+
+  async getLog(before?: string) {
+    return this.req<ModerationLogPage>(`/moderation/log${query({ before })}`);
+  }
+
+  async getSettings() {
+    return this.req<SiteSettings>('/moderation/settings');
+  }
+
+  async saveSettings(settings: SiteSettings) {
+    return this.req<SiteSettings>('/moderation/settings', send('PUT', settings));
+  }
 
   async moderateRobotUser(
     robotId: string,

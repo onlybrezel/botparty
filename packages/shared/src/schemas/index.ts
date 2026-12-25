@@ -29,6 +29,7 @@ export * from './auth.js';
 
 // ─── Robot Schemas ───────────────────────────────────
 const accessLevelSchema = z.enum(['ALL', 'AUTHENTICATED', 'DISABLED']);
+export const chatPauseSchema = z.union([z.literal(0), z.literal(5), z.literal(10), z.literal(30), z.literal(60)]);
 
 // No defaults here: an update changes only the fields that were sent.
 const robotFieldsSchema = z.object({
@@ -56,6 +57,7 @@ const robotFieldsSchema = z.object({
       video: accessLevelSchema.optional(),
       control: accessLevelSchema.optional(),
       chat: accessLevelSchema.optional(),
+      chatPauseSec: chatPauseSchema.optional(),
     })
     .optional(),
   stream: z
@@ -90,7 +92,7 @@ export const createReportSchema = z
 
 export const reportStatusSchema = z.enum(['OPEN', 'RESOLVED']);
 
-export const updateReportSchema = z.object({ status: z.literal('RESOLVED') });
+export const updateReportSchema = z.object({ status: reportStatusSchema });
 
 // ─── Control Schemas ─────────────────────────────────
 export const controlCommandSchema = z.object({

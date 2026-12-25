@@ -9,7 +9,8 @@ const controls = vi.hoisted(() => ({
   deleteControl: vi.fn(),
   reorderControls: vi.fn(),
 }));
-vi.mock('@/lib/api', () => ({ api: { controls } }));
+const request = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/api', () => ({ api: { controls, request } }));
 
 const forward = {
   id: 'a', label: 'Forward', command: 'forward', hotKey: 'w', icon: null, cooldownMs: 200,
@@ -111,6 +112,32 @@ describe('ControlsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(controls.deleteControl).toHaveBeenCalledWith('b'));
     expect(labels()).toEqual(['Forward']);
+  });
+
+  it('copies the buttons of another robot that are not here yet', async () => {
+    const horn = { ...forward, id: 'z', label: 'Horn', command: 'horn', position: 2 };
+    controls.getAllControls.mockImplementation((id: string) =>
+      Promise.resolve(id === 'robot-1' ? [forward, back] : [{ ...forward, id: 'y' }, horn]),
+    );
+    request.mockResolvedValue([forward, back, horn]);
+    render(<ControlsTab robotId="robot-1" others={[{ id: 'robot-2', name: 'Two' }, { id: 'robot-3', name: 'Three' }]} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy from another robot' }));
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Copy buttons from'), { target: { value: 'robot-2' } });
+    expect(await screen.findByText('1 button will be added. 1 already here.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(await screen.findByText('Horn')).toBeInTheDocument();
+    expect(request).toHaveBeenCalledWith('/controls/robot/robot-1/copy', {
+      method: 'POST',
+      body: '{"fromRobotId":"robot-2"}',
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy from another robot' })).toHaveFocus());
+  });
+
+  it('offers no copying to the owner of a single robot', async () => {
+    render(<ControlsTab robotId="robot-1" />);
+    await screen.findByRole('button', { name: 'Add button' });
+    expect(screen.queryByRole('button', { name: 'Copy from another robot' })).not.toBeInTheDocument();
   });
 });
 

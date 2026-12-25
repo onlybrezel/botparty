@@ -17,6 +17,9 @@ The API deletes old data every six hours. The periods are in days and can be cha
 
 Server logs are limited by size: 5 files of 10 MB for each service.
 
+The record of staff actions contains names as text. After an account is deleted, its name stays there
+until the entry expires. The record holds no passwords, email addresses or message contents.
+
 Deleting an account removes the personal details. Bookings and payouts stay for ten years as the law
 requires. The account export contains the account, robots, sessions, chat, moderation, statistics,
 credits, payments and recordings.

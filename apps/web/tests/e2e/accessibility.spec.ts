@@ -46,6 +46,18 @@ async function expectNoWcagViolations(page: Page, context: string) {
       `${context} theme is fully applied`,
     )
     .toBe(true);
+  // Text that is still fading in has too little contrast.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          document
+            .getAnimations()
+            .filter(({ effect, playState }) => playState === 'running' && effect?.getComputedTiming().iterations !== Infinity)
+            .length,
+      ),
+    )
+    .toBe(0);
 
   const results = await new AxeBuilder({ page })
     .options({
@@ -91,7 +103,7 @@ test('owner robot tabs and dialogs have no WCAG violations', async ({ page }) =>
   await signIn(page, 'owner');
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'Owner Test Robot', level: 1 })).toBeVisible();
-  for (const tab of ['General', 'Controls', 'Advanced']) {
+  for (const tab of ['General', 'Activity', 'Controls', 'Advanced']) {
     await page.getByRole('tab', { name: tab }).click();
     if (tab === 'Controls') await page.getByRole('button', { name: 'Add button' }).click();
     await expectNoWcagViolations(page, `robot page ${tab}`);

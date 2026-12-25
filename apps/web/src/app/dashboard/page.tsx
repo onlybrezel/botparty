@@ -142,6 +142,7 @@ export default function DashboardPage() {
           <RobotPage
             key={robot.id}
             robot={robot}
+            others={robots.filter((other) => other.id !== robot.id)}
             code={code}
             onCode={onCode}
             onRobot={updateRobot}
