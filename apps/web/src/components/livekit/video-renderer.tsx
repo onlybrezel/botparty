@@ -65,6 +65,11 @@ export function VideoRenderer({
   const smallSid = smallCamera?.trackRef.publication.trackSid;
   const [playingSids, setPlayingSids] = useState<readonly string[]>([]);
   const isPlaying = trackSid !== undefined && playingSids.includes(trackSid);
+  // The text stays until the large picture is there, also while a track or the small camera starts.
+  const [wokeUp, setWokeUp] = useState(false);
+  if (waking && !wokeUp) setWokeUp(true);
+  if (isPlaying && wokeUp) setWokeUp(false);
+  const [lateSid, setLateSid] = useState<string | null>(null);
   const hadPictureRef = useRef(false);
 
   const pausedSidRef = useRef<string | null>(null);
@@ -127,6 +132,7 @@ export function VideoRenderer({
     };
     let pause: number | undefined;
     const timer = window.setInterval(() => {
+      setLateSid(stuck.trackSid);
       pausedSidRef.current = stuck.trackSid;
       stuck.setSubscribed(false);
       pause = window.setTimeout(resume, CAMERA_PAUSE_MS);
@@ -187,9 +193,9 @@ export function VideoRenderer({
       {!isPlaying && (
         <p className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-zinc-300">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          {anyPlaying && camera
+          {anyPlaying && camera && lateSid === trackSid
             ? `No picture from ${camera.label}. Retrying…`
-            : waking
+            : wokeUp
               ? 'Waking up the camera…'
               : 'Loading video…'}
         </p>

@@ -51,6 +51,8 @@ afterEach(() => {
 test('keeps the working camera when the other one shows nothing', () => {
   fireEvent.playing(screen.getByTestId('rear'));
   expect(onPlaying).toHaveBeenCalled();
+  expect(screen.getByText('Loading video…')).toBeInTheDocument();
+  act(() => vi.advanceTimersByTime(7_000));
   expect(screen.getByText('No picture from Front. Retrying…')).toBeInTheDocument();
 
   act(() => vi.advanceTimersByTime(20_000));
@@ -70,9 +72,13 @@ test('says that the cameras of a paused robot are waking up', () => {
   mocks.people = [{ identity: 'user-anna' }, { identity: 'robot-1' }];
   view.rerender(player());
   expect(screen.getByText('Waking up the camera…')).toBeInTheDocument();
-  mocks.tracks = [front];
+  // The small camera is first. Until the large picture is there, the text stays the same.
+  mocks.tracks = [front, rear];
   view.rerender(player());
-  expect(screen.getByText('Loading video…')).toBeInTheDocument();
+  fireEvent.playing(screen.getByTestId('rear'));
+  expect(screen.getByText('Waking up the camera…')).toBeInTheDocument();
+  fireEvent.playing(screen.getByTestId('front'));
+  expect(screen.queryByText(/Waking|Loading|No picture/)).not.toBeInTheDocument();
 });
 
 test('asks for a new connection when no camera shows anything', () => {
