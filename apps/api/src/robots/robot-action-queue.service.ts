@@ -32,18 +32,6 @@ export class RobotActionQueueService {
     return this.enqueueActionForExistingRobot(robot.id, payload);
   }
 
-  async getPendingActions(robotId: string, ownerId: string) {
-    const robot = await this.findRobot(robotId);
-    if (robot.ownerId !== ownerId) {
-      throw new NotFoundException('Robot not found');
-    }
-
-    return {
-      robotId,
-      actions: await this.readActions(robotId),
-    };
-  }
-
   async consumeActionsByRobotId(robotId: string) {
     const robot = await this.findRobot(robotId);
     const key = this.actionKey(robot.id);
@@ -110,11 +98,6 @@ export class RobotActionQueueService {
     }
 
     return robot;
-  }
-
-  private async readActions(robotId: string): Promise<Array<Record<string, unknown>>> {
-    const raw = await this.redis.lrange(this.actionKey(robotId), 0, -1);
-    return this.parseActions(raw);
   }
 
   private parseActions(raw: string[]): Array<Record<string, unknown>> {

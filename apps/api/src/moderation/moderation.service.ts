@@ -195,7 +195,7 @@ export class ModerationService {
   maskProfanity(content: string) { return this.auditService.maskProfanity(content); }
   async recordProfanityEvent(input: { robotId: string; userId: string; username: string; content: string; }) { return this.auditService.recordProfanityEvent(input); }
   async getGlobalProfanityOverview(requesterId: string) { return this.auditService.getGlobalProfanityOverview(requesterId); }
-  async getAdminOverview(requesterId: string, robotId?: string) { return this.overviewService.getAdminOverview(requesterId, robotId); }
+  async getAdminOverview() { return this.overviewService.getAdminOverview(); }
   async setRobotTakenOffline(robotId: string, takenOffline: boolean, requesterId: string) { return this.overviewService.setRobotTakenOffline(robotId, takenOffline, requesterId); }
   async enqueueStaffRobotAction(robotId: string, requesterId: string, payload: RobotActionPayload) { return this.overviewService.enqueueStaffRobotAction(robotId, requesterId, payload); }
   async getAdminRobotRecordingStatus(robotId: string, requesterId: string) { return this.overviewService.getAdminRobotRecordingStatus(robotId, requesterId); }

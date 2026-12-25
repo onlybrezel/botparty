@@ -97,21 +97,13 @@ describe('RobotActionQueueService', () => {
   });
 
   it('returns pending actions and consumes them with current stream policy', async () => {
-    redis.lrange.mockResolvedValueOnce([
-      JSON.stringify({ id: 'action-1', type: 'restart_chat', createdAt: 1 }),
-    ]);
     transaction.exec.mockResolvedValueOnce([
       [null, [JSON.stringify({ id: 'action-2', type: 'restart_control', createdAt: 2 })]],
       [null, 1],
     ]);
 
-    const pending = await service.getPendingActions('robot-1', 'owner-1');
     const consumed = await service.consumeActionsByRobotId('robot-1');
 
-    expect(pending).toEqual({
-      robotId: 'robot-1',
-      actions: [{ id: 'action-1', type: 'restart_chat', createdAt: 1 }],
-    });
     expect(consumed).toEqual({
       robotId: 'robot-1',
       stream: { targetBitrateKbps: 1200 },
@@ -129,6 +121,6 @@ describe('RobotActionQueueService', () => {
     );
 
     prisma.robot.findUnique.mockResolvedValueOnce({ id: 'robot-1', ownerId: 'owner-2' });
-    await expect(service.getPendingActions('robot-1', 'owner-1')).rejects.toThrow(NotFoundException);
+    await expect(service.enqueueAction('robot-1', 'owner-1', { type: 'restart_video' })).rejects.toThrow(NotFoundException);
   });
 });

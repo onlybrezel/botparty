@@ -1,4 +1,3 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { SessionsService } from './sessions.service';
 
 describe('SessionsService', () => {
@@ -17,10 +16,6 @@ describe('SessionsService', () => {
     analyticsEvent: { create: jest.Mock };
     $executeRaw: jest.Mock;
     $transaction: jest.Mock;
-  };
-  let robotsService: {
-    validateRoomAccess: jest.Mock;
-    resolveGuestActorId: jest.Mock;
   };
   let robotWebhookService: {
     emitSessionStarted: jest.Mock;
@@ -59,10 +54,6 @@ describe('SessionsService', () => {
           callback({ session, robot }),
       ),
     };
-    robotsService = {
-      validateRoomAccess: jest.fn(),
-      resolveGuestActorId: jest.fn(),
-    };
     robotWebhookService = {
       emitSessionStarted: jest.fn(),
       emitSessionEnded: jest.fn(),
@@ -73,7 +64,6 @@ describe('SessionsService', () => {
     analytics = { recordConsented: jest.fn().mockResolvedValue({ accepted: true }) };
     service = new SessionsService(
       prisma,
-      robotsService,
       robotWebhookService,
       recordingAdminService,
       analytics,
@@ -145,63 +135,6 @@ describe('SessionsService', () => {
       'robot-1',
       expect.objectContaining({ sessionId: 'session-1' }),
     );
-  });
-
-  it('rejects unauthenticated session-history access', async () => {
-    prisma.robot.findUnique.mockResolvedValue({ id: 'robot-1', visibility: 'PUBLIC' });
-    robotsService.resolveGuestActorId.mockReturnValue('guest-1');
-
-    await expect(service.findByRobotForRequester('robot-1', null)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-  });
-
-  it('does not disclose private robots through session-history authorization errors', async () => {
-    prisma.robot.findUnique.mockResolvedValue({ id: 'private-robot', visibility: 'PRIVATE' });
-    robotsService.resolveGuestActorId.mockReturnValue('guest-1');
-    robotsService.validateRoomAccess.mockResolvedValue(false);
-
-    await expect(service.findByRobotForRequester('private-robot', null)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
-    await expect(
-      service.findByRobotForRequester('private-robot', 'foreign-user'),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it('keeps forbidden semantics for inaccessible public session history', async () => {
-    prisma.robot.findUnique.mockResolvedValue({ id: 'public-robot', visibility: 'PUBLIC' });
-    robotsService.validateRoomAccess.mockResolvedValue(false);
-
-    await expect(service.findByRobotForRequester('public-robot', 'user-1')).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-  });
-
-  it('rejects session-history access when the robot does not exist', async () => {
-    prisma.robot.findUnique.mockResolvedValue(null);
-
-    await expect(service.findByRobotForRequester('robot-1', 'user-1')).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
-  });
-
-  it('returns requester-scoped robot sessions when room access is valid', async () => {
-    prisma.robot.findUnique.mockResolvedValue({ id: 'robot-1', visibility: 'PUBLIC' });
-    robotsService.validateRoomAccess.mockResolvedValue(true);
-    prisma.session.findMany.mockResolvedValue([{ id: 'session-1' }]);
-
-    const sessions = await service.findByRobotForRequester('robot-1', 'user-1', 25, 'access-token');
-
-    expect(robotsService.validateRoomAccess).toHaveBeenCalledWith({
-      robotId: 'robot-1',
-      actorId: 'user-1',
-      roomAccessToken: 'access-token',
-    });
-    expect(prisma.session.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { robotId: 'robot-1' }, take: 25 }),
-    );
-    expect(sessions).toEqual([{ id: 'session-1' }]);
   });
 
   it('returns replay details for the session owner', async () => {

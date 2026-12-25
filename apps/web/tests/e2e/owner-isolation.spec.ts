@@ -119,9 +119,6 @@ test('private robot data and files remain isolated between owners', async ({
       foreignContext.get(`${API_PREFIX}/robots/${robot.id}/thumbnail-image`, {
         headers: bearer(foreign),
       }),
-      foreignContext.get(`${API_PREFIX}/sessions/robot/${robot.id}`, {
-        headers: bearer(foreign),
-      }),
       foreignContext.get(`${API_PREFIX}/queue/${robot.id}`, { headers: bearer(foreign) }),
       foreignContext.get(`${API_PREFIX}/controls/robot/${robot.id}`, {
         headers: bearer(foreign),

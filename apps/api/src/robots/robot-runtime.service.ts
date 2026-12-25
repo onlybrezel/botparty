@@ -92,10 +92,6 @@ export class RobotRuntimeService {
       : this.robotsService.enqueueAction(robotId, user.id, action);
   }
 
-  async getPendingActions(robotId: string, ownerId: string) {
-    return this.robotsService.getPendingActions(robotId, ownerId);
-  }
-
   async pollActions(authorization?: string) {
     return this.robotsService.consumeActionsByRobotId(await this.requireRobotAuth(authorization));
   }

@@ -154,7 +154,7 @@ export class RobotsService {
     @Inject(RobotActionQueueService)
     private readonly actionQueueService: Pick<
       RobotActionQueueService,
-      'consumeActionsByRobotId' | 'enqueueAction' | 'enqueueActionForRobot' | 'getPendingActions'
+      'consumeActionsByRobotId' | 'enqueueAction' | 'enqueueActionForRobot'
     >,
     @Inject(LiveRobots)
     private readonly connections: Pick<LiveRobots, 'accessChanged' | 'disconnectRobot'>,
@@ -678,10 +678,6 @@ export class RobotsService {
 
   async enqueueActionForRobot(robotId: string, payload: RobotActionPayload) {
     return this.actionQueueService.enqueueActionForRobot(robotId, payload);
-  }
-
-  async getPendingActions(robotId: string, ownerId: string) {
-    return this.actionQueueService.getPendingActions(robotId, ownerId);
   }
 
   async consumeActionsByRobotId(robotId: string) {

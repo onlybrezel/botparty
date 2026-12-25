@@ -29,7 +29,7 @@ export class RobotTelemetryService {
   constructor(
     @Inject(PrismaService)
     private readonly prisma: { robot: Pick<PrismaService['robot'], 'findUnique'> },
-    @Inject(RedisService) private readonly redis: Pick<RedisService, 'get' | 'lrange' | 'pipeline'>,
+    @Inject(RedisService) private readonly redis: Pick<RedisService, 'get' | 'lrange' | 'pipeline' | 'set'>,
   ) {}
 
   async ingestLogsByRobotId(robotId: string, lines: string[]) {
@@ -88,15 +88,7 @@ export class RobotTelemetryService {
       motorProblem: text('motorProblem', 300),
     };
 
-    const latestKey = `robot:telemetry:${robotId}:latest`;
-    const historyKey = `robot:telemetry:${robotId}:history`;
-    const pipeline = this.redis.pipeline();
-    pipeline.set(latestKey, JSON.stringify(telemetry), 'EX', 300);
-    pipeline.rpush(historyKey, JSON.stringify(telemetry));
-    pipeline.ltrim(historyKey, -300, -1);
-    pipeline.expire(historyKey, 60 * 60 * 24);
-    await pipeline.exec();
-
+    await this.redis.set(`robot:telemetry:${robotId}:latest`, JSON.stringify(telemetry), 'EX', 300);
     return { ok: true };
   }
 
@@ -107,19 +99,8 @@ export class RobotTelemetryService {
     });
     if (!robot || robot.ownerId !== ownerId) throw new NotFoundException('Robot not found');
 
-    const latestKey = `robot:telemetry:${robotId}:latest`;
-    const historyKey = `robot:telemetry:${robotId}:history`;
-    const [latestRaw, historyRaw] = await Promise.all([
-      this.redis.get(latestKey),
-      this.redis.lrange(historyKey, -120, -1),
-    ]);
-
-    const latest = latestRaw ? parseJsonRecord(latestRaw) : null;
-    const history = historyRaw
-      .map(parseJsonRecord)
-      .filter((entry): entry is Record<string, unknown> => entry !== null);
-
-    return { latest, history };
+    const latest = await this.redis.get(`robot:telemetry:${robotId}:latest`);
+    return { latest: latest ? parseJsonRecord(latest) : null };
   }
 
   async getLogs(robotId: string, ownerId: string) {

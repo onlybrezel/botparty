@@ -1,12 +1,10 @@
 import { Inject, Injectable, Logger, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { RobotsService } from '../robots/robots.service';
 import { RobotWebhookService } from '../robots/robot-webhook.service';
 import { RecordingAdminService } from '../moderation/recording-admin.service';
 import { AnalyticsService } from '../analytics/analytics.service';
 type SessionsDatabase = {
   $transaction: PrismaService['$transaction'];
-  robot: Pick<PrismaService['robot'], 'findUnique'>;
   session: Pick<PrismaService['session'], 'findFirst' | 'findMany' | 'findUnique' | 'update'>;
   user: Pick<PrismaService['user'], 'findUnique'>;
 };
@@ -17,11 +15,6 @@ export class SessionsService {
 
   constructor(
     @Inject(PrismaService) private readonly prisma: SessionsDatabase,
-    @Inject(RobotsService)
-    private readonly robotsService: Pick<
-      RobotsService,
-      'resolveGuestActorId' | 'validateRoomAccess'
-    >,
     @Inject(RobotWebhookService)
     private readonly robotWebhookService: Pick<
       RobotWebhookService,
@@ -175,93 +168,10 @@ export class SessionsService {
     };
   }
 
-  async findByRobotForRequester(
-    robotId: string,
-    requesterId: string | null,
-    limit = 50,
-    roomAccessToken?: string,
-    guestSessionId?: string,
-  ) {
-    await this.assertCanViewRobotSessions(robotId, requesterId, roomAccessToken, guestSessionId);
-    return this.findByRobotUnsafe(robotId, limit);
-  }
-
-  async getActiveSessionForRequester(
-    robotId: string,
-    requesterId: string | null,
-    roomAccessToken?: string,
-    guestSessionId?: string,
-  ) {
-    await this.assertCanViewRobotSessions(robotId, requesterId, roomAccessToken, guestSessionId);
-    return this.getActiveSessionUnsafe(robotId);
-  }
-
   async findActiveForTurnRecovery(robotId: string) {
     return this.prisma.session.findFirst({
       where: { robotId, status: 'ACTIVE' },
       orderBy: { startedAt: 'desc' },
     });
-  }
-
-  private async findByRobotUnsafe(robotId: string, limit = 50) {
-    return this.prisma.session.findMany({
-      where: { robotId },
-      orderBy: { startedAt: 'desc' },
-      take: Math.min(limit, 200),
-      include: {
-        user: {
-          select: { id: true, username: true, displayName: true, avatarUrl: true },
-        },
-      },
-    });
-  }
-
-  private async getActiveSessionUnsafe(robotId: string) {
-    return this.prisma.session.findFirst({
-      where: { robotId, status: 'ACTIVE' },
-      include: {
-        user: {
-          select: { id: true, username: true, displayName: true },
-        },
-      },
-    });
-  }
-
-  private async assertCanViewRobotSessions(
-    robotId: string,
-    requesterId: string | null,
-    roomAccessToken?: string,
-    guestSessionId?: string,
-  ) {
-    const robot = await this.prisma.robot.findUnique({
-      where: { id: robotId },
-      select: { id: true, visibility: true },
-    });
-
-    if (!robot) {
-      throw new NotFoundException('Robot not found');
-    }
-
-    const actorId =
-      requesterId ?? this.robotsService.resolveGuestActorId(guestSessionId) ?? 'guest:anonymous';
-    if (!requesterId) {
-      if (robot.visibility === 'PRIVATE') {
-        throw new NotFoundException('Robot not found');
-      }
-      throw new ForbiddenException('Authentication is required to view session history');
-    }
-    const allowed = await this.robotsService.validateRoomAccess({
-      robotId,
-      actorId,
-      roomAccessToken,
-    });
-    if (allowed) {
-      return;
-    }
-
-    if (robot.visibility === 'PRIVATE') {
-      throw new NotFoundException('Robot not found');
-    }
-    throw new ForbiddenException('Not allowed to view sessions for this robot');
   }
 }
