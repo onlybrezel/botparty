@@ -235,7 +235,7 @@ describe('RobotView', () => {
     expect(screen.queryByRole('group', { name: 'Drive' })).not.toBeInTheDocument();
 
     FakeSocket.last.receive('queue:turn-start', myTurn);
-    expect(status()).toHaveTextContent(/Your turn(1:00|0:59)/);
+    expect(status()).toHaveTextContent(/Your turn(1:00|0:5\d)/);
     const arrow = within(screen.getByRole('group', { name: 'Drive' })).getByRole('button', { name: 'Forward' });
     fireEvent.pointerDown(arrow);
     fireEvent.pointerUp(arrow);

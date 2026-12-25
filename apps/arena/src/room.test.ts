@@ -89,7 +89,8 @@ test('a person drives and is replaced when nothing is pressed', () => {
   const snapshot = decodeArenaSnapshot(last.slice().buffer);
   assert.ok(snapshot && snapshot.robots[0]!.p[0] > -14, 'moved towards the other goal');
   room.input(person.entry, { throttle: 0, steer: 0, jump: false, boost: false, use: false });
-  for (let tick = 0; tick < 150 * ARENA.tickRate; tick += 1) room.step();
+  // Only time in play counts, and every goal interrupts it.
+  for (let tick = 0; tick < 600 * ARENA.tickRate && room.seatOf(person.entry) !== null; tick += 1) room.step();
   assert.equal(room.seatOf(person.entry), null);
   assert.ok(person.messages.some((message) => message.t === 'idle'));
   room.close();
