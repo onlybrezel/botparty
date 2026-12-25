@@ -16,6 +16,8 @@ export function fadeAway(node: HTMLElement | null) {
         element.removeAttribute('id');
         element.removeAttribute('role');
       }
+      // Otherwise the opening animations would start again.
+      for (const element of [node, ...node.querySelectorAll<HTMLElement>('[class*="animate-"]')]) element.style.animation = 'none';
       node.style.pointerEvents = 'none';
       parent.insertBefore(node, next?.parentNode === parent ? next : null);
       const remove = () => node.remove();

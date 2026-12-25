@@ -3,7 +3,7 @@ import { fadeAway } from './fade-away';
 
 const Panel = ({ open }: { open: boolean }) => (
   <div>
-    {open ? <div ref={fadeAway} id="panel" role="dialog">Panel</div> : null}
+    {open ? <div ref={fadeAway} id="panel" role="dialog"><p className="animate-panel">Panel</p></div> : null}
     <p>After</p>
   </div>
 );
@@ -22,11 +22,13 @@ describe('fadeAway', () => {
     const { rerender } = render(<Panel open />);
     rerender(<Panel open={false} />);
     await act(async () => {});
-    const panel = screen.getByText('Panel');
+    const panel = screen.getByText('Panel').parentElement!;
     expect(panel.nextSibling).toHaveTextContent('After');
     expect(panel).toHaveAttribute('aria-hidden', 'true');
     expect(panel).not.toHaveAttribute('role');
     expect(panel).not.toHaveAttribute('id');
+    expect(panel.style.animation).toBe('none');
+    expect(screen.getByText('Panel').style.animation).toBe('none');
     await act(async () => finish());
     expect(screen.queryByText('Panel')).not.toBeInTheDocument();
   });
