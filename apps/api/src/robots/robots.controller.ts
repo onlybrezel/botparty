@@ -135,8 +135,8 @@ export class RobotsController {
   @Roles(Role.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Update robot settings as staff' })
-  async updateAsStaff(@Param('id') id: string, @Body() body: unknown) {
-    return this.robotsService.updateByStaff(id, body);
+  async updateAsStaff(@Param('id') id: string, @CurrentUser() user: JwtPayload, @Body() body: unknown) {
+    return this.robotsService.updateByStaff(id, body, user.sub);
   }
 
   @Delete(':id')
@@ -154,8 +154,8 @@ export class RobotsController {
   @Roles(Role.ADMIN)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Delete robot as staff' })
-  async deleteAsStaff(@Param('id') id: string) {
-    await this.robotsService.deleteByStaff(id);
+  async deleteAsStaff(@Param('id') id: string, @CurrentUser() user: JwtPayload) {
+    await this.robotsService.deleteByStaff(id, user.sub);
   }
 
   @Post(':id/thumbnail')

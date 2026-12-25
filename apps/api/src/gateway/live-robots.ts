@@ -1,6 +1,6 @@
 import { Global, Injectable, Module } from '@nestjs/common';
 import { WS_EVENTS } from '@botparty/shared';
-import type { ActiveTurn } from './gateway-types';
+import type { ActiveTurn, EmergencyStop } from './gateway-types';
 
 export interface Restriction {
   action?: unknown;
@@ -10,6 +10,10 @@ export interface LiveGateway {
   broadcastToRoom(robotId: string, event: string, data: unknown): void;
   chatRemoved(userId: string, robotId?: string): void;
   isInRoom(robotId: string, userId: string): boolean;
+  viewerCount(robotId?: string): number;
+  getStop(robotId: string): Promise<EmergencyStop | null>;
+  stopRobot(robotId: string, by: string, userId: string): Promise<boolean>;
+  removeFromLine(robotId: string, userId: string): Promise<void>;
   getRestriction(robotId: string, userId: string, ip?: string): Promise<Restriction | null>;
   disconnectRobot(robotId: string, reason: string): Promise<void>;
   actionQueued(robotId: string, type: string): Promise<void>;
@@ -34,6 +38,26 @@ export class LiveRobots {
 
   isInRoom(robotId: string, userId: string): boolean {
     return this.gateway?.isInRoom(robotId, userId) ?? false;
+  }
+
+  /** Open pages of one robot, or of all robots. */
+  viewerCount(robotId?: string): number {
+    return this.gateway?.viewerCount(robotId) ?? 0;
+  }
+
+  /** Who pressed the emergency stop that is still active. */
+  async stoppedBy(robotId: string): Promise<string | null> {
+    return (await this.gateway?.getStop(robotId))?.by ?? null;
+  }
+
+  /** Emergency stop. False if the robot was already stopped. */
+  async stopRobot(robotId: string, by: string, userId: string): Promise<boolean> {
+    return (await this.gateway?.stopRobot(robotId, by, userId)) ?? false;
+  }
+
+  /** Takes a person out of the queue. If they are driving, the turn ends and the next one begins. */
+  async removeFromLine(robotId: string, userId: string): Promise<void> {
+    await this.gateway?.removeFromLine(robotId, userId);
   }
 
   /** Active ban or timeout. Guests are also recognised by their address. */
@@ -64,6 +88,14 @@ export class LiveRobots {
   /** Call after deleting messages of a person. Without a robot every open room is told. */
   chatRemoved(userId: string, robotId?: string) {
     this.gateway?.chatRemoved(userId, robotId);
+  }
+
+  /** Call after deleting one message. */
+  messageRemoved(
+    robotId: string,
+    message: { id: string; userId: string; clientMessageId: string | null; timestamp: number },
+  ) {
+    this.gateway?.broadcastToRoom(robotId, WS_EVENTS.CHAT_MESSAGE_REMOVED, message);
   }
 
   isRecording(robotId: string): boolean {

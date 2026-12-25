@@ -1,4 +1,4 @@
-import { cameraPicturesSchema } from '@botparty/shared/schemas';
+import { cameraPicturesSchema, chatPauseSchema } from '@botparty/shared/schemas';
 import { z } from 'zod';
 
 const guestAccessSchema = z.enum(['ALL', 'AUTHENTICATED', 'DISABLED']);
@@ -30,6 +30,7 @@ const robotMetadataSchema = z.object({
       video: guestAccessSchema.optional(),
       control: guestAccessSchema.optional(),
       chat: guestAccessSchema.optional(),
+      chatPauseSec: chatPauseSchema.optional(),
     })
     .optional(),
   stream: streamSchema.optional(),

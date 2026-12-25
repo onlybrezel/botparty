@@ -34,7 +34,7 @@ type VisibleControlsRequester = {
   hasRoomAccess: boolean;
 };
 type ControlsTransaction = Pick<Prisma.TransactionClient, '$queryRaw'> & {
-  controlButton: Pick<Prisma.TransactionClient['controlButton'], 'count' | 'create' | 'createMany'>;
+  controlButton: Pick<Prisma.TransactionClient['controlButton'], 'count' | 'create' | 'createMany' | 'findMany'>;
 };
 interface ControlsDatabase {
   $queryRaw: PrismaService['$queryRaw'];
@@ -269,6 +269,58 @@ export class ControlsService implements OnModuleInit, OnModuleDestroy {
 
     this.invalidateEnabledButtonsCache(robotId);
     return button;
+  }
+
+  /** Adds the buttons of another robot of the same owner. Commands that are already there are skipped. */
+  async copy(robotId: string, fromRobotId: string, requesterId: string) {
+    await this._assertOwner(robotId, requesterId);
+    await this._assertOwner(fromRobotId, requesterId);
+    if (robotId === fromRobotId) throw new BadRequestException('Choose another robot to copy from.');
+
+    const buttons = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM "robots" WHERE id = ${robotId}::uuid FOR UPDATE`);
+      const orderBy = { position: 'asc' } as const;
+      const existing = await tx.controlButton.findMany({ where: { robotId }, orderBy });
+      const source = await tx.controlButton.findMany({ where: { robotId: fromRobotId }, orderBy });
+
+      const commands = new Set(existing.map((button) => button.command.toLowerCase()));
+      const hotKeys = new Set(existing.map((button) => button.hotKey?.toLowerCase()));
+      let position = Math.max(-1, ...existing.map((button) => button.position));
+      const added = [];
+      for (const button of source) {
+        if (commands.has(button.command.toLowerCase())) continue;
+        commands.add(button.command.toLowerCase());
+        const hotKey = hotKeys.has(button.hotKey?.toLowerCase()) ? null : button.hotKey;
+        hotKeys.add(hotKey?.toLowerCase());
+        position += 1;
+        added.push({
+          robotId,
+          label: button.label,
+          command: button.command,
+          hotKey,
+          icon: button.icon,
+          cooldownMs: button.cooldownMs,
+          costCredits: button.costCredits,
+          access: button.access,
+          position,
+          isEnabled: button.isEnabled,
+          color: button.color,
+        });
+      }
+      if (existing.length + added.length > LIMITS.MAX_CONTROL_BUTTONS) {
+        throw new BadRequestException(
+          `Maximum of ${LIMITS.MAX_CONTROL_BUTTONS} control buttons allowed per robot`,
+        );
+      }
+      if (added.some((button) => button.costCredits > 0)) this.features.assertEnabled('PAID_CONTROLS');
+      if (added.length === 0) return existing;
+
+      await tx.controlButton.createMany({ data: added });
+      return tx.controlButton.findMany({ where: { robotId }, orderBy });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    this.invalidateEnabledButtonsCache(robotId);
+    return buttons;
   }
 
   async update(buttonId: string, dto: UpdateControlButtonDto, requesterId: string) {

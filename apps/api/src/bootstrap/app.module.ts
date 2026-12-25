@@ -17,6 +17,9 @@ import { GatewayModule } from '../gateway/gateway.module';
 import { HealthModule } from '../health/health.module';
 import { ControlsModule } from '../controls/controls.module';
 import { ModerationModule } from '../moderation/moderation.module';
+import { StaffLogModule } from '../moderation/staff-log.service';
+import { SiteModule } from '../site/site.module';
+import { RobotRoomModule } from '../room/robot-room.module';
 import { MailModule } from '../mail/mail.module';
 import { MaintenanceModule } from '../maintenance/maintenance.module';
 import { WalletModule } from '../wallet/wallet.module';
@@ -55,6 +58,8 @@ import { RedisThrottlerStorage } from '../common/redis-throttler.storage';
     RedisModule,
     MailModule,
     NotificationsModule,
+    StaffLogModule,
+    SiteModule,
     AnalyticsModule,
     BullModule.forRootAsync({
       inject: [ConfigService],
@@ -78,6 +83,7 @@ import { RedisThrottlerStorage } from '../common/redis-throttler.storage';
     HealthModule,
     ControlsModule,
     ModerationModule,
+    RobotRoomModule,
     MaintenanceModule,
     WalletModule,
     BillingModule,

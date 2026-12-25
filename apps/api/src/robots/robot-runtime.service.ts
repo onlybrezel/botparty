@@ -88,7 +88,7 @@ export class RobotRuntimeService {
     const action = { type: body.type, durationSec: body.durationSec };
     // Staff may release an emergency stop on any robot.
     return body.type === 'reset_safety' && isStaffRole(user.role)
-      ? this.robotsService.enqueueActionForRobot(robotId, action)
+      ? this.robotsService.enqueueActionByStaff(robotId, user.id, action)
       : this.robotsService.enqueueAction(robotId, user.id, action);
   }
 

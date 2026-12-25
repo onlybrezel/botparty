@@ -69,6 +69,49 @@ describe('ControlsService', () => {
     jest.restoreAllMocks();
   });
 
+  describe('copying buttons', () => {
+    const button = (command: string, position: number, extra: object = {}) => ({
+      id: `${command}-${position}`, label: command, command, hotKey: null, icon: null, cooldownMs: 200,
+      costCredits: 0, access: 'QUEUE_TURN', position, isEnabled: true, color: null, ...extra,
+    });
+    const buttons = (byRobot: Record<string, object[]>) =>
+      prisma.controlButton.findMany.mockImplementation(async ({ where }: { where: { robotId: string } }) => byRobot[where.robotId]);
+
+    beforeEach(() => {
+      prisma.robot.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) =>
+        ({ mine: { id: 'mine', ownerId: 'owner-1' }, other: { id: 'other', ownerId: 'owner-1' }, foreign: { id: 'foreign', ownerId: 'owner-2' } })[where.id] ?? null);
+    });
+
+    it('appends them, skips known commands and leaves used keys to the old button', async () => {
+      buttons({
+        mine: [button('forward', 3, { hotKey: 'w' })],
+        other: [button('Forward', 0), button('jump', 1, { hotKey: 'W' }), button('horn', 2, { hotKey: 'h', isEnabled: false })],
+      });
+      await service.copy('mine', 'other', 'owner-1');
+      expect(prisma.controlButton.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({ robotId: 'mine', command: 'jump', hotKey: null, position: 4 }),
+          expect.objectContaining({ robotId: 'mine', command: 'horn', hotKey: 'h', position: 5, isEnabled: false }),
+        ],
+      });
+      expect(redis.publish).toHaveBeenCalledWith('controls:invalidate:mine', 'mine');
+    });
+
+    it.each([['mine', 'foreign'], ['foreign', 'mine'], ['mine', 'gone']])('needs both robots to be own ones (%s from %s)', async (to, from) => {
+      await expect(service.copy(to, from, 'owner-1')).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.controlButton.createMany).not.toHaveBeenCalled();
+    });
+
+    it('copies nothing when there would be too many', async () => {
+      buttons({
+        mine: [button('forward', 0)],
+        other: Array.from({ length: LIMITS.MAX_CONTROL_BUTTONS }, (_, index) => button(`b${index}`, index)),
+      });
+      await expect(service.copy('mine', 'other', 'owner-1')).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.controlButton.createMany).not.toHaveBeenCalled();
+    });
+  });
+
   it('returns no controls when the requester has no room access', async () => {
     prisma.robot.findUnique.mockResolvedValue({ ownerId: 'owner-1', visibility: 'PUBLIC' });
 

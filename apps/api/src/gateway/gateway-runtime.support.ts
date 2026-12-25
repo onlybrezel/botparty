@@ -269,8 +269,9 @@ export class GatewayRuntimeSupport {
     return false;
   }
 
-  viewerCount(robotId: string): number {
-    return this.rooms.get(robotId)?.size ?? 0;
+  viewerCount(robotId?: string): number {
+    if (robotId) return this.rooms.get(robotId)?.size ?? 0;
+    return [...this.rooms.values()].reduce((sum, room) => sum + room.size, 0);
   }
 
   viewers(robotId: string): PresenceRecord[] {

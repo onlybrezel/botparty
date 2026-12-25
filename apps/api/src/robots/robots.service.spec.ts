@@ -151,6 +151,8 @@ function buildService(
     enqueue: jest.fn().mockResolvedValue(undefined),
   };
 
+  const mockStaffLog = { record: jest.fn().mockResolvedValue(undefined) };
+
   const service = new RobotsService(
     mockPrisma,
     mockRedis,
@@ -169,6 +171,7 @@ function buildService(
     mockPlatformUser,
     { publishSafely: jest.fn().mockResolvedValue(null) },
     mockStorageDeletion,
+    mockStaffLog,
   );
 
   return {
@@ -180,6 +183,7 @@ function buildService(
     mockActionQueue,
     mockConnections,
     mockStorageDeletion,
+    mockStaffLog,
   };
 }
 

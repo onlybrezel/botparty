@@ -6,7 +6,7 @@ const ROBOT_ID = '550e8400-e29b-41d4-a716-446655440000';
 const CLIENT_MESSAGE_ID = '8d56b8dc-d747-4e2b-a9ee-6a1f97083c44';
 
 describe('ChatHandler', () => {
-  function buildHandler() {
+  function buildHandler(guestChat = true) {
     const ctx = {
       broadcastToRoom: jest.fn(),
       getOpenRobotClient: jest.fn(),
@@ -17,7 +17,7 @@ describe('ChatHandler', () => {
     };
     const robotsService = {
       findByIdCached: jest.fn().mockResolvedValue({ id: ROBOT_ID, ownerId: 'owner-1' }),
-      getAccessPolicy: jest.fn().mockResolvedValue({ chat: 'ALL' }),
+      getAccessPolicy: jest.fn().mockResolvedValue({ chat: 'ALL', chatPauseSec: 0 }),
       appendChatMessage: jest.fn().mockResolvedValue(undefined),
     };
     const moderationService = {
@@ -30,7 +30,9 @@ describe('ChatHandler', () => {
     };
 
     return {
-      handler: new ChatHandler(ctx, robotsService, moderationService),
+      handler: new ChatHandler(ctx, robotsService, moderationService, {
+        current: { registrationOpen: true, guestChat, blockedWords: [], notice: null },
+      }),
       ctx,
       robotsService,
       moderationService,
@@ -67,6 +69,52 @@ describe('ChatHandler', () => {
         data: { code: 'CHAT_NOT_SENT', message: 'Please sign in to chat in this room', clientMessageId: CLIENT_MESSAGE_ID },
       }),
     );
+  });
+
+  it('keeps guests from writing anywhere when the site says so', async () => {
+    const { handler, ctx } = buildHandler(false);
+    const guest = createClient({ userId: 'guest:abc', isGuest: true });
+    const message = { robotId: ROBOT_ID, content: 'hello', clientMessageId: CLIENT_MESSAGE_ID };
+    await handler.handle(guest, message);
+    expect(guest.send).toHaveBeenCalledWith(expect.stringContaining('Sign in to write in the chat.'));
+    expect(ctx.broadcastToRoom).not.toHaveBeenCalled();
+    await handler.handle(createClient(), message);
+    expect(ctx.broadcastToRoom).toHaveBeenCalledTimes(1);
+  });
+
+  describe('pause between messages', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('holds back the next message of a viewer, also from another tab', async () => {
+      const { handler, ctx, robotsService } = buildHandler();
+      robotsService.getAccessPolicy.mockResolvedValue({ chat: 'ALL', chatPauseSec: 30 });
+      const now = jest.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+      const write = async (id: string, overrides = {}) => {
+        const client = createClient(overrides);
+        await handler.handle(client, { robotId: ROBOT_ID, content: 'hello', clientMessageId: id });
+        return jest.mocked(client.send).mock.calls.map(([text]) => String(text)).join();
+      };
+      const other = '6f1ed002-ab5d-4b42-8b0a-5f3c5e1f9d11';
+
+      expect(await write(CLIENT_MESSAGE_ID)).toBe('');
+      now.mockReturnValue(1_700_000_010_500);
+      expect(await write(other)).toContain('Wait 20 more seconds before your next message.');
+      expect(await write(CLIENT_MESSAGE_ID)).toBe('');
+      expect(ctx.broadcastToRoom).toHaveBeenCalledTimes(1);
+      expect(await write(other, { userId: 'user-2' })).toBe('');
+      now.mockReturnValue(1_700_000_030_000);
+      expect(await write(other)).toBe('');
+      expect(ctx.broadcastToRoom).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([{ userId: 'owner-1' }, { userId: 'mod-1', role: 'MOD' }])('does not apply to %j', async (who) => {
+      const { handler, ctx, robotsService } = buildHandler();
+      robotsService.getAccessPolicy.mockResolvedValue({ chat: 'ALL', chatPauseSec: 60 });
+      for (const clientMessageId of [CLIENT_MESSAGE_ID, '6f1ed002-ab5d-4b42-8b0a-5f3c5e1f9d11']) {
+        await handler.handle(createClient(who), { robotId: ROBOT_ID, content: 'hello', clientMessageId });
+      }
+      expect(ctx.broadcastToRoom).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('rejects sanitized messages that still contain illegal characters', async () => {

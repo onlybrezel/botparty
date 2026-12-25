@@ -35,6 +35,8 @@ import { RobotRuntimeHandler } from './robot-runtime.handler';
 import { TurnHandler } from './turn.handler';
 import { FeatureFlagsService } from '../common/feature-flags.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { StaffLogService } from '../moderation/staff-log.service';
+import { SiteSettingsService } from '../site/site-settings.service';
 
 // Events have their own limits per client. The HTTP limit would count all clients together.
 @SkipThrottle()
@@ -80,6 +82,8 @@ export class BotGateway
     featureFlags: FeatureFlagsService,
     private readonly notifications: NotificationsService,
     private readonly live: LiveRobots,
+    site: SiteSettingsService,
+    private readonly staffLog: StaffLogService,
   ) {
     this.runtime = new GatewayRuntimeSupport(redis, authService, jwtService, configService, this.logger);
     this.emergencyStops = new EmergencyStops(redis);
@@ -153,6 +157,7 @@ export class BotGateway
       },
       robotsService,
       moderationService,
+      site,
     );
     this.controlHandler = new ControlHandler(
       {
@@ -176,7 +181,9 @@ export class BotGateway
     this.robotRuntimeHandler = new RobotRuntimeHandler(this.runtime, robotsService, {
       robotConnected: (robotId) => this.robotConnected(robotId),
       currentDriver,
-      emergencyStop: (robotId, by, userId) => this.emergencyStop(robotId, by, userId),
+      emergencyStop: (robotId, by, userId, asStaff) => {
+        if (this.emergencyStop(robotId, by, userId) && asStaff) void this.logStop(robotId, userId);
+      },
       robotReportsStopped: (robotId) => this.robotReportsStopped(robotId),
       getRestriction,
     });
@@ -341,6 +348,24 @@ export class BotGateway
     return this.runtime.isInRoom(robotId, userId);
   }
 
+  viewerCount(robotId?: string) {
+    return this.runtime.viewerCount(robotId);
+  }
+
+  getStop(robotId: string) {
+    return this.emergencyStops.load(robotId);
+  }
+
+  async stopRobot(robotId: string, by: string, userId: string) {
+    await this.emergencyStops.load(robotId);
+    return this.emergencyStop(robotId, by, userId);
+  }
+
+  async removeFromLine(robotId: string, userId: string) {
+    if (this.live.currentDriver(robotId) === userId) await this.turnHandler.finish(robotId, 'clear');
+    else await this.queueService.leave(robotId, userId);
+  }
+
   getRestriction(robotId: string, userId: string, ip?: string) {
     return this.moderationEnforcer.getRestriction(robotId, userId, ip);
   }
@@ -368,8 +393,7 @@ export class BotGateway
 
   async accessChanged(robotId: string) {
     for (const userId of await this.roomHandler.removeRefused(robotId)) {
-      if (this.live.currentDriver(robotId) === userId) await this.turnHandler.finish(robotId, 'clear');
-      else await this.queueService.leave(robotId, userId);
+      await this.removeFromLine(robotId, userId);
     }
     // Everyone still allowed gets a new video token.
     await this.livekitService.removeViewers(robotId);
@@ -379,7 +403,8 @@ export class BotGateway
     await this.runtime.revalidateAuthenticatedSockets(userId);
   }
 
-  private emergencyStop(robotId: string, by: string, userId?: string) {
+  /** False if the robot was already stopped. */
+  private emergencyStop(robotId: string, by: string, userId?: string): boolean {
     const known = this.emergencyStops.current(robotId);
     const state = known ?? { by, at: Date.now() };
     if (!known) {
@@ -390,6 +415,19 @@ export class BotGateway
     void this.turnHandler.finish(robotId, 'emergency-stop');
     this.broadcastToRoom(robotId, WS_EVENTS.ROBOT_EMERGENCY_STOPPED, { robotId, ...state });
     this.logger.warn(`Emergency stop: robot ${robotId} by ${by}`);
+    return !known;
+  }
+
+  private async logStop(robotId: string, staffId: string) {
+    const robot = await this.robotsService.findByIdCached(robotId).catch(() => null);
+    if (robot?.ownerId === staffId) return;
+    await this.staffLog.record({
+      actorId: staffId,
+      action: 'stop_robot',
+      targetType: 'robot',
+      targetId: robotId,
+      ...(robot ? { target: robot.name } : {}),
+    });
   }
 
   private async tellOwnerAboutStop(robotId: string, stop: { by: string; at: number }, userId: string) {

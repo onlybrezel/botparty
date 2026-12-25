@@ -37,6 +37,7 @@ const DEFAULT_ACCESS_POLICY: RobotAccessPolicy = {
   video: 'AUTHENTICATED',
   control: 'AUTHENTICATED',
   chat: 'AUTHENTICATED',
+  chatPauseSec: 0,
 };
 
 const DEFAULT_STREAM_POLICY: RobotStreamPolicy = {
@@ -344,6 +345,7 @@ export class RobotAccessService implements OnModuleDestroy {
       video: this._readAccessValue(access.video),
       control: this._readAccessValue(access.control),
       chat: this._readAccessValue(access.chat),
+      chatPauseSec: access.chatPauseSec ?? 0,
     };
   }
 

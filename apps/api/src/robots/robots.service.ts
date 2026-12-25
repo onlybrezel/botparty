@@ -39,6 +39,7 @@ import {
 import { staleRobotCutoff } from './robot-public-state';
 import { NotificationsService } from '../notifications/notifications.service';
 import { StorageDeletionService } from '../storage/storage-deletion.service';
+import { StaffLogService } from '../moderation/staff-log.service';
 import type {
   AllowedUserSummary,
   ChatHistoryMessage,
@@ -66,6 +67,27 @@ function accessRules(robot: {
 }) {
   const video = normalizeRobotMetadata(robot.metadata).access?.video;
   return JSON.stringify([robot.visibility, robot.accessMode, robot.accessPassword, robot.inviteCode, video]);
+}
+
+const LOGGED_SETTINGS = [
+  ['name', 'name'],
+  ['slug', 'web address'],
+  ['description', 'description'],
+  ['tags', 'tags'],
+  ['visibility', 'visibility'],
+  ['accessMode', 'who may enter'],
+  ['accessPassword', 'room password'],
+  ['queueMode', 'line'],
+  ['maxTurnTime', 'turn length'],
+  ['metadata', 'access and video'],
+] as const;
+
+type LoggedSettings = Record<(typeof LOGGED_SETTINGS)[number][0], unknown>;
+
+function changedSettings(before: LoggedSettings, after: LoggedSettings): string[] {
+  return LOGGED_SETTINGS.filter(([key]) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map(
+    ([, label]) => label,
+  );
 }
 
 type PublicRobot = ReturnType<typeof toPublicRobot>;
@@ -167,6 +189,7 @@ export class RobotsService {
       StorageDeletionService,
       'enqueue' | 'recordingBucket' | 'thumbnailBucket'
     >,
+    @Inject(StaffLogService) private readonly staffLog: Pick<StaffLogService, 'record'>,
   ) {
     this.maxRobotsPerOwner = readNonNegativeIntegerEnv(
       this.configService,
@@ -391,8 +414,21 @@ export class RobotsService {
     return this.applyUpdate(await this.findOwned(id, ownerId), input);
   }
 
-  async updateByStaff(id: string, input: unknown) {
-    return this.applyUpdate(await this.findById(id), input);
+  async updateByStaff(id: string, input: unknown, staffId: string) {
+    const robot = await this.findById(id);
+    const updated = await this.applyUpdate(robot, input);
+    const changed = changedSettings(robot, await this.findById(id));
+    if (robot.ownerId !== staffId && changed.length > 0) {
+      await this.staffLog.record({
+        actorId: staffId,
+        action: 'update_robot',
+        targetType: 'robot',
+        targetId: id,
+        target: updated.name,
+        detail: `Changed: ${changed.join(', ')}`,
+      });
+    }
+    return updated;
   }
 
   private async applyUpdate(
@@ -483,11 +519,21 @@ export class RobotsService {
     this.logger.log(`Robot deleted: ${name}`);
   }
 
-  async deleteByStaff(id: string) {
+  async deleteByStaff(id: string, staffId: string) {
+    const { ownerId, owner } = await this.findById(id);
     const name = await this.deleteWithObjects(id, null);
     await this.robotChanged(id);
     await this.connections.disconnectRobot(id, 'This robot was deleted.');
     this.logger.log(`Robot deleted by staff: ${name}`);
+    if (ownerId === staffId) return;
+    await this.staffLog.record({
+      actorId: staffId,
+      action: 'delete_robot',
+      targetType: 'robot',
+      targetId: id,
+      target: name,
+      detail: `Owner: ${owner.username}`,
+    });
   }
 
   private async deleteWithObjects(id: string, ownerId: string | null) {
@@ -676,8 +722,22 @@ export class RobotsService {
     return this.actionQueueService.enqueueAction(robotId, ownerId, payload);
   }
 
-  async enqueueActionForRobot(robotId: string, payload: RobotActionPayload) {
-    return this.actionQueueService.enqueueActionForRobot(robotId, payload);
+  /** Staff may send actions to every robot. */
+  async enqueueActionByStaff(robotId: string, staffId: string, payload: RobotActionPayload) {
+    const action = await this.actionQueueService.enqueueActionForRobot(robotId, payload);
+    if (payload.type === 'reset_safety') {
+      const robot = await this.findById(robotId);
+      if (robot.ownerId !== staffId) {
+        await this.staffLog.record({
+          actorId: staffId,
+          action: 'release_stop',
+          targetType: 'robot',
+          targetId: robotId,
+          target: robot.name,
+        });
+      }
+    }
+    return action;
   }
 
   async consumeActionsByRobotId(robotId: string) {
