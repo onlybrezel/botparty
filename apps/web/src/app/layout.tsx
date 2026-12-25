@@ -1,12 +1,15 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
+import { cookies } from 'next/headers';
 import Script from 'next/script';
 import './globals.css';
 import { defaultLocale } from '@/lib/i18n';
 import Nav from '@/components/nav';
 import { SiteFooter } from '@/components/site-footer';
+import { SiteNotice } from '@/components/site-notice';
 import { ThemeController } from '@/components/theme-controller';
 import { ToastStack } from '@/components/ui/toast-stack';
+import { getNotice } from '@/lib/site';
 
 const figtree = localFont({
   src: './fonts/figtree-latin-wght-normal.woff2',
@@ -72,7 +75,11 @@ export const metadata: Metadata = {
   manifest: '/manifest.webmanifest',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const [notice, browser] = await Promise.all([getNotice(), cookies()]);
+  // Decided here, so a closed notice never flashes up and nothing moves.
+  const showNotice = notice && browser.get('bp_notice')?.value !== notice.mark;
+
   return (
     <html
       lang={defaultLocale}
@@ -125,6 +132,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </noscript>
         <ThemeController />
         <Nav />
+        {showNotice ? <SiteNotice {...notice} /> : null}
         <ToastStack />
         <main id="main-content" tabIndex={-1} className="flex-1">{children}</main>
         <SiteFooter />
