@@ -18,6 +18,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - If you lose your place because the connection was gone, the room says so. Before, it could keep showing the old place.
 - Own movement buttons such as `arm_up` work like the arrows: the robot moves as long as the driver holds them.
 - XY pads work. Sliders and pads always deliver the last value, and keep the robot moving while they are held.
+- The room says **Waking up the camera…** when a paused robot starts its video again.
 - If one of two cameras shows nothing, the other stays usable and the missing one is requested again.
 
 ### For robot owners

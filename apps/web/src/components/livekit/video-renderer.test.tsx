@@ -2,10 +2,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { VideoRenderer } from './video-renderer';
 
-const mocks = vi.hoisted(() => ({ tracks: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({ tracks: [] as unknown[], people: [] as { identity: string }[] }));
 
 vi.mock('@livekit/components-react', () => ({
   useRoomContext: () => ({ startAudio: () => Promise.resolve() }),
+  useRemoteParticipants: () => mocks.people,
   // The real one can return a new list for every render.
   useTracks: () => [...mocks.tracks],
   VideoTrack: ({ trackRef, onPlaying }: { trackRef: { publication: { trackSid: string } }; onPlaying: () => void }) => (
@@ -23,19 +24,23 @@ const onVideoLost = vi.fn();
 const front = track('front', 'camera');
 const rear = track('rear', 'camera.rear');
 
+const player = () => (
+  <VideoRenderer
+    streamConfig={null}
+    isMuted={false}
+    onToggleMuted={() => undefined}
+    onPlaying={onPlaying}
+    onVideoLost={onVideoLost}
+    isFullscreen={false}
+  />
+);
+let view: ReturnType<typeof render>;
+
 beforeEach(() => {
   vi.useFakeTimers();
   mocks.tracks = [front, rear];
-  render(
-    <VideoRenderer
-      streamConfig={null}
-      isMuted={false}
-      onToggleMuted={() => undefined}
-      onPlaying={onPlaying}
-      onVideoLost={onVideoLost}
-      isFullscreen={false}
-    />,
-  );
+  mocks.people = [];
+  view = render(player());
 });
 
 afterEach(() => {
@@ -55,6 +60,19 @@ test('keeps the working camera when the other one shows nothing', () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Rear' }));
   expect(screen.queryByText(/No picture|Loading/)).not.toBeInTheDocument();
+});
+
+test('says that the cameras of a paused robot are waking up', () => {
+  mocks.tracks = [];
+  mocks.people = [{ identity: 'user-anna' }];
+  view.rerender(player());
+  expect(screen.getByText('Loading video…')).toBeInTheDocument();
+  mocks.people = [{ identity: 'user-anna' }, { identity: 'robot-1' }];
+  view.rerender(player());
+  expect(screen.getByText('Waking up the camera…')).toBeInTheDocument();
+  mocks.tracks = [front];
+  view.rerender(player());
+  expect(screen.getByText('Loading video…')).toBeInTheDocument();
 });
 
 test('asks for a new connection when no camera shows anything', () => {

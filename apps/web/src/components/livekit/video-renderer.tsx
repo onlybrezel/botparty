@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { VideoTrack, useRoomContext, useTracks, type TrackReference } from '@livekit/components-react';
+import { VideoTrack, useRemoteParticipants, useRoomContext, useTracks, type TrackReference } from '@livekit/components-react';
 import {
   Track,
   VideoQuality,
   type RemoteTrackPublication,
   type RemoteVideoTrack,
 } from 'livekit-client';
-import { Maximize, Minimize, PictureInPicture2, Volume2, VolumeX } from 'lucide-react';
+import { Loader2, Maximize, Minimize, PictureInPicture2, Volume2, VolumeX } from 'lucide-react';
 import { buildCameraTracks, readShowBoth, saveShowBoth, type StreamConfig } from './video-utils';
 
 // A new list for every render would also make a new list of tracks every time.
@@ -49,6 +49,9 @@ export function VideoRenderer({
       ),
     [streamConfig, tracks],
   );
+  // The robot pauses its cameras while nobody is watching.
+  const people = useRemoteParticipants({ updateOnlyOn: [] });
+  const waking = cameras.length === 0 && people.some(({ identity }) => identity.startsWith('robot-'));
   const [chosenCameraId, setChosenCameraId] = useState<string | null>(null);
   const camera =
     cameras.find((entry) => entry.id === chosenCameraId)
@@ -182,8 +185,13 @@ export function VideoRenderer({
           );
         })}
       {!isPlaying && (
-        <p className="absolute inset-0 flex items-center justify-center text-sm text-zinc-300">
-          {anyPlaying && camera ? `No picture from ${camera.label}. Retrying…` : 'Loading video…'}
+        <p className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-zinc-300">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          {anyPlaying && camera
+            ? `No picture from ${camera.label}. Retrying…`
+            : waking
+              ? 'Waking up the camera…'
+              : 'Loading video…'}
         </p>
       )}
 
