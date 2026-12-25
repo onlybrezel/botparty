@@ -36,7 +36,7 @@ for (const roleCase of roles) {
     // An owner with a single robot goes straight to it.
     await expect(
       page.getByRole('heading', {
-        name: roleCase.role === 'owner' ? 'Owner Test Robot' : 'Robots',
+        name: roleCase.role === 'owner' ? 'Owner Test Robot' : 'My robots',
         level: 1,
       }),
     ).toBeVisible();
@@ -66,7 +66,7 @@ test('regular users and moderators receive clean handling for forbidden staff de
   await signIn(page, 'viewer');
   await page.goto('/mod');
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole('heading', { name: 'Robots', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'My robots', exact: true })).toBeVisible();
 
   await signOut(page);
   await signIn(page, 'moderator');

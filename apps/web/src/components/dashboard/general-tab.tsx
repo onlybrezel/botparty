@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useState } from 'react';
 import { LIMITS } from '@botparty/shared/constants';
+import { RobotPicture } from '@/components/robot-picture';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -69,12 +70,7 @@ export function Picture({
       <div className="grid gap-3 sm:max-lg:grid-cols-2">
         <div className="flex aspect-video items-center justify-center overflow-hidden rounded-lg bg-[var(--muted)] text-sm text-[var(--muted-foreground)]">
           {robot.thumbnailUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={robot.thumbnailUrl}
-              alt={`Picture of ${robot.name}`}
-              className="h-full w-full object-cover"
-            />
+            <RobotPicture src={robot.thumbnailUrl} name={robot.name} />
           ) : (
             'No picture yet'
           )}
