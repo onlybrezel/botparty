@@ -64,6 +64,7 @@ const robotFieldsSchema = z.object({
       activeCameraId: z.string().min(1).max(64).nullable().optional(),
       sendCameras: z.enum(['ALL', 'ONE']).optional(),
       pictures: cameraPicturesSchema.optional(),
+      efficiencyMode: z.boolean().optional(),
       cameras: z.array(robotStreamCameraSchema).max(8).optional(),
     })
     .optional(),

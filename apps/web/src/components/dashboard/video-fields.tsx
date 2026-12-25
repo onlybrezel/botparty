@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import type { CameraPicture, RobotCameraReport } from '@botparty/shared';
 import { Select } from '@/components/ui/select';
 import type { OwnerTelemetry } from '@/lib/api/owner';
@@ -67,6 +68,7 @@ export function VideoFields({
   onChange,
   telemetry,
 }: FormProps & { telemetry: OwnerTelemetry | null }) {
+  const efficiencyHint = useId();
   const cameras = telemetry?.cameras ?? [];
 
   if (cameras.length === 0) {
@@ -176,6 +178,22 @@ export function VideoFields({
             </Field>
           );
         })}
+      <div data-field className="space-y-1">
+        <label className="flex items-center gap-2 text-sm font-semibold">
+          <input
+            type="checkbox"
+            className="h-4 w-4 accent-[var(--primary)]"
+            aria-describedby={efficiencyHint}
+            checked={form.efficiencyMode}
+            onChange={(event) => onChange({ efficiencyMode: event.target.checked })}
+          />
+          Efficiency mode
+        </label>
+        <p id={efficiencyHint} className="text-sm text-[var(--muted-foreground)]">
+          Pauses cameras and microphone one minute after the last viewer has left. Saves power and data. The
+          next viewer waits a few seconds for the picture.
+        </p>
+      </div>
     </>
   );
 }

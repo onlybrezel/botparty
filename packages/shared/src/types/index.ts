@@ -191,6 +191,8 @@ export interface RobotPublic {
       sendCameras?: 'ALL' | 'ONE';
       /** By camera id. A camera without an entry uses the settings on the robot. */
       pictures?: Record<string, CameraPicture>;
+      /** Cameras and microphone pause while nobody is watching. On unless it is false. */
+      efficiencyMode?: boolean;
       cameras?: RobotStreamCameraConfig[];
     };
   } | null;

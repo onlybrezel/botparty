@@ -59,6 +59,7 @@ type RobotStreamPatch = {
   activeCameraId?: string | null | undefined;
   sendCameras?: 'ALL' | 'ONE' | undefined;
   pictures?: Record<string, CameraPicture> | undefined;
+  efficiencyMode?: boolean | undefined;
   cameras?: RobotStreamCameraDescriptor[] | undefined;
 };
 

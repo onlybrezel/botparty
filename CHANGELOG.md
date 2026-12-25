@@ -26,7 +26,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - Under **Advanced**, choose the picture of each camera (Smooth, Balanced, Sharp or Data saver) and whether all cameras are sent or only one. Each choice says what it costs. Needs robot client 0.4.
 - The same place shows how many pictures per second really arrive, and says so when cameras get in each other's way on USB, the processor is busy or the room is too dark.
 - If a camera shows no picture, or the motors do not work, the robot page says why.
-- Robots with client 0.4 pause the video while nobody is watching. It starts again when someone opens the room.
+- **Efficiency mode** under **Advanced**: the video pauses while nobody is watching and starts again when someone opens the room. It is on by default. Needs robot client 0.4.
 - You get a notification when someone else presses the emergency stop.
 - A robot that was online before shows since when it is offline and what to check, instead of the install steps.
 - The old "Video quality" is gone. "High" never had an effect, because the robot kept to its own lower limit.

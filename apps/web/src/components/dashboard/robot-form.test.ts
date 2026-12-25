@@ -52,6 +52,7 @@ describe('robot form', () => {
       sendCameras: 'ONE' as const,
       activeCameraId: 'rear',
       pictures: { rear: 'SHARP' as const },
+      efficiencyMode: true,
     };
     expect(updateFromForm(form, robot, 0).stream).toEqual(stream);
 
@@ -60,6 +61,15 @@ describe('robot form', () => {
     expect(updateFromForm(formFromRobot(saved), saved, 0).stream).toEqual({});
     const all = updateFromForm({ ...formFromRobot(saved), onlyCamera: '' }, saved, 0);
     expect(all.stream).toMatchObject({ sendCameras: 'ALL', pictures: { rear: 'SHARP' } });
+  });
+
+  it('has the efficiency mode on until the owner turns it off', () => {
+    expect(formFromRobot(robot).efficiencyMode).toBe(true);
+    const { stream } = updateFromForm({ ...formFromRobot(robot), efficiencyMode: false }, robot, 0);
+    expect(stream).toMatchObject({ efficiencyMode: false });
+    const saved = createRobotManaged({ metadata: { stream: { efficiencyMode: false } } });
+    expect(formFromRobot(saved).efficiencyMode).toBe(false);
+    expect(updateFromForm(formFromRobot(saved), saved, 0).stream).toEqual({});
   });
 
   it('turns driving off and on', () => {

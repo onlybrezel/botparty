@@ -375,6 +375,7 @@ export class RobotAccessService implements OnModuleDestroy {
       activeCameraId: activeCameraId || undefined,
       sendCameras: stream.sendCameras,
       pictures: stream.pictures,
+      efficiencyMode: stream.efficiencyMode,
       cameras: cameras?.length ? cameras : undefined,
     };
   }

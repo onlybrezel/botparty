@@ -17,6 +17,7 @@ const streamSchema = z.object({
   cameras: z.array(streamCameraSchema).max(16).optional(),
   sendCameras: z.enum(['ALL', 'ONE']).optional(),
   pictures: cameraPicturesSchema.optional(),
+  efficiencyMode: z.boolean().optional(),
 });
 
 const authSchema = z.object({

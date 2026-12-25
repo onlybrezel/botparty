@@ -20,6 +20,8 @@ export type RobotForm = {
   onlyCamera: string;
   /** By camera id. A missing one uses the settings on the robot. */
   pictures: Record<string, CameraPicture>;
+  /** The video pauses while nobody is watching. */
+  efficiencyMode: boolean;
 };
 
 export type FormErrors = Partial<Record<keyof RobotForm, string>>;
@@ -38,7 +40,14 @@ export const GO_LIVE_STEPS: ReadonlyArray<{ id: GoLiveStepId; label: string; mis
   { id: 'emergencyStopTested', label: 'Emergency stop tested', missing: 'emergency stop' },
 ];
 
-export const ADVANCED_FIELDS: ReadonlyArray<keyof RobotForm> = ['slug', 'tags', 'queueMode', 'onlyCamera', 'pictures'];
+export const ADVANCED_FIELDS: ReadonlyArray<keyof RobotForm> = [
+  'slug',
+  'tags',
+  'queueMode',
+  'onlyCamera',
+  'pictures',
+  'efficiencyMode',
+];
 
 const MIN_TURN_SECONDS = LIMITS.MIN_TURN_TIME_MS / 1000;
 const MAX_TURN_SECONDS = LIMITS.MAX_TURN_TIME_MS / 1000;
@@ -59,6 +68,7 @@ const API_FIELDS: Record<string, keyof RobotForm> = {
   stream: 'pictures',
   'stream.sendCameras': 'onlyCamera',
   'stream.activeCameraId': 'onlyCamera',
+  'stream.efficiencyMode': 'efficiencyMode',
 };
 
 export function formFieldFromApi(field: string | null): keyof RobotForm | null {
@@ -91,22 +101,25 @@ export function entryFields(
   }
 }
 
-function videoOf(robot: OwnerRobot): Pick<RobotForm, 'onlyCamera' | 'pictures'> {
+function videoOf(robot: OwnerRobot): Pick<RobotForm, 'onlyCamera' | 'pictures' | 'efficiencyMode'> {
   const stream = robot.metadata?.stream;
   return {
     onlyCamera: stream?.sendCameras === 'ONE' ? (stream.activeCameraId ?? '') : '',
     pictures: stream?.pictures ?? {},
+    efficiencyMode: stream?.efficiencyMode ?? true,
   };
 }
 
 function videoUpdate(form: RobotForm, robot: OwnerRobot): NonNullable<RobotUpdate['stream']> {
-  const { onlyCamera, pictures } = form;
+  const { onlyCamera, pictures, efficiencyMode } = form;
   // The limit from before each camera had its own picture. Nothing shows it any more.
   const oldLimit = robot.metadata?.stream?.targetBitrateKbps ? { targetBitrateKbps: null } : {};
-  if (JSON.stringify({ onlyCamera, pictures }) === JSON.stringify(videoOf(robot))) return oldLimit;
+  const video = JSON.stringify({ onlyCamera, pictures, efficiencyMode });
+  if (video === JSON.stringify(videoOf(robot))) return oldLimit;
   return {
     ...oldLimit,
     pictures,
+    efficiencyMode,
     ...(onlyCamera ? { sendCameras: 'ONE', activeCameraId: onlyCamera } : { sendCameras: 'ALL' }),
   };
 }

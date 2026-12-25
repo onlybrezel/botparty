@@ -50,6 +50,15 @@ describe('video settings', () => {
     expect(screen.getByText(/nobody is watching/)).toBeInTheDocument();
   });
 
+  it('turns the efficiency mode off', () => {
+    const onChange = show([front]);
+    const box = screen.getByRole('checkbox', { name: 'Efficiency mode' });
+    expect(box).toBeChecked();
+    expect(box).toHaveAccessibleDescription(/one minute after the last viewer/);
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenCalledWith({ efficiencyMode: false });
+  });
+
   it('warns before two large pictures are saved', () => {
     show([front, rear], { pictures: { front: 'SHARP', rear: 'BALANCED' } });
     expect(screen.getByRole('status')).toHaveTextContent(/do not fit through one USB connection/);

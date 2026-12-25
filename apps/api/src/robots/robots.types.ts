@@ -21,6 +21,7 @@ export interface RobotStreamPolicy {
   activeCameraId?: string | undefined;
   sendCameras?: 'ALL' | 'ONE' | undefined;
   pictures?: Record<string, CameraPicture> | undefined;
+  efficiencyMode?: boolean | undefined;
   cameras?: RobotStreamCameraDescriptor[] | undefined;
 }
 

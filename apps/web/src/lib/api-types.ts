@@ -35,6 +35,7 @@ export interface RobotManaged extends RobotPublic {
       targetBitrateKbps?: number | null;
       sendCameras?: 'ALL' | 'ONE';
       pictures?: Record<string, CameraPicture>;
+      efficiencyMode?: boolean;
       activeCameraId?: string;
       cameras?: RobotStreamCameraConfig[];
     };

@@ -31,6 +31,7 @@ export type RobotUpdate = {
     activeCameraId?: string;
     sendCameras?: 'ALL' | 'ONE';
     pictures?: Record<string, CameraPicture>;
+    efficiencyMode?: boolean;
     cameras?: RobotStreamCameraConfig[];
   };
 };
