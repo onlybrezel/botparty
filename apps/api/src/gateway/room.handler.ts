@@ -28,8 +28,8 @@ type RoomRobotsPort = Pick<
 
 export interface RoomHandlerContext {
   getRestriction(robotId: string, userId: string, ip?: string): Promise<Restriction | null>;
-  /** Emergency stop, recording and current turn for the join reply */
-  roomState(robotId: string): Promise<Record<string, unknown>>;
+  /** Loads what the join reply needs. The result reads status, emergency stop, recording and turn of that moment. */
+  roomState(robotId: string): Promise<() => Record<string, unknown>>;
   /** The last connection of a user left the room */
   userLeft(robotId: string, userId: string): void;
 }
@@ -59,8 +59,12 @@ export class RoomHandler {
       return;
     }
 
+    if (!user && parsed.signedIn) {
+      this.sendError(client, 'Invalid session token');
+      return;
+    }
     if (!user && !this.runtime.guestSockets.canJoin(client)) {
-      this.sendError(client, 'Guest connection limit reached for this IP');
+      this.sendError(client, 'Too many guests from this network. Sign in to enter.');
       return;
     }
 
@@ -85,7 +89,6 @@ export class RoomHandler {
       return;
     }
 
-    const state = await this.ctx.roomState(robotId);
     // The connection may have closed, or joined another room, while we were checking.
     if (!this.runtime.clients.has(client.id) || client.watchingRobotId) return;
 
@@ -126,7 +129,10 @@ export class RoomHandler {
       client.send(JSON.stringify({ event: WS_EVENTS.MOD_TIMEOUT, data: { ...restriction, userId } }));
     }
 
-    return {
+    // Read last and sent at once: this client already gets the news of the room, and nothing older may follow it.
+    const state = await this.ctx.roomState(robotId);
+    if (client.watchingRobotId !== robotId) return;
+    client.send(JSON.stringify({
       event: WS_EVENTS.ROOM_JOIN,
       data: {
         ok: true,
@@ -134,9 +140,9 @@ export class RoomHandler {
         protocolVersion: WS_PROTOCOL_VERSION,
         minProtocolVersion: WS_MIN_SUPPORTED_PROTOCOL_VERSION,
         clientProtocolVersion: parsed.protocolVersion,
-        ...state,
+        ...state(),
       },
-    };
+    }));
   }
 
   /** Sends away everyone who may no longer be here and returns the users among them. */

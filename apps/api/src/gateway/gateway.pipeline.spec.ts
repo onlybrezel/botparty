@@ -171,7 +171,7 @@ async function start(savedValues: Record<string, string> = {}) {
     resolveGuestActorId: (id?: string) => (id ? `guest:${id}` : null),
     validateRoomAccess: jest.fn().mockResolvedValue(true),
     validateRobotAuth: jest.fn().mockResolvedValue(true),
-    getRecentChatMessages: async () => [{ userId: 'old', username: 'old', content: 'earlier', timestamp: 1 }],
+    getRecentChatMessages: jest.fn().mockResolvedValue([{ userId: 'old', username: 'old', content: 'earlier', timestamp: 1 }]),
     appendChatMessage: async () => undefined,
     updateStatus: jest.fn().mockResolvedValue(undefined),
     touchHeartbeat: async () => undefined,
@@ -357,21 +357,46 @@ describe('Gateway over real WebSocket connections', () => {
       await watcher.next('presence:leave', { userId: 'alice' });
     });
 
-    it('lets guests watch, up to a limit per address', async () => {
-      for (let count = 0; count < 10; count += 1) {
+    it('lets a school class of guests watch, up to a limit per address', async () => {
+      for (let count = 0; count < 150; count += 1) {
         const guest = await server.visit(null);
         const answer = await waitFor(
           () => guest.messages.find(({ event }) => event === 'room:join' || event === 'error'),
           () => 'an answer',
         );
         if (answer.event === 'error') {
-          expect(answer.data).toEqual({ message: 'Guest connection limit reached for this IP' });
-          expect(count).toBeGreaterThan(0);
+          expect(answer.data).toEqual({ message: 'Too many guests from this network. Sign in to enter.' });
+          expect(count).toBeGreaterThan(30);
           await server.join(null, '198.51.100.9');
           return;
         }
       }
       throw new Error('No limit');
+    });
+
+    it('does not turn a signed-in page into a guest', async () => {
+      const viewer = await server.connect({ Origin: ORIGIN });
+      viewer.send('room:join', { robotId: ROBOT_ID, signedIn: true, guestSessionId: 'page-guest' });
+      await viewer.next('error', { message: 'Invalid session token' });
+      expect(viewer.all('room:join')).toEqual([]);
+      expect(server.live.isInRoom(ROBOT_ID, 'guest:page-guest')).toBe(false);
+    });
+
+    it('never answers a join with an older state than the room already sent', async () => {
+      const robot = await server.connectRobot();
+      const owner = await server.join('owner');
+      let release: (messages: []) => void = () => undefined;
+      server.robots.getRecentChatMessages.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+      const viewer = await server.visit('alice');
+      await owner.next('presence:join', { userId: 'alice' });
+
+      owner.send('control:emergency-stop', { robotId: ROBOT_ID });
+      await robot.next('control:emergency-stop');
+      await viewer.next('robot:emergency-stopped');
+      release([]);
+
+      const reply = await viewer.next('room:join');
+      expect(reply['emergencyStop']).toMatchObject({ by: 'owner' });
     });
 
     it('refuses foreign pages, bad sessions, closed rooms and malformed requests', async () => {
@@ -418,7 +443,6 @@ describe('Gateway over real WebSocket connections', () => {
   describe('driving', () => {
     it('passes commands of the driver to the robot, more of them than the HTTP limit allows', async () => {
       const { robotSocket, driver } = await server.drive('alice');
-      const watcher = await server.join('watcher');
 
       driver.send('control:command', command('forward', { commandId: COMMAND_ID, buttonId: null, value: null }));
       await robotSocket.next('control:command', { commandId: COMMAND_ID });
@@ -431,7 +455,6 @@ describe('Gateway over real WebSocket connections', () => {
         timestamp: expect.any(Number),
         metadata: expect.objectContaining({ robotId: ROBOT_ID, source: 'gateway' }),
       });
-      await watcher.next('crowd:input', { username: 'alice', command: 'forward' });
       expect(driver.all('error')).toEqual([]);
 
       robotSocket.send('control:ack', { commandId: COMMAND_ID, status: 'ACK' });
@@ -455,6 +478,28 @@ describe('Gateway over real WebSocket connections', () => {
       expect(robotSocket.commands()).toEqual([]);
       expect(robotSocket.all('control:emergency-stop')).toEqual([]);
       expect(server.live.currentDriver(ROBOT_ID)).toBe('alice');
+    });
+
+    it('lets a lone driver go on in the same session until someone waits', async () => {
+      server.robot.maxTurnTime = 250;
+      const { robotSocket, driver } = await server.drive('alice');
+      const starts = await waitFor(
+        () => driver.all('queue:turn-start').length >= 3 && driver.all('queue:turn-start'),
+        () => 'three starts',
+      );
+      expect(new Set(starts.map(({ sessionId }) => sessionId)).size).toBe(1);
+      expect(Number(starts[2]?.['expiresAt'])).toBeGreaterThan(Number(starts[0]?.['expiresAt']));
+      expect(driver.all('session:start')).toHaveLength(1);
+      expect(driver.all('queue:turn-end')).toEqual([]);
+      driver.send('control:command', command('forward'));
+      await robotSocket.next('control:command', { command: 'forward' });
+
+      const next = await server.join('bob');
+      await server.enqueue('bob');
+      await driver.next('queue:turn-end', { userId: 'alice', reason: 'timeout' });
+      await next.next('queue:turn-start', { userId: 'bob' });
+      expect(server.sessions.end).toHaveBeenCalledTimes(1);
+      expect(server.sessions.end).toHaveBeenCalledWith('session-1', expect.objectContaining({ totalCommands: 1 }));
     });
 
     it('stops the robot at once when the driver disconnects', async () => {
@@ -790,6 +835,28 @@ describe('Gateway over real WebSocket connections', () => {
     expect((await later.next('room:join'))['recording']).toBe(true);
     server.live.setRecording(ROBOT_ID, false);
     await viewer.next('robot:recording', { robotId: ROBOT_ID, active: false });
+  });
+
+  it('announces an update, and repeats the same notice when the server stops', async () => {
+    const viewer = await server.join('alice');
+    const robot = await server.connectRobot();
+    const data = { message: 'Back soon', reason: 'update', retryAfterMs: 25_000 };
+    await server.redis.publish('ws:system:shutdown', JSON.stringify({ event: 'server:shutdown', data }));
+    await viewer.next('server:shutdown', data);
+    await robot.next('server:shutdown', data);
+    expect(viewer.closed).toBeNull();
+
+    await server.app.get(BotGateway).beforeApplicationShutdown('SIGTERM');
+    await waitFor(() => viewer.closed, () => 'close');
+    expect(viewer.all('server:shutdown')).toEqual([data, data]);
+  });
+
+  it('tells the rooms when messages of a person were removed', async () => {
+    const viewer = await server.join('alice');
+    server.live.chatRemoved('mallory', ROBOT_ID);
+    server.live.chatRemoved('trudy');
+    await viewer.next('chat:removed', { userId: 'mallory' });
+    await viewer.next('chat:removed', { userId: 'trudy' });
   });
 
   it('announces a shutdown', async () => {

@@ -6,6 +6,7 @@ import type { QueueService } from '../queue/queue.service';
 import type { RobotsService } from '../robots/robots.service';
 import type { SessionsService } from '../sessions/sessions.service';
 import type { ActiveTurn, TurnEndReason } from './gateway-types';
+import type { Restriction } from './live-robots';
 
 const ABSENT_LIMIT_MS = 10_000;
 // After a server start everybody needs a moment to reconnect.
@@ -16,12 +17,13 @@ export interface TurnHandlerContext {
   isRobotConnected(robotId: string): boolean;
   isStopped(robotId: string): boolean;
   isInRoom(robotId: string, userId: string): boolean;
+  getRestriction(robotId: string, userId: string): Promise<Restriction | null>;
   viewerCount(robotId: string): number;
   broadcastToRoom(robotId: string, event: string, data: unknown): void;
   sendRobotStop(robotId: string, reason: string): void;
 }
 
-type TurnRobots = Pick<RobotsService, 'findById' | 'updateStatus'>;
+type TurnRobots = Pick<RobotsService, 'findById' | 'getAccessPolicy' | 'updateStatus'>;
 type TurnSessions = Pick<SessionsService, 'create' | 'end' | 'findActiveForTurnRecovery'>;
 type TurnQueue = Pick<QueueService, 'getQueue' | 'leave' | 'listQueuedRobotIds'>;
 type TurnNotifications = Pick<NotificationsService, 'publishSafely'>;
@@ -143,22 +145,54 @@ export class TurnHandler {
       peakViewers: this.ctx.viewerCount(robotId),
     };
     this.ctx.turns.set(robotId, turn);
-    this.timers.set(
-      robotId,
-      setTimeout(() => void this.finish(robotId, 'timeout'), turn.expiresAt - Date.now()),
-    );
+    this.startTimer(robotId, turn);
 
-    const start = {
+    const start = this.startMessage(turn, robot);
+    this.ctx.broadcastToRoom(robotId, WS_EVENTS.SESSION_START, start);
+    this.ctx.broadcastToRoom(robotId, WS_EVENTS.QUEUE_TURN_START, start);
+    this.notify(robot, turn, (await this.queueService.getQueue(robotId))[1]?.userId);
+    await this.setStatus(robotId, 'BUSY');
+  }
+
+  private startTimer(robotId: string, turn: ActiveTurn) {
+    this.timers.set(robotId, setTimeout(() => void this.timeUp(robotId, turn), turn.expiresAt - Date.now()));
+  }
+
+  private startMessage(turn: ActiveTurn, robot: TurnRobot) {
+    return {
       sessionId: turn.sessionId,
       userId: turn.userId,
       username: turn.username,
       expiresAt: turn.expiresAt,
       durationMs: robot.maxTurnTime,
     };
-    this.ctx.broadcastToRoom(robotId, WS_EVENTS.SESSION_START, start);
-    this.ctx.broadcastToRoom(robotId, WS_EVENTS.QUEUE_TURN_START, start);
-    this.notify(robot, turn, (await this.queueService.getQueue(robotId))[1]?.userId);
-    await this.setStatus(robotId, 'BUSY');
+  }
+
+  /** While nobody else waits, the driver keeps going in the same session. */
+  private async timeUp(robotId: string, turn: ActiveTurn): Promise<void> {
+    const robot = await this.robotToGoOnWith(robotId, turn.userId).catch((error: unknown) => {
+      this.logger.warn(`Turn of robot ${robotId} not extended: ${(error as Error).message}`);
+      return null;
+    });
+    // Ended while this was being checked.
+    if (this.ctx.turns.get(robotId) !== turn) return;
+    if (!robot || !this.canDrive(robotId, robot) || !this.ctx.isInRoom(robotId, turn.userId)) {
+      await this.finish(robotId, 'timeout');
+      return;
+    }
+    turn.expiresAt = Date.now() + robot.maxTurnTime;
+    turn.peakViewers = Math.max(turn.peakViewers, this.ctx.viewerCount(robotId));
+    this.startTimer(robotId, turn);
+    this.ctx.broadcastToRoom(robotId, WS_EVENTS.QUEUE_TURN_START, this.startMessage(turn, robot));
+  }
+
+  private async robotToGoOnWith(robotId: string, driverId: string): Promise<TurnRobot | null> {
+    const robot = await this.robotsService.findById(robotId);
+    const { control } = await this.robotsService.getAccessPolicy(robotId);
+    if (control === 'DISABLED' && robot.ownerId !== driverId) return null;
+    if (await this.ctx.getRestriction(robotId, driverId)) return null;
+    const queue = await this.queueService.getQueue(robotId);
+    return queue.length === 1 && queue[0]?.userId === driverId ? robot : null;
   }
 
   private canDrive(robotId: string, robot: Pick<TurnRobot, 'queueMode' | 'status'>) {

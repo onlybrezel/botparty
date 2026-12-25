@@ -11,7 +11,6 @@ const BUTTON_ID = '3d594650-3436-4ba4-902f-1f83eac34c0c';
 describe('ControlHandler', () => {
   function buildHandler() {
     const ctx = {
-      broadcastToRoom: jest.fn(),
       getOpenRobotClient: jest.fn(),
       buildCommandMetadata: jest.fn().mockReturnValue({ source: 'viewer' }),
       consumeControlCooldown: jest.fn().mockReturnValue(true),
@@ -170,7 +169,7 @@ describe('ControlHandler', () => {
       ended.ctx.currentDriver.mockReturnValueOnce('user-1').mockReturnValue(null);
       await ended.handler.handle(createClient(), payload());
       expect(robotClient.send).not.toHaveBeenCalled();
-      expect(ended.ctx.broadcastToRoom).not.toHaveBeenCalled();
+      expect(ended.ctx.commandSent).not.toHaveBeenCalled();
 
       const overtaken = buildHandler();
       overtaken.ctx.getOpenRobotClient.mockReturnValue(robotClient);
@@ -251,7 +250,7 @@ describe('ControlHandler', () => {
       restricted.ctx.getRestriction.mockResolvedValue({ action: 'TIMEOUT' });
       const restrictedClient = createClient();
       await restricted.handler.handle(restrictedClient, payload());
-      expect(restricted.ctx.broadcastToRoom).not.toHaveBeenCalled();
+      expect(restricted.ctx.commandSent).not.toHaveBeenCalled();
       expect(restrictedClient.send).toHaveBeenCalledWith(
         JSON.stringify({
           event: WS_EVENTS.ERROR,
@@ -272,7 +271,7 @@ describe('ControlHandler', () => {
       coolingDown.ctx.consumeControlCooldown.mockReturnValue(false);
       const coolingClient = createClient();
       await coolingDown.handler.handle(coolingClient, payload());
-      expect(coolingDown.ctx.broadcastToRoom).not.toHaveBeenCalled();
+      expect(coolingDown.ctx.commandSent).not.toHaveBeenCalled();
     });
 
     it('passes the position of a pad on and gives its values room to arrive close together', async () => {
@@ -303,7 +302,7 @@ describe('ControlHandler', () => {
 
       await handler.handle(createClient(), payload());
 
-      expect(ctx.broadcastToRoom).toHaveBeenCalled();
+      expect(ctx.commandSent).toHaveBeenCalled();
     });
   });
 
@@ -357,12 +356,7 @@ describe('ControlHandler', () => {
       await handler.handle(client, payload());
 
       expect(walletService.runSerializable).not.toHaveBeenCalled();
-      expect(ctx.broadcastToRoom).toHaveBeenCalledWith(
-        ROBOT_ID,
-        WS_EVENTS.CROWD_INPUT,
-        expect.objectContaining({ costCredits: 20 }),
-        client.id,
-      );
+      expect(ctx.commandSent).toHaveBeenCalledWith(ROBOT_ID);
     });
 
     it('returns duplicate, insufficient-funds, and generic reservation failures safely', async () => {
@@ -604,6 +598,20 @@ describe('ControlHandler', () => {
     });
   });
 
+  it('goes on with the next stale reservation when one cannot be refunded', async () => {
+    const { handler, walletService, tx } = buildHandler();
+    walletService.listStaleReservedControlIds.mockResolvedValue(['broken', COMMAND_ID]);
+    walletService.runSerializable.mockRejectedValueOnce(new Error('offline'));
+    tx.controlCommand.findUnique.mockResolvedValue(null);
+
+    await expect(handler.reconcilePendingCommands()).resolves.toBeUndefined();
+
+    expect(walletService.runSerializable).toHaveBeenCalledTimes(2);
+    const olderThan = walletService.listStaleReservedControlIds.mock.calls[0]?.[0] as Date;
+    expect(Date.now() - olderThan.getTime()).toBeGreaterThanOrEqual(30_000);
+    handler.shutdown();
+  });
+
   describe('command authorization matrix', () => {
     async function authorize(
       built: ReturnType<typeof buildHandler>,
@@ -718,7 +726,7 @@ describe('ControlHandler', () => {
     });
   });
 
-  it('echoes the command to the room and forwards it with the button', async () => {
+  it('forwards the command with the button', async () => {
     const { handler, ctx } = buildHandler();
     const client = createClient();
     const robotClient = { send: jest.fn() };
@@ -727,18 +735,6 @@ describe('ControlHandler', () => {
 
     await handler.handle(client, payload());
 
-    expect(ctx.broadcastToRoom).toHaveBeenCalledWith(
-      ROBOT_ID,
-      WS_EVENTS.CROWD_INPUT,
-      {
-        userId: 'user-1',
-        username: 'alpha',
-        command: 'forward',
-        commandId: COMMAND_ID,
-        costCredits: 0,
-      },
-      'viewer-1',
-    );
     expect(robotClient.send).toHaveBeenCalledWith(JSON.stringify({
       event: WS_EVENTS.CONTROL_COMMAND,
       data: {

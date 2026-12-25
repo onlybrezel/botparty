@@ -7,6 +7,8 @@ export const roomJoinSchema = z.object({
   protocolVersion: z.number().int().min(WS_MIN_SUPPORTED_PROTOCOL_VERSION).max(1024).default(WS_MIN_SUPPORTED_PROTOCOL_VERSION),
   roomAccessToken: z.string().min(1).max(1024).nullish(),
   guestSessionId: z.string().max(64).nullish(),
+  /** The page believes it is signed in and must not become a guest unnoticed. */
+  signedIn: z.boolean().nullish(),
 });
 
 export const robotClaimSchema = z.object({

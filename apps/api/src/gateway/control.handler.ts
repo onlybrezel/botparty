@@ -13,7 +13,6 @@ import { randomUUID } from 'crypto';
 import type { FeatureFlagsService } from '../common/feature-flags.service';
 
 export interface ControlHandlerContext {
-  broadcastToRoom(robotId: string, event: string, data: unknown, excludeClientId?: string): void;
   getOpenRobotClient(robotId: string): WsClient | undefined;
   buildCommandMetadata(client: WsClient, robotId: string, ownerId?: string | null): CommandMetadata;
   consumeControlCooldown(client: WsClient, robotId: string, command: string, cooldownMs: number): boolean;
@@ -68,6 +67,9 @@ interface ControlWalletPort {
 }
 
 const incomingControlSchema = controlCommandSchema.extend({ robotId: z.string().uuid() });
+
+// Well above the 3 seconds a robot has to confirm a command.
+const STALE_COMMAND_MS = 30_000;
 
 export class ControlHandler {
   private readonly logger = new Logger(ControlHandler.name);
@@ -260,13 +262,6 @@ export class ControlHandler {
       return;
     }
 
-    this.ctx.broadcastToRoom(
-      data.robotId,
-      WS_EVENTS.CROWD_INPUT,
-      { userId: client.userId, username: client.username, command, commandId: data.commandId, costCredits: cost },
-      client.id,
-    );
-
     try {
       robotClient.send(JSON.stringify({
         event: WS_EVENTS.CONTROL_COMMAND,
@@ -358,9 +353,16 @@ export class ControlHandler {
     }));
   }
 
+  /** Refunds paid commands that were neither confirmed nor refunded, for example after a restart. */
   async reconcilePendingCommands(): Promise<void> {
-    const staleIds = await this.walletService.listStaleReservedControlIds(new Date(Date.now() - 5_000));
-    for (const commandId of staleIds) await this.compensate(commandId, 'PROCESS_RECOVERY');
+    const staleIds = await this.walletService.listStaleReservedControlIds(new Date(Date.now() - STALE_COMMAND_MS));
+    for (const commandId of staleIds) {
+      try {
+        await this.compensate(commandId, 'PROCESS_RECOVERY');
+      } catch (error) {
+        this.logger.error(`Failed to refund control command ${commandId}: ${(error as Error).message}`);
+      }
+    }
   }
 
   shutdown() {

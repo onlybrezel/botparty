@@ -19,6 +19,7 @@ const WS_AUTH_REVALIDATE_INTERVAL_MS = 120_000;
 // A connection that does not answer within one interval is closed.
 const PING_INTERVAL_MS = 10_000;
 const VIEWER_COUNT_TTL_SEC = 90;
+const ANNOUNCEMENT_VALID_MS = 10 * 60_000;
 
 type GatewayConnectionRequest = {
   headers?: { cookie?: string; origin?: string; 'x-forwarded-for'?: string };
@@ -39,6 +40,7 @@ export class GatewayRuntimeSupport {
   private authRevalidationInFlight = false;
   private lastRedisWarningAt = 0;
   private shuttingDown = false;
+  private announced: { notice: Record<string, unknown>; at: number } | null = null;
 
   constructor(
     private readonly redis: RedisService,
@@ -195,6 +197,27 @@ export class GatewayRuntimeSupport {
     }
   }
 
+  /** An update is about to start. The connections stay open until the server really stops. */
+  announceShutdown(notice: Record<string, unknown>) {
+    this.announced = { notice, at: Date.now() };
+    this.sendToAll({ event: WS_EVENTS.SERVER_SHUTDOWN, data: notice });
+  }
+
+  private sendToAll(message: unknown) {
+    const payload = JSON.stringify(message);
+    for (const client of this.clients.values()) {
+      if (client.readyState !== WebSocket.OPEN) {
+        continue;
+      }
+
+      try {
+        client.send(payload);
+      } catch (error) {
+        this.logger.debug(`Failed to notify WebSocket ${client.id} during shutdown: ${String(error)}`);
+      }
+    }
+  }
+
   async beforeApplicationShutdown(signal?: string) {
     if (this.shuttingDown) {
       return;
@@ -210,28 +233,10 @@ export class GatewayRuntimeSupport {
 
     this.logger.warn(`WebSocket gateway shutting down${signal ? ` (${signal})` : ''}`);
 
-    const payload = JSON.stringify({
-      event: WS_EVENTS.SERVER_SHUTDOWN,
-      data: {
-        message,
-        reason,
-        retryAfterMs,
-        signal: signal ?? null,
-        ts: Date.now(),
-      },
-    });
-
-    for (const client of this.clients.values()) {
-      if (client.readyState !== WebSocket.OPEN) {
-        continue;
-      }
-
-      try {
-        client.send(payload);
-      } catch (error) {
-        this.logger.debug(`Failed to notify WebSocket ${client.id} during shutdown: ${String(error)}`);
-      }
-    }
+    const own = { message, reason, retryAfterMs, signal: signal ?? null, ts: Date.now() };
+    // The announced pause fits the update, the usual one would be too short.
+    const announced = this.announced && Date.now() - this.announced.at < ANNOUNCEMENT_VALID_MS;
+    this.sendToAll({ event: WS_EVENTS.SERVER_SHUTDOWN, data: announced ? this.announced?.notice : own });
 
     await new Promise((resolve) => setTimeout(resolve, 150));
 

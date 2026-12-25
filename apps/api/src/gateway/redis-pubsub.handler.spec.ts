@@ -31,6 +31,7 @@ describe('RedisPubSubHandler', () => {
       broadcastToRoom: jest.fn(),
       enforceModerationEvent: jest.fn().mockResolvedValue(undefined),
       buildModerationSystemMessage: jest.fn().mockReturnValue(null),
+      announceShutdown: jest.fn(),
     };
     handler = new RedisPubSubHandler(redis, queueService, ctx);
   });
@@ -45,6 +46,7 @@ describe('RedisPubSubHandler', () => {
     expect(duplicateClient.psubscribe).toHaveBeenCalledWith(
       'queue:*',
       'ws:moderation:*',
+      'ws:system:shutdown',
     );
 
     await handler.stop();
@@ -81,6 +83,13 @@ describe('RedisPubSubHandler', () => {
       WS_EVENTS.CHAT_SYSTEM,
       expect.objectContaining({ message: 'pilot was timed out.' }),
     );
+  });
+
+  it('passes on the announcement of an update', async () => {
+    const data = { message: 'Back soon', reason: 'update', retryAfterMs: 25_000 };
+    await handler.handlePublishedMessage('ws:system:shutdown', JSON.stringify({ event: 'server:shutdown', data }));
+    await handler.handlePublishedMessage('ws:system:shutdown', 'not json');
+    expect(ctx.announceShutdown.mock.calls).toEqual([[data]]);
   });
 
   it('ignores malformed moderation events', async () => {
