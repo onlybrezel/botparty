@@ -19,6 +19,8 @@ import type {
 } from '../schemas/index.js';
 import type { Role, RobotVisibility, RobotAccessMode, QueueMode, RobotStatus, ControlButtonAccess, TransactionType } from '../constants/index.js';
 
+export * from './admin.js';
+
 // ─── Auth ────────────────────────────────────────────
 export type LoginInput = z.infer<typeof loginSchema>;
 export type RegisterInput = z.infer<typeof registerSchema>;
