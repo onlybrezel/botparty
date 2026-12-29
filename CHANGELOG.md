@@ -68,6 +68,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 - A pause between chat messages, from 5 to 60 seconds.
 - Buttons can be copied from another of your robots.
 - Under **Who can enter**, "Only people I add" has an invite link. Whoever opens it and signs in is added to the list. People you add by name get a notification. When you remove someone, the link changes.
+- A robot you make private is gone from the start page at once. Before, it could stay there for up to five seconds.
 - When you close a room with people in it, the page says who is there and asks whether signed-in people may stay.
 - The picture of a robot for invited people is only shown to them.
 
@@ -117,6 +118,8 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 
 ### For developers
 
+- `./check.sh` runs only what changed since it last passed, and `./check.sh --full` takes about half the time. Firefox and WebKit run the tests that depend on the browser, Chromium runs all of them.
+- Tests are no longer copied into the images.
 - `./check.sh` replaces the GitHub workflows and the PowerShell runner.
 
 ### Added

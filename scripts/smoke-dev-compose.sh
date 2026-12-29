@@ -21,6 +21,9 @@ export API_SOURCE_DIR="${SOURCE_DIR}/api"
 export WEB_SOURCE_DIR="${SOURCE_DIR}/web"
 
 cleanup() {
+  local code=$?
+  trap '' INT TERM
+  ((code == 0)) || "${COMPOSE[@]}" logs --no-color --timestamps --tail 60 api web >&2 || true
   if ! "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1; then
     echo "Warning: failed to remove ${PROJECT} after the smoke test." >&2
   fi
@@ -134,8 +137,8 @@ wait_for_health web
 
 api_port="$("${COMPOSE[@]}" port api 4000 | awk -F: 'END { print $NF }')"
 web_port="$("${COMPOSE[@]}" port web 3000 | awk -F: 'END { print $NF }')"
-curl --fail --silent --show-error "http://127.0.0.1:${api_port}/api/v1/health/live" >/dev/null
-curl --fail --silent --show-error "http://127.0.0.1:${web_port}/" >/dev/null
+curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors "http://127.0.0.1:${api_port}/api/v1/health/live" >/dev/null
+curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors "http://127.0.0.1:${web_port}/" >/dev/null
 
 api_mounts="$(docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "${PROJECT}-api-1")"
 web_mounts="$(docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "${PROJECT}-web-1")"

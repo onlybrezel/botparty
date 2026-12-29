@@ -24,5 +24,15 @@ docker/secrets/*
 data
 .local-ci-tmp
 
-AUDIT.md
 assets
+
+# Tests are not part of the images, and changing one does not build them again.
+**/*.spec.ts
+**/*.test.ts
+**/*.test.tsx
+apps/web/tests
+apps/web/src/test
+apps/web/playwright.config.ts
+apps/web/vitest.config.mts
+apps/web/performance-budgets.json
+**/.lighthouseci

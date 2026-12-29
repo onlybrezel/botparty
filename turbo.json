@@ -1,63 +1,83 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": [".env"],
   "globalEnv": [
     "NODE_ENV",
     "PUBLIC_DEPLOYMENT",
-    "NEXT_PUBLIC_APP_URL",
-    "NEXT_PUBLIC_API_URL",
-    "NEXT_PUBLIC_WS_URL",
-    "NEXT_PUBLIC_LIVEKIT_URL",
-    "NEXT_PUBLIC_LEGAL_OPERATOR_NAME",
-    "NEXT_PUBLIC_LEGAL_OPERATOR_EMAIL",
-    "NEXT_PUBLIC_LEGAL_OPERATOR_ADDRESS",
-    "NEXT_PUBLIC_LEGAL_OPERATOR_COUNTRY",
-    "NEXT_PUBLIC_LEGAL_GOVERNING_LAW",
-    "NEXT_PUBLIC_LEGAL_VAT_ID",
-    "NEXT_PUBLIC_LEGAL_COMMERCIAL_REGISTER",
-    "NEXT_PUBLIC_LEGAL_SUPPORT_URL",
-    "NEXT_PUBLIC_IMAGE_REMOTE_HOSTS",
-    "NEXT_PUBLIC_FEATURE_RECORDING",
-    "NEXT_PUBLIC_FEATURE_BILLING",
-    "NEXT_PUBLIC_FEATURE_DONATIONS",
-    "NEXT_PUBLIC_FEATURE_PAYOUTS",
-    "NEXT_PUBLIC_FEATURE_PAID_CONTROLS"
+    "NEXT_PUBLIC_*"
   ],
   "tasks": {
+    "db:generate": {
+      "inputs": ["prisma/schema.prisma", "prisma.config.ts", "package.json"],
+      "outputs": ["generated/**"]
+    },
     "build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^db:generate", "^build"],
       "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+    },
+    "lint": {
+      "dependsOn": ["^db:generate", "^build"]
+    },
+    "typecheck": {
+      "dependsOn": ["db:generate", "^db:generate", "^build"]
+    },
+    "test": {
+      "dependsOn": ["^db:generate", "^build"],
+      "inputs": ["$TURBO_DEFAULT$", "!tests/**"]
     },
     "dev": {
       "cache": false,
       "persistent": true
     },
-    "lint": {
-      "dependsOn": ["^build"]
-    },
-    "typecheck": {
-      "dependsOn": ["^build"]
-    },
-    "test": {
-      "dependsOn": ["^build"],
-      "cache": false
-    },
-    "test:coverage": {
-      "dependsOn": ["^build"],
-      "cache": false,
-      "outputs": ["coverage/**"]
-    },
     "clean": {
-      "cache": false
-    },
-    "db:generate": {
-      "cache": false
-    },
-    "db:push": {
       "cache": false
     },
     "db:migrate": {
       "cache": false
+    },
+
+    "//#test:openapi": {
+      "dependsOn": ["@botparty/api#build"],
+      "inputs": ["docs/openapi.json", "scripts/test-openapi.sh"]
+    },
+    "//#test:setup": {
+      "inputs": [
+        "setup-env.sh", ".env.example", "docker-compose.yml", "docker-compose.dev.yml",
+        "scripts/env.sh", "scripts/fixtures/**", "scripts/test-setup.sh"
+      ],
+      "passThroughEnv": ["DOCKER_*"]
+    },
+    "//#test:migrations": {
+      "inputs": [
+        "packages/prisma/package.json", "packages/prisma/prisma.config.ts", "packages/prisma/prisma/**",
+        "scripts/prepare-prisma-baseline.mjs", "scripts/verify-prisma-migrations.mjs", "scripts/test-migrations.sh"
+      ],
+      "passThroughEnv": ["DOCKER_*"]
+    },
+    "//#test:postgres-upgrade": {
+      "inputs": ["scripts/upgrade-postgres-16-to-18.sh", "scripts/test-postgres-18-upgrade.sh"],
+      "passThroughEnv": ["DOCKER_*"]
+    },
+    "//#test:monitoring": {
+      "inputs": ["docker/prometheus/**", "docker/alertmanager/**", "scripts/test-monitoring.sh"],
+      "passThroughEnv": ["DOCKER_*"]
+    },
+    "//#test:restore": {
+      "inputs": [
+        "ops.sh", "setup-env.sh", ".dockerignore", "docker-compose.yml", "pnpm-lock.yaml", "scripts/*.mjs",
+        "!scripts/*.test.mjs", "scripts/{env,backup-release,restore-release,test-operations}.sh", "docker/**", "!docker/secrets/**", "!docker/nginx/ssl/**",
+        "packages/prisma/*.{js,ts,json}", "packages/prisma/prisma/**"
+      ],
+      "passThroughEnv": ["DOCKER_*"]
+    },
+    "//#test:development": {
+      "inputs": [
+        ".dockerignore", "docker-compose*.yml", "docker/api/**", "docker/web/**", "pnpm-lock.yaml",
+        "pnpm-workspace.yaml", "scripts/smoke-dev-compose.sh", "scripts/test-secrets.sh",
+        "scripts/render-livekit-config.mjs", "apps/{api,web}/*.{js,ts,json}", "apps/web/src/app/{layout,page}.tsx",
+        "packages/tsconfig/**", "packages/prisma/*.{js,ts,json}", "packages/prisma/prisma/**",
+        "packages/shared/*.{mjs,json}"
+      ],
+      "passThroughEnv": ["DOCKER_*"]
     }
   }
 }

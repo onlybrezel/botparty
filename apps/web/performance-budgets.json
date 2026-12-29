@@ -1,11 +1,7 @@
 {
-  "profile": "mobile",
-  "policy": "Each route is capped by the lower of its absolute budget and 110% of the checked-in baseline.",
-  "routes": [
-    { "route": "/", "manifestKey": "/page", "baselineBytes": 454701, "baselineRef": "e9c5fc1", "maxBytes": 552000 },
-    { "route": "/robot/[...parts]", "manifestKey": "/robot/[...parts]/page", "baselineBytes": 493316, "baselineRef": "e9c5fc1", "maxBytes": 650000 },
-    { "route": "/login", "manifestKey": "/login/page", "baselineBytes": 500788, "maxBytes": 551000 },
-    { "route": "/dashboard", "manifestKey": "/dashboard/page", "baselineBytes": 589887, "maxBytes": 750000 },
-    { "route": "/mod", "manifestKey": "/mod/page", "baselineBytes": 568796, "maxBytes": 800000 }
-  ]
+  "/page": 500000,
+  "/robot/[...parts]/page": 540000,
+  "/login/page": 550000,
+  "/dashboard/page": 645000,
+  "/mod/page": 550000
 }

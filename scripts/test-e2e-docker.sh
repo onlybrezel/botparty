@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Browser tests against the production images in Docker.
-# E2E_TEST_FILE or E2E_PLAYWRIGHT_PROJECT run only a part of them.
+# Browser tests against the production images in Docker. Everything given here goes to Playwright:
+#   test-e2e-docker.sh --project=firefox keyboard
+#   test-e2e-docker.sh --project=visual-chromium --update-snapshots
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,6 +51,7 @@ export LEGAL_ADDRESS="Isolated Docker test environment"
 
 cleanup() {
   local exit_code=$?
+  trap '' INT TERM
   if (( exit_code != 0 )); then
     echo "E2E environment failed; recent container logs follow." >&2
     "${COMPOSE[@]}" ps >&2 || echo "Warning: failed to inspect ${PROJECT}." >&2
@@ -78,11 +80,6 @@ trap 'exit 143' TERM
 mkdir "${SECRET_DIR}/secrets"
 SECRET_DIR="${SECRET_DIR}/secrets" write_test_secrets
 
-if [[ "${1:-}" == --budgets ]]; then
-  "${COMPOSE[@]}" run --rm --build --no-deps web-budgets
-  exit 0
-fi
-
 "${COMPOSE[@]}" config --quiet
 if [[ "${E2E_SKIP_BUILD:-false}" != true ]]; then
   "${COMPOSE[@]}" build api web arena
@@ -109,38 +106,19 @@ if [[ "${1:-}" == --client ]]; then
   exit 0
 fi
 
-set +e
 docker run --rm --init --ipc=host \
   --name "${PROJECT}-e2e-runner" \
   --network "${PROJECT}_frontend" \
   --security-opt no-new-privileges:true \
-  --pids-limit 512 \
-  --memory 2g \
-  --cpus 2 \
+  --pids-limit 1024 \
+  --memory 4g \
   --mount "type=bind,src=${ROOT_DIR},dst=/work,readonly" \
   --mount "type=bind,src=${ROOT_DIR}/apps/web/tests/e2e/visual,dst=/work/apps/web/tests/e2e/visual" \
   --mount "type=bind,src=${RESULT_DIR},dst=/results" \
+  --workdir /work/apps/web \
   -e CI=true \
-  -e PLAYWRIGHT_EXTERNAL_SERVERS=true \
   -e PLAYWRIGHT_BASE_URL=http://nginx \
-  -e PLAYWRIGHT_OUTPUT_DIR=/results \
-  -e API_URL=http://api:4000 \
-  -e E2E_ADMIN_EMAIL=admin@botparty.test \
+  -e PLAYWRIGHT_OUTPUT_DIR=/results/tests \
   -e E2E_ADMIN_PASSWORD='E2eAdminPassword!2026' \
   -e E2E_USER_PASSWORD='E2eDemoPassword!2026' \
-  -e E2E_TEST_FILE="${E2E_TEST_FILE:-}" \
-  -e E2E_PLAYWRIGHT_PROJECT="${E2E_PLAYWRIGHT_PROJECT:-}" \
-  -e E2E_SHARD="${E2E_SHARD:-}" \
-  -e E2E_SKIP_FUNCTIONAL="${E2E_SKIP_FUNCTIONAL:-false}" \
-  -e E2E_SKIP_AUXILIARY="${E2E_SKIP_AUXILIARY:-false}" \
-  -e E2E_UPDATE_VISUAL_SNAPSHOTS="${E2E_UPDATE_VISUAL_SNAPSHOTS:-false}" \
-  "${RUNNER_IMAGE}" \
-  bash -lc 'cd /work/apps/web; code=0; playwright=/work/apps/web/node_modules/.bin/playwright; functional_args=(); if [[ -n "$E2E_TEST_FILE" ]]; then functional_args+=("$E2E_TEST_FILE"); fi; if [[ -n "$E2E_PLAYWRIGHT_PROJECT" ]]; then functional_args+=("--project=$E2E_PLAYWRIGHT_PROJECT"); fi; if [[ -n "$E2E_SHARD" ]]; then functional_args+=("--shard=$E2E_SHARD"); fi; if [[ "$E2E_SKIP_FUNCTIONAL" != true ]]; then PLAYWRIGHT_OUTPUT_DIR=/results/functional "$playwright" test "${functional_args[@]}" || code=$?; fi; if (( code == 0 )) && [[ "$E2E_SKIP_AUXILIARY" != true ]]; then PLAYWRIGHT_OUTPUT_DIR=/results/responsive "$playwright" test --config playwright.responsive.config.ts || code=$?; fi; if (( code == 0 )) && [[ "$E2E_SKIP_AUXILIARY" != true ]]; then visual_args=(); if [[ "$E2E_UPDATE_VISUAL_SNAPSHOTS" == true ]]; then visual_args+=(--update-snapshots=all); fi; PLAYWRIGHT_OUTPUT_DIR=/results/visual "$playwright" test --config playwright.visual.config.ts "${visual_args[@]}" || code=$?; fi; chmod -R a+rwX /results; exit $code'
-RUNNER_STATUS=$?
-set -e
-
-if (( RUNNER_STATUS != 0 )); then
-  exit "${RUNNER_STATUS}"
-fi
-
-echo 'Docker E2E suite passed.'
+  "${RUNNER_IMAGE}" ./node_modules/.bin/playwright test "$@"

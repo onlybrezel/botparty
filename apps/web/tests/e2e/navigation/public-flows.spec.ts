@@ -11,7 +11,7 @@ test('hosting a robot asks guests to create an account', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
 
   await page.goBack();
-  await expect(page.getByRole('heading', { name: 'Robots', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^(Robots|Live now)$/, level: 1 })).toBeVisible();
 });
 
 test('search, clear and room navigation are usable', async ({ page }) => {

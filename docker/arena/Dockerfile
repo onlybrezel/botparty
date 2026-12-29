@@ -15,7 +15,7 @@ RUN --mount=type=cache,id=pnpm-store-arena,target=/pnpm/store \
     pnpm install --frozen-lockfile --ignore-scripts --store-dir=/pnpm/store
 COPY packages/shared/ packages/shared/
 COPY apps/arena/      apps/arena/
-RUN pnpm --filter @botparty/arena build
+RUN pnpm --filter @botparty/shared --filter @botparty/arena build
 
 FROM base AS prod-deps
 RUN --mount=type=cache,id=pnpm-store-arena,target=/pnpm/store \

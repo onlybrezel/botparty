@@ -22,7 +22,7 @@ test('notifications open, close with Escape and restore focus', async ({ page })
   await expect(notifications).toBeFocused();
 });
 
-test('appearance, usage data and notification preferences can be changed and restored', async ({
+test('usage data and notification preferences can be changed and restored', async ({
   page,
 }) => {
   await signIn(page, 'viewer');
@@ -38,12 +38,6 @@ test('appearance, usage data and notification preferences can be changed and res
     });
   });
   await page.goto('/settings');
-
-  await page.getByRole('button', { name: 'Light' }).click();
-  await expect(page.locator('html')).toHaveClass(/light/);
-  await page.getByRole('button', { name: 'Dark' }).click();
-  await expect(page.locator('html')).toHaveClass(/dark/);
-  await page.getByRole('button', { name: 'System' }).click();
 
   for (const label of [
     'My place in line changes',

@@ -1,32 +1,38 @@
 import { defineConfig } from '@playwright/test';
 
-const usesExternalServers = process.env['PLAYWRIGHT_EXTERNAL_SERVERS'] === 'true';
+// Chromium runs everything. The others run what depends on the browser: sessions and cookies,
+// keyboard focus, going back, sockets, files and the live room.
+const everyBrowser = [
+  'browser-safety.spec.ts',
+  'smoke.spec.ts',
+  'accessibility/keyboard.spec.ts',
+  'moderation/live-rooms.spec.ts',
+  'navigation/public-flows.spec.ts',
+  'settings/account-lifecycle.spec.ts',
+].map((file) => `**/${file}`);
 
+/** Started by scripts/test-e2e-docker.sh against the production images. */
 export default defineConfig({
   testDir: './tests/e2e',
-  testIgnore: ['responsive/**', 'visual/**'],
   outputDir: process.env['PLAYWRIGHT_OUTPUT_DIR'] ?? './test-results',
   timeout: 60_000,
-  // The browser suite intentionally shares one deterministic seeded account and
-  // robot lifecycle. Parallelism belongs in isolated projects, not within this stateful flow.
+  // The tests share one set of accounts and robots.
   workers: 1,
   forbidOnly: true,
   retries: 0,
+  // A broken site would otherwise run into the timeout of every single test.
+  maxFailures: 3,
   reporter: [['line']],
   projects: [
-    {
-      name: 'chromium',
-      use: { browserName: 'chromium' },
-    },
-    {
-      name: 'firefox',
-      use: { browserName: 'firefox' },
-    },
-    {
-      name: 'webkit',
-      use: { browserName: 'webkit' },
-    },
+    // First, because the pictures need the data as it was created.
+    { name: 'visual-chromium', testMatch: 'visual/**', use: { browserName: 'chromium' } },
+    { name: 'chromium', testIgnore: 'visual/**', use: { browserName: 'chromium' } },
+    { name: 'firefox', testMatch: everyBrowser, use: { browserName: 'firefox' } },
+    { name: 'webkit', testMatch: everyBrowser, use: { browserName: 'webkit' } },
   ],
+  expect: {
+    toHaveScreenshot: { animations: 'disabled', maxDiffPixelRatio: 0.0002 },
+  },
   use: {
     baseURL: process.env['PLAYWRIGHT_BASE_URL'] ?? 'http://127.0.0.1:3000',
     locale: 'en-US',
@@ -34,26 +40,4 @@ export default defineConfig({
     trace: 'retain-on-failure',
     video: 'retain-on-failure',
   },
-  ...(!usesExternalServers ? { webServer: [
-    {
-      command: 'pnpm --filter @botparty/api dev',
-      url: `${process.env['API_URL'] ?? 'http://127.0.0.1:4000'}/api/v1/health/live`,
-      reuseExistingServer: !process.env['CI'],
-      timeout: 120_000,
-    },
-    {
-      command: 'pnpm dev',
-      url: process.env['PLAYWRIGHT_BASE_URL'] ?? 'http://127.0.0.1:3000',
-      reuseExistingServer: !process.env['CI'],
-      timeout: 120_000,
-      env: {
-        NEXT_PUBLIC_LEGAL_OPERATOR_NAME:
-          process.env['NEXT_PUBLIC_LEGAL_OPERATOR_NAME'] ?? 'BotParty Test Operator',
-        NEXT_PUBLIC_LEGAL_OPERATOR_EMAIL:
-          process.env['NEXT_PUBLIC_LEGAL_OPERATOR_EMAIL'] ?? 'legal@botparty.test',
-        NEXT_PUBLIC_LEGAL_OPERATOR_ADDRESS:
-          process.env['NEXT_PUBLIC_LEGAL_OPERATOR_ADDRESS'] ?? 'Teststrasse 1, 10115 Berlin',
-      },
-    },
-  ] } : {}),
 });
