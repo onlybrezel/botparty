@@ -32,6 +32,7 @@ part() { printf '\n[%3ss] %s\n' "$SECONDS" "$*"; }
 
 cleanup() {
   local code=$? copy
+  trap '' INT TERM
   for copy in first second; do
     [[ -f "$WORK/$copy/.env" ]] || continue
     ((code == 0)) || (cd "$WORK/$copy" && docker compose ps -a && docker compose logs --no-color --tail 40) >&2 || true

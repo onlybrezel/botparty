@@ -277,6 +277,30 @@ describe('RobotsService.findAll', () => {
     expect(findMany).toHaveBeenCalledTimes(1);
   });
 
+  it('does not keep a list that was read while a robot changed', async () => {
+    let answer!: (robots: unknown[]) => void;
+    const findMany = jest
+      .fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }))
+      .mockResolvedValue([]);
+    const { service } = buildService({
+      robot: {
+        findMany,
+        findUnique: jest.fn().mockResolvedValue(robotFixture()),
+        update: jest.fn().mockResolvedValue(robotFixture()),
+      },
+    });
+
+    const before = service.findAll({});
+    await new Promise(setImmediate);
+    await service.setTakenOffline('robot-1', true);
+    const after = service.findAll({});
+    answer([]);
+    await Promise.all([before, after]);
+    await service.findAll({});
+    expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
   it('counts who is waiting without the driver', async () => {
     const list = async (overrides: Partial<RobotFixture>, queueEntries: number) => {
       const findMany = jest

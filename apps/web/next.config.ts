@@ -81,6 +81,8 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: path.join(__dirname, '../../'),
   reactStrictMode: true,
+  // check.sh checks the types, together with those of the tests.
+  typescript: { ignoreBuildErrors: true },
   transpilePackages: ['@botparty/shared'],
   ...(isDev ? { allowedDevOrigins: ['127.0.0.1', 'localhost'] } : {}),
   experimental: {

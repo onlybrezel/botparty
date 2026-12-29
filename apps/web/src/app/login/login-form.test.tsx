@@ -129,6 +129,17 @@ test('an unconfirmed email keeps the robot for after the confirmation', async ()
   expect(readRememberedNextPath()).toBe('/robot/olivia/rover?drive=1');
 });
 
+test('other errors show the message from the server and keep the address', async () => {
+  const TestError = ApiError as unknown as new (message: string, status: number) => Error;
+  mocks.login.mockRejectedValue(new TestError('Too many attempts. Try again in one minute.', 429));
+  render(<LoginForm registrationOpen />);
+  fillLogin();
+  submit();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Try again in one minute.');
+  expect(screen.getByLabelText('Email')).toHaveValue('viewer@example.com');
+  expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+});
+
 test('wrong credentials show one plain message', async () => {
   const TestError = ApiError as unknown as new (message: string, status: number) => Error;
   mocks.login.mockRejectedValue(new TestError('Invalid credentials', 401));

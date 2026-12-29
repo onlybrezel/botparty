@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ToastStack } from '@/components/ui/toast-stack';
 import { useAuth } from '@/lib/store';
 import SettingsPage from './page';
 
 const mocks = vi.hoisted(() => ({
   deleteMe: vi.fn(),
+  updateMe: vi.fn(),
   changePassword: vi.fn(),
   updatePreferences: vi.fn(),
   router: { push: vi.fn(), replace: vi.fn() },
@@ -17,6 +19,7 @@ vi.mock('@/lib/api', () => ({
     users: {
       getMe: () => Promise.resolve({ displayName: 'Viewer', avatarUrl: null }),
       deleteMe: mocks.deleteMe,
+      updateMe: mocks.updateMe,
     },
     auth: { changePassword: mocks.changePassword },
     notifications: { preferences: () => new Promise(() => undefined), updatePreferences: mocks.updatePreferences },
@@ -60,4 +63,25 @@ test('keeps the other notifications when queue messages are turned off', () => {
   render(<SettingsPage />);
   fireEvent.click(screen.getByLabelText('My place in line changes'));
   expect(mocks.updatePreferences).not.toHaveBeenCalled();
+});
+
+test('keeps the name when saving fails, so it can be tried again', async () => {
+  render(
+    <>
+      <SettingsPage />
+      <ToastStack />
+    </>,
+  );
+  const name = await screen.findByLabelText('Name');
+  await waitFor(() => expect(name).toHaveValue('Viewer'));
+  fireEvent.change(name, { target: { value: 'New name' } });
+  mocks.updateMe.mockRejectedValueOnce(new Error('The profile service is not available.'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The profile service is not available.');
+  expect(name).toHaveValue('New name');
+
+  mocks.updateMe.mockResolvedValueOnce({ displayName: 'New name', role: 'USER' });
+  fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+  expect(await screen.findByText('Profile updated.')).toBeInTheDocument();
+  expect(mocks.updateMe).toHaveBeenLastCalledWith({ displayName: 'New name' });
 });

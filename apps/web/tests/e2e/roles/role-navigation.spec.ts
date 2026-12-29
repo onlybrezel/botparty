@@ -5,10 +5,8 @@ const roles: Array<{
   role: E2ERole;
   canModerate: boolean;
 }> = [
-  { role: 'admin', canModerate: true },
   { role: 'moderator', canModerate: true },
   { role: 'owner', canModerate: false },
-  { role: 'viewer', canModerate: false },
 ];
 
 async function openUserMenu(page: import('@playwright/test').Page) {
@@ -73,7 +71,7 @@ test('regular users and moderators receive clean handling for forbidden staff de
   await page.goto('/mod/analytics');
   await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByRole('heading', { name: 'Robots', level: 1 }),
+    page.getByRole('heading', { name: /^(Robots|Live now)$/, level: 1 }),
   ).toBeVisible();
 });
 

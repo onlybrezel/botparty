@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# ./check.sh         lint, types, unit tests and scripts (about a minute)
+# ./check.sh         lint, types, unit tests and scripts (under a minute)
 # ./check.sh --full  also migrations, production images, browser tests,
 #                    installation, backup and restore
+#
+# "unchanged" means: passed before with exactly these files. TURBO_FORCE=true runs everything again.
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
@@ -11,96 +13,103 @@ case "${1:-}" in
   --full) FULL=true ;;
   *) echo 'Usage: ./check.sh [--full]' >&2; exit 64 ;;
 esac
+if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 501)); then echo 'check.sh needs bash 5.1 or newer.' >&2; exit 69; fi
 
 LOGS="$(mktemp -d "${TMPDIR:-/tmp}/botparty-check-XXXXXX")"
+export APP_VERSION="check-$$"
+declare -A RUNNING=() # process id to name
 FAILED=()
 SKIPPED=()
-names=()
-pids=()
 
-# in_background NAME COMMAND...: runs the command next to the others.
-in_background() {
+# ─── Running parts next to each other ───────────────────────────
+
+# start NAME COMMAND...
+start() {
   local name="$1"
   shift
+  # Its own process group, so that everything below it can be stopped.
+  set -m
   (
     set -e
     SECONDS=0
     "$@"
     echo "$SECONDS" > "$LOGS/$name.seconds"
   ) > "$LOGS/$name.log" 2>&1 &
-  names+=("$name")
-  pids+=("$!")
+  set +m
+  RUNNING[$!]="$name"
 }
 
-wait_for_all() {
-  local index name
-  for index in "${!pids[@]}"; do
-    name="${names[$index]}"
-    if ! wait "${pids[$index]}"; then
-      printf '  FAILED  %-12s %s\n' "$name" "$LOGS/$name.log"
-      tail -n 40 "$LOGS/$name.log"
-      FAILED+=("$name")
-    elif grep -s '^Skipped: ' "$LOGS/$name.log" >/dev/null; then
-      printf '  SKIPPED %-12s %s\n' "$name" "$(sed -n 's/^Skipped: //p' "$LOGS/$name.log")"
-      SKIPPED+=("$name")
-    else
-      printf '  ok      %-12s %ss\n' "$name" "$(<"$LOGS/$name.seconds")"
-    fi
-  done
-  names=()
-  pids=()
-}
-
-finish() {
-  if ((${#FAILED[@]})); then
-    printf '\nFailed: %s\nLogs: %s\n' "${FAILED[*]}" "$LOGS"
-    exit 1
+# Waits for the next part to end and leaves its name in DONE.
+wait_for_one() {
+  local pid code=0 log note
+  wait -n -p pid "${!RUNNING[@]}" || code=$?
+  DONE="${RUNNING[$pid]}"
+  unset "RUNNING[$pid]"
+  log="$LOGS/$DONE.log"
+  if ((code)); then
+    printf '  FAILED     %-12s %s\n' "$DONE" "$log"
+    tail -n 60 "$log"
+    FAILED+=("$DONE")
+    return 1
   fi
-  rm -rf "$LOGS"
-  if ((${#SKIPPED[@]})); then
-    printf '\nAll other checks passed. Skipped: %s\n' "${SKIPPED[*]}"
+  note="$(sed -n 's/^Skipped: //p' "$log")"
+  if [[ -n "$note" ]]; then
+    printf '  SKIPPED    %-12s %s\n' "$DONE" "$note"
+    SKIPPED+=("$DONE")
+  elif sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E '^ *Cached: +([0-9]+) cached, \1 total' >/dev/null; then
+    printf '  unchanged  %s\n' "$DONE"
   else
-    printf '\nAll checks passed.\n'
+    printf '  ok         %-12s %ss\n' "$DONE" "$(<"$LOGS/$DONE.seconds")"
   fi
-  exit 0
+}
+
+stop_all() {
+  local pid
+  for pid in "${!RUNNING[@]}"; do kill -TERM -- "-$pid" 2>/dev/null; done
+  # They still remove their containers.
+  ((${#RUNNING[@]} == 0)) || wait "${!RUNNING[@]}" 2>/dev/null
+  RUNNING=()
+}
+
+remove_images() {
+  [[ "$FULL" == false ]] || docker image rm "botparty-api:$APP_VERSION" "botparty-web:$APP_VERSION" "botparty-arena:$APP_VERSION" >/dev/null 2>&1
 }
 
 # shellcheck disable=SC2317,SC2329 # called by the trap
-stop_all() {
-  trap - INT TERM
-  for pid in "${pids[@]}"; do pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null; done
-  wait
+interrupted() {
+  trap '' INT TERM
+  echo 'Stopping' >&2
+  stop_all
+  remove_images
   exit 130
 }
-trap stop_all INT TERM
+trap interrupted INT TERM
 
-# ─── Steps ──────────────────────────────────────────────────────
+# ─── Parts ──────────────────────────────────────────────────────
 
 prepare() {
   pnpm install --frozen-lockfile --prefer-offline
-  pnpm --filter @botparty/prisma db:generate
-  pnpm --filter @botparty/shared build
+  unchanged_or_run db:generate @botparty/shared#build
 }
 
-check_code() {
-  pnpm exec turbo run lint typecheck --continue --output-logs=errors-only
+# Turbo leaves out what already passed with the same files.
+unchanged_or_run() {
+  pnpm exec turbo run "$@" --continue --output-logs=errors-only
 }
 
 check_scripts() {
   node --test scripts/*.test.mjs
   node scripts/check-env-parity.mjs
   if command -v shellcheck >/dev/null; then
-    shellcheck -x -S warning ./*.sh scripts/*.sh docker/*/*.sh
+    printf "%s\0" ./*.sh scripts/*.sh docker/*/*.sh | xargs -0 -n 1 -P 8 shellcheck -x -S warning
   else
     for file in ./*.sh scripts/*.sh; do bash -n "$file"; done
   fi
-  ./scripts/test-setup.sh
 }
 
 check_compose() {
   local compose=(docker compose --env-file /dev/null -f docker-compose.yml) rendered
   "${compose[@]}" config --quiet
-  "${compose[@]}" --profile '*' config --quiet
   "${compose[@]}" -f docker-compose.dev.yml config --quiet
   "${compose[@]}" -f docker-compose.e2e.yml config --quiet
   # Passwords and keys belong in files, never in the container settings.
@@ -115,81 +124,56 @@ check_compose() {
   fi
 }
 
-check_migrations() {
-  local name="botparty-migration-test-$$" port
-  # shellcheck disable=SC2064 # the name is fixed here
-  trap "docker rm -fv $name >/dev/null 2>&1" EXIT
-  docker run -d --name "$name" -p 127.0.0.1::5432 -e POSTGRES_USER=botparty -e POSTGRES_PASSWORD=test \
-    -e POSTGRES_DB=migration_test --tmpfs /var/lib/postgresql \
-    postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15 >/dev/null
-  port="$(docker port "$name" 5432/tcp | sed 's/.*://')"
-  until docker exec "$name" pg_isready -h 127.0.0.1 -U botparty -d migration_test >/dev/null 2>&1; do sleep 1; done
-  docker exec "$name" createdb -U botparty migration_test_upgrade
-  MIGRATION_TEST_DATABASE_URL="postgresql://botparty:test@127.0.0.1:${port}/migration_test?schema=public" \
-    node scripts/verify-prisma-migrations.mjs
-}
-
-check_openapi() {
-  pnpm --filter @botparty/api build
-  node apps/api/dist/openapi/export-openapi.js "$LOGS/openapi.json"
-  diff -u docs/openapi.json "$LOGS/openapi.json" || {
-    echo 'docs/openapi.json is out of date. Run: pnpm openapi:export' >&2
-    return 1
-  }
-}
-
-check_monitoring() {
-  local prometheus='prom/prometheus:v3.13.1@sha256:3c42b892cf723fa54d2f262c37a0e1f80aa8c8ddb1da7b9b0df9455a35a7f893'
-  local alertmanager='prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba'
-  local address
-  docker run --rm --entrypoint /bin/sh -v "$PWD/docker/prometheus:/etc/prometheus:ro" -w /etc/prometheus "$prometheus" -ec '
-    mkdir -p /tmp/secrets && promtool check rules alerts.yml && promtool test rules alerts.test.yml
-    promtool check config --syntax-only prometheus.yml'
-  for address in '' 'https://alerts.example.com/botparty'; do
-    printf '%s' "$address" > "$LOGS/webhook"
-    docker run --rm -v "$PWD/docker/alertmanager:/etc/alertmanager:ro" \
-      -v "$LOGS/webhook:/run/secrets/alertmanager_webhook_url:ro" \
-      --entrypoint /bin/sh "$alertmanager" /etc/alertmanager/entrypoint.sh --check
-  done
+browsers() {
+  E2E_RESULT_DIR="$LOGS/$1-results" ./scripts/test-e2e-docker.sh "${@:2}"
 }
 
 # ─── Run ────────────────────────────────────────────────────────
 
 echo 'Preparing'
-in_background prepare prepare
-wait_for_all
-((${#FAILED[@]})) && finish
-
-echo 'Checking'
-in_background code check_code
-in_background tests pnpm exec turbo run test --continue --output-logs=errors-only
-in_background scripts check_scripts
-in_background compose check_compose
-if [[ "$FULL" == true ]]; then
-  in_background migrations check_migrations
-  in_background postgres ./scripts/test-postgres-18-upgrade.sh
-  in_background openapi check_openapi
-  in_background monitoring check_monitoring
-  in_background encryption ./scripts/test-backup-crypto.sh
-  # Needs nothing from the other checks, and everything below needs it.
-  export APP_VERSION="check-$$"
-  in_background images env E2E_BUILD_ONLY=true ./scripts/test-e2e-docker.sh
-fi
-wait_for_all
-
-if [[ "$FULL" == true ]]; then
-  if ((${#FAILED[@]} == 0)); then
-    echo 'Testing the running site'
-    export E2E_SKIP_BUILD=true
-    in_background budgets ./scripts/test-e2e-docker.sh --budgets
-    in_background browsers env E2E_LOG_DIR="$LOGS/e2e" ./scripts/test-e2e-parallel.sh
-    in_background client ./scripts/test-client-server.sh
-    in_background update env -u APP_VERSION ./scripts/test-operations.sh update
-    in_background restore env -u APP_VERSION ./scripts/test-operations.sh restore
-    in_background development ./scripts/smoke-dev-compose.sh
-    wait_for_all
+start prepare prepare
+if wait_for_one; then
+  echo 'Checking'
+  start code unchanged_or_run lint typecheck test test:openapi
+  start scripts check_scripts
+  start setup unchanged_or_run test:setup
+  start compose check_compose
+  if [[ "$FULL" == true ]]; then
+    start images env E2E_BUILD_ONLY=true ./scripts/test-e2e-docker.sh
+    start migrations unchanged_or_run test:migrations
+    start postgres unchanged_or_run test:postgres-upgrade
+    start monitoring unchanged_or_run test:monitoring
+    start update env -u APP_VERSION ./scripts/test-operations.sh update
+    start restore env -u APP_VERSION pnpm exec turbo run test:restore --output-logs=errors-only
+    start development unchanged_or_run test:development
   fi
-  docker image rm "botparty-api:$APP_VERSION" "botparty-web:$APP_VERSION" "botparty-arena:$APP_VERSION" "botparty-web-builder:$APP_VERSION" >/dev/null 2>&1
 fi
 
-finish
+while ((${#RUNNING[@]})); do
+  if ! wait_for_one; then
+    # The long parts are not worth waiting for when a short one has already failed.
+    case "$DONE" in
+      code | scripts | setup | compose | images) [[ "$FULL" == false ]] || stop_all ;;
+    esac
+  elif [[ "$DONE" == images ]]; then
+    export E2E_SKIP_BUILD=true
+    start budgets ./scripts/test-web-budgets.sh
+    start client ./scripts/test-client-server.sh
+    start chromium-1 browsers chromium-1 --project=chromium --shard=1/2
+    start chromium-2 browsers chromium-2 --project=chromium --shard=2/2
+    start firefox browsers firefox --project=visual-chromium --project=firefox
+    start webkit browsers webkit --project=webkit
+  fi
+done
+remove_images
+
+if ((${#FAILED[@]})); then
+  printf '\nFailed: %s\nLogs: %s\n' "${FAILED[*]}" "$LOGS"
+  exit 1
+fi
+rm -rf "$LOGS"
+if ((${#SKIPPED[@]})); then
+  printf '\nAll other checks passed in %ss. Skipped: %s\n' "$SECONDS" "${SKIPPED[*]}"
+else
+  printf '\nAll checks passed in %ss.\n' "$SECONDS"
+fi

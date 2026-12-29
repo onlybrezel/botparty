@@ -216,7 +216,7 @@ export class RobotsService {
   /** New robots are always private. The claim token is returned only here. */
   async create(ownerId: string, input: unknown) {
     const { robot, claimToken } = await this.writeHelper.create(ownerId, input, this.maxRobotsPerOwner);
-    this.publicDiscoveryCache.clear();
+    this.forgetPublicDiscovery();
     this.logger.log(`Robot created: ${robot.name} (${robot.slug}) by ${ownerId}`);
     return { ...toManagedRobot(robot, null), claimToken };
   }
@@ -341,6 +341,8 @@ export class RobotsService {
     if (activeRefresh) return activeRefresh;
 
     const refresh = load().then((robots) => {
+      // A robot changed meanwhile, so this list may still show one that is private now.
+      if (this.publicDiscoveryRefreshes.get(key) !== refresh) return robots;
       if (this.publicDiscoveryCache.size >= PUBLIC_DISCOVERY_CACHE_MAX_ENTRIES) {
         const oldestKey = this.publicDiscoveryCache.keys().next().value as string | undefined;
         if (oldestKey) this.publicDiscoveryCache.delete(oldestKey);
@@ -355,8 +357,13 @@ export class RobotsService {
     try {
       return await refresh;
     } finally {
-      this.publicDiscoveryRefreshes.delete(key);
+      if (this.publicDiscoveryRefreshes.get(key) === refresh) this.publicDiscoveryRefreshes.delete(key);
     }
+  }
+
+  private forgetPublicDiscovery() {
+    this.publicDiscoveryCache.clear();
+    this.publicDiscoveryRefreshes.clear();
   }
 
   async findBySlug(slug: string) {
@@ -508,7 +515,7 @@ export class RobotsService {
   }
 
   private async robotChanged(id: string) {
-    this.publicDiscoveryCache.clear();
+    this.forgetPublicDiscovery();
     this.access.invalidateCache(id);
     await this.roomStateHelper.invalidateRealtimeRobot(id);
   }
@@ -612,13 +619,13 @@ export class RobotsService {
 
   async saveRobotThumbnail(id: string, ownerId: string, dataUrl: string) {
     const robot = await this.thumbnail.save(id, ownerId, dataUrl);
-    this.publicDiscoveryCache.clear();
+    this.forgetPublicDiscovery();
     return this.managedRobot(robot);
   }
 
   async clearRobotThumbnail(id: string, ownerId: string) {
     await this.thumbnail.clear(id, ownerId);
-    this.publicDiscoveryCache.clear();
+    this.forgetPublicDiscovery();
   }
 
   async readRobotThumbnail(id: string, requesterId: string | null) {

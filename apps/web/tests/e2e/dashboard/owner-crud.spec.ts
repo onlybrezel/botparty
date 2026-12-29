@@ -5,10 +5,8 @@ test('robot owners can create, edit, open, and delete a robot through visible co
   page,
 }) => {
   await signIn(page, 'owner');
-  await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Owner Test Robot', level: 1 })).toBeVisible();
-
-  await page.getByRole('link', { name: 'Add robot' }).click();
+  await page.goto('/dashboard/robots/new');
+  await expect(page).toHaveURL(/\/dashboard#new-robot$/);
   await expect(page.getByRole('heading', { name: 'Add robot' })).toBeVisible();
 
   const suffix = `${test.info().project.name}-${Date.now().toString(36)}`;
@@ -17,7 +15,10 @@ test('robot owners can create, edit, open, and delete a robot through visible co
   await page.getByLabel('Name', { exact: true }).fill(robotName);
   await page.getByRole('button', { name: 'Create robot' }).dblclick();
   await expect(page.getByText('This code is shown only once.')).toBeVisible();
+  await expect(page.getByText(`Waiting for ${robotName}...`)).toBeVisible();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByLabel('Who can enter')).toHaveValue('PEOPLE');
+  await expect(page.getByRole('button', { name: 'Make public' })).toBeVisible();
 
   await page.getByLabel('Name', { exact: true }).fill(editedName);
   await page.getByLabel('Description').fill('Mobile-ready rover – hello 🚗');

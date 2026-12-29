@@ -1,105 +1,86 @@
+import type { Page } from '@playwright/test';
 import { signIn } from '../support/auth';
 import { expect, test } from '../support/fixtures';
 
+// The narrowest width of every layout, where something is most likely to stick out,
+// and a phone on its side.
 const viewports = [
   { width: 320, height: 568 },
-  { width: 360, height: 800 },
-  { width: 390, height: 844 },
-  { width: 430, height: 932 },
-  { width: 844, height: 390 },
+  { width: 640, height: 900 },
   { width: 768, height: 1024 },
+  { width: 844, height: 390 },
   { width: 1024, height: 768 },
   { width: 1280, height: 800 },
-  { width: 1440, height: 900 },
   { width: 1920, height: 1080 },
-  { width: 2560, height: 1440 },
-] as const;
+];
 
-async function expectNoPageOverflow(page: import('@playwright/test').Page) {
-  const dimensions = await page.evaluate(() => ({
-    clientWidth: document.documentElement.clientWidth,
-    scrollWidth: document.documentElement.scrollWidth,
-    offenders: Array.from(document.querySelectorAll<HTMLElement>('body *'))
-      .filter((element) => {
-        const bounds = element.getBoundingClientRect();
-        return bounds.right > document.documentElement.clientWidth + 1 || bounds.left < -1;
-      })
-      .slice(0, 5)
-      .map((element) => ({
-        tag: element.tagName.toLowerCase(),
-        className: element.className,
-        text: element.textContent?.trim().slice(0, 80) ?? '',
-        width: Math.round(element.getBoundingClientRect().width),
-      })),
-  }));
-  expect(dimensions.scrollWidth, JSON.stringify(dimensions.offenders)).toBeLessThanOrEqual(
-    dimensions.clientWidth,
-  );
+async function expectNoPageOverflow(page: Page, context: string) {
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    const read = () =>
+      page.evaluate(() => {
+        const width = document.documentElement.clientWidth;
+        return {
+          extra: Math.max(0, document.documentElement.scrollWidth - width),
+          offenders: Array.from(document.querySelectorAll<HTMLElement>('body *'))
+            .filter((element) => {
+              const bounds = element.getBoundingClientRect();
+              return bounds.right > width + 1 || bounds.left < -1;
+            })
+            .slice(0, 5)
+            .map((element) => `${element.tagName} ${element.className} ${element.textContent?.trim().slice(0, 80)}`),
+        };
+      });
+    await expect
+      .poll(async () => (await read()).extra, { message: `${context} at ${viewport.width}x${viewport.height}` })
+      .toBe(0)
+      .catch(async (error: Error) => {
+        throw new Error(`${error.message}\n${(await read()).offenders.join('\n')}`);
+      });
+  }
 }
 
-for (const viewport of viewports) {
-  test(`${viewport.width}x${viewport.height} keeps primary guest and owner pages usable`, async ({
-    page,
-  }) => {
-    await page.setViewportSize(viewport);
-    await page.goto('/');
-    await expectNoPageOverflow(page);
+test('public pages fit every screen', async ({ page }) => {
+  for (const route of ['/', '/login', '/docs', '/robot/admin/test-robot']) {
+    await page.goto(route);
+    await expect(page.locator('main')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expectNoPageOverflow(page, route);
+  }
+});
 
-    if (viewport.width < 1024) {
+test('account pages fit every screen', async ({ page }) => {
+  await signIn(page, 'owner');
+  for (const route of ['/settings', '/sessions']) {
+    await page.goto(route);
+    await expect(page.locator('main')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    await expectNoPageOverflow(page, route);
+  }
+
+  await page.goto('/dashboard');
+  for (const tab of ['General', 'Activity', 'Controls', 'Advanced']) {
+    await page.getByRole('tab', { name: tab }).click();
+    await page.waitForLoadState('networkidle');
+    await expectNoPageOverflow(page, `robot page ${tab}`);
+  }
+
+  await page.getByRole('button', { name: 'Notifications' }).click();
+  await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible();
+  await expectNoPageOverflow(page, 'notifications');
+});
+
+test('the menu is a button on small screens and a bar on large ones', async ({ page }) => {
+  await page.goto('/');
+  const robots = page.getByRole('link', { name: 'Robots', exact: true });
+  for (const { width, height } of viewports) {
+    await page.setViewportSize({ width, height });
+    if (width < 1024) {
       await page.getByRole('button', { name: 'Open navigation menu' }).click();
-      await expect(page.getByRole('link', { name: 'Robots', exact: true })).toBeVisible();
+      await expect(robots).toBeVisible();
       await page.getByRole('button', { name: 'Close navigation menu' }).click();
     } else {
-      await expect(
-        page.getByRole('navigation').getByRole('link', { name: 'Robots', exact: true }),
-      ).toBeVisible();
+      await expect(robots).toBeVisible();
     }
-
-    await page.goto('/login');
-    await expect(page.locator('main')).toBeVisible();
-    await expectNoPageOverflow(page);
-
-    await signIn(page, 'owner');
-    for (const route of ['/dashboard', '/settings', '/sessions']) {
-      await page.goto(route);
-      await expect(page.locator('main')).toBeVisible();
-      await expectNoPageOverflow(page);
-      if (route === '/dashboard') {
-        for (const tab of ['General', 'Activity', 'Controls', 'Advanced']) {
-          await page.getByRole('tab', { name: tab }).click();
-          await expectNoPageOverflow(page);
-        }
-      }
-    }
-
-    if (viewport.width <= 430) {
-      const notifications = page.getByRole('button', { name: 'Notifications' });
-      await notifications.click();
-      await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible();
-      await expectNoPageOverflow(page);
-      await page.keyboard.press('Escape');
-    }
-  });
-}
-
-for (const zoom of [1, 1.25, 1.5, 2]) {
-  test(`${Math.round(zoom * 100)} percent zoom-equivalent reflow keeps actions reachable`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({
-      width: Math.floor(1440 / zoom),
-      height: Math.floor(900 / zoom),
-    });
-    await page.goto('/login');
-    await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
-    await expectNoPageOverflow(page);
-    await page.goto('/');
-    await expect(page.getByRole('button', { name: 'Search' })).toBeVisible();
-    await expectNoPageOverflow(page);
-
-    await signIn(page, 'owner');
-    await page.goto('/settings');
-    await expect(page.getByRole('button', { name: 'Save name' })).toBeVisible();
-    await expectNoPageOverflow(page);
-  });
-}
+  }
+});

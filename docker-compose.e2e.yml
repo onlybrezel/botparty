@@ -41,20 +41,3 @@ services:
     volumes:
       # Same rules, but all test browsers share one address and need more requests.
       - ${E2E_NGINX_COMMON:-./docker/nginx/common}:/etc/nginx/common:ro
-
-  # Measures the size of the pages in the production build.
-  web-budgets:
-    extends:
-      file: docker-compose.yml
-      service: web
-    profiles: ['budgets']
-    build:
-      target: builder
-    image: botparty-web-builder:${APP_VERSION:-local}
-    read_only: false
-    tmpfs: !reset []
-    depends_on: !reset {}
-    working_dir: /app/apps/web
-    command: ['node', '/app/scripts/check-web-budgets.mjs']
-    volumes:
-      - ./scripts:/app/scripts:ro

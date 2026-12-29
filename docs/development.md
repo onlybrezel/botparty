@@ -95,26 +95,38 @@ New settings that the API reads must be passed on in `docker-compose.yml` and li
 ## Checks
 
 ```bash
-./check.sh          # lint, types, unit tests, scripts; about a minute
+./check.sh          # lint, types, unit tests, scripts; under a minute
 ./check.sh --full   # before a merge or release
 ```
 
-`--full` adds migrations, the production images, page sizes, browser tests in Chromium, Firefox and
-WebKit, an installation from setup to restore, the development stack, and the robot client against a
-real server. For the last one it needs a checkout of
+There is no CI, so `./check.sh --full` is what decides about a merge. It adds migrations, the
+production images, page sizes, browser tests, an installation from setup to restore, the development
+stack, and the robot client against a real server. For the last one it needs a checkout of
 [botparty-client](https://github.com/onlybrezel/botparty-client) next to this one, or its path in
 `BOTPARTY_CLIENT_DIR`. Every part has its own containers and ports and removes them at the end.
+
+A part that passed before with the same files is not run again and is listed as "unchanged". Which
+files count is in `turbo.json`; add a file there when a test starts to depend on it.
+`TURBO_FORCE=true ./check.sh --full` runs everything.
 
 One part alone:
 
 ```bash
 pnpm --filter @botparty/api test
 pnpm --filter @botparty/web test
-./scripts/test-setup.sh
-./scripts/test-operations.sh
+pnpm test:setup                               # also migrations, monitoring, restore, development
+./scripts/test-operations.sh update
 ./scripts/test-client-server.sh
-pnpm test:e2e:docker
+pnpm test:e2e --project=firefox keyboard      # builds the images first
+pnpm test:e2e --project=visual-chromium --update-snapshots
 ```
+
+What belongs where:
+
+- Logic, wrong input and error messages: unit tests.
+- Whole ways through the site: `apps/web/tests/e2e`, in Chromium. Only what depends on the browser
+  also runs in Firefox and WebKit; the list is in `apps/web/playwright.config.ts`.
+- Nothing with faked answers in the browser tests; a unit test does that in milliseconds.
 
 Add a test for every bug you fix, with the real message or request that caused it.
 
