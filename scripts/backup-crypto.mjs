@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
-import { createReadStream, createWriteStream, promises as fs } from 'node:fs';
-import { once } from 'node:events';
+import { createReadStream, promises as fs } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 
 const MAGIC = Buffer.from('BOTPBACKUPv1\0\0\0\0');
 const SALT_BYTES = 16;
@@ -8,15 +8,15 @@ const IV_BYTES = 12;
 const TAG_BYTES = 16;
 const HEADER_BYTES = MAGIC.length + SALT_BYTES + IV_BYTES;
 
-async function writeChunk(stream, chunk) {
-  if (chunk.length > 0 && !stream.write(chunk)) {
-    await once(stream, 'drain');
+// Leaves no file behind when something goes wrong.
+async function writeNew(path, chunks) {
+  const file = await fs.open(path, 'wx', 0o600);
+  try {
+    await pipeline(chunks, file.createWriteStream());
+  } catch (error) {
+    await fs.rm(path, { force: true });
+    throw error;
   }
-}
-
-async function closeStream(stream) {
-  stream.end();
-  await once(stream, 'close');
 }
 
 async function readKey(path) {
@@ -33,20 +33,12 @@ async function encrypt(inputPath, outputPath, keyPath) {
   const iv = randomBytes(IV_BYTES);
   const key = scryptSync(keyText, salt, 32, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 });
   const cipher = createCipheriv('aes-256-gcm', key, iv);
-  const output = createWriteStream(outputPath, { flags: 'wx', mode: 0o600 });
-  try {
-    await writeChunk(output, Buffer.concat([MAGIC, salt, iv]));
-    for await (const chunk of createReadStream(inputPath)) {
-      await writeChunk(output, cipher.update(chunk));
-    }
-    await writeChunk(output, cipher.final());
-    await writeChunk(output, cipher.getAuthTag());
-    await closeStream(output);
-  } catch (error) {
-    output.destroy();
-    await fs.rm(outputPath, { force: true });
-    throw error;
-  }
+  await writeNew(outputPath, async function* () {
+    yield Buffer.concat([MAGIC, salt, iv]);
+    for await (const chunk of createReadStream(inputPath)) yield cipher.update(chunk);
+    yield cipher.final();
+    yield cipher.getAuthTag();
+  });
 }
 
 async function decrypt(inputPath, outputPath, keyPath) {
@@ -72,21 +64,15 @@ async function decrypt(inputPath, outputPath, keyPath) {
   const key = scryptSync(keyText, salt, 32, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 });
   const decipher = createDecipheriv('aes-256-gcm', key, iv);
   decipher.setAuthTag(tag);
-  const output = createWriteStream(outputPath, { flags: 'wx', mode: 0o600 });
-  try {
-    for await (const chunk of createReadStream(inputPath, {
-      start: HEADER_BYTES,
-      end: stat.size - TAG_BYTES - 1,
-    })) {
-      await writeChunk(output, decipher.update(chunk));
+  const encrypted = createReadStream(inputPath, { start: HEADER_BYTES, end: stat.size - TAG_BYTES - 1 });
+  await writeNew(outputPath, async function* () {
+    for await (const chunk of encrypted) yield decipher.update(chunk);
+    try {
+      yield decipher.final();
+    } catch (error) {
+      throw new Error('Backup authentication failed; the key is wrong or the archive is damaged', { cause: error });
     }
-    await writeChunk(output, decipher.final());
-    await closeStream(output);
-  } catch (error) {
-    output.destroy();
-    await fs.rm(outputPath, { force: true });
-    throw new Error('Backup authentication failed; the key is wrong or the archive is damaged', { cause: error });
-  }
+  });
 }
 
 const [operation, inputPath, outputPath, keyPath] = process.argv.slice(2);
