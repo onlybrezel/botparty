@@ -17,22 +17,38 @@ if ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 501)); then echo 'check.sh need
 
 LOGS="$(mktemp -d "${TMPDIR:-/tmp}/botparty-check-XXXXXX")"
 export APP_VERSION="check-$$"
+STATE="$(git rev-parse --short HEAD)"
+[[ -z "$(git status --porcelain)" ]] || STATE+=' with uncommitted changes'
 declare -A RUNNING=() # process id to name
+QUEUE=() # name, command, name, command...
+LIMIT=$(($(nproc) / 2 > 2 ? $(nproc) / 2 : 2)) # parts at the same time
 FAILED=()
 SKIPPED=()
 
 # ─── Running parts next to each other ───────────────────────────
 
-# start NAME COMMAND...
+# start NAME COMMAND... waits in the queue while the computer is busy
 start() {
-  local name="$1"
-  shift
+  QUEUE+=("$1" "${*:2}")
+  launch
+}
+
+launch() {
+  while ((${#QUEUE[@]} && ${#RUNNING[@]} < LIMIT)); do
+    launch_one "${QUEUE[@]:0:2}"
+    QUEUE=("${QUEUE[@]:2}")
+  done
+}
+
+launch_one() {
+  local name="$1" command="$2"
   # Its own process group, so that everything below it can be stopped.
   set -m
   (
     set -e
     SECONDS=0
-    "$@"
+    # shellcheck disable=SC2086
+    $command # no part has an argument with spaces
     echo "$SECONDS" > "$LOGS/$name.seconds"
   ) > "$LOGS/$name.log" 2>&1 &
   set +m
@@ -45,6 +61,7 @@ wait_for_one() {
   wait -n -p pid "${!RUNNING[@]}" || code=$?
   DONE="${RUNNING[$pid]}"
   unset "RUNNING[$pid]"
+  launch
   log="$LOGS/$DONE.log"
   if ((code)); then
     printf '  FAILED     %-12s %s\n' "$DONE" "$log"
@@ -64,6 +81,7 @@ wait_for_one() {
 }
 
 stop_all() {
+  QUEUE=()
   local pid
   for pid in "${!RUNNING[@]}"; do kill -TERM -- "-$pid" 2>/dev/null; done
   # They still remove their containers.
@@ -103,8 +121,21 @@ check_scripts() {
   if command -v shellcheck >/dev/null; then
     printf "%s\0" ./*.sh scripts/*.sh docker/*/*.sh | xargs -0 -n 1 -P 8 shellcheck -x -S warning
   else
-    for file in ./*.sh scripts/*.sh; do bash -n "$file"; done
+    for file in ./*.sh scripts/*.sh docker/*/*.sh; do bash -n "$file"; done
+    echo 'Skipped: shellcheck, it is not installed'
   fi
+}
+
+# Known security holes in packages. Never "unchanged", because reports appear without a change here.
+check_packages() {
+  local report
+  report="$(timeout 60 pnpm audit --json 2>&1)" || true
+  if ! grep -q '"vulnerabilities"' <<<"$report"; then
+    printf '%s\n' "$report"
+    echo 'Skipped: the package registry gave no answer'
+    return
+  fi
+  pnpm audit --audit-level moderate
 }
 
 check_compose() {
@@ -139,6 +170,7 @@ if wait_for_one; then
   start setup unchanged_or_run test:setup
   start compose check_compose
   if [[ "$FULL" == true ]]; then
+    start packages check_packages
     start images env E2E_BUILD_ONLY=true ./scripts/test-e2e-docker.sh
     start migrations unchanged_or_run test:migrations
     start postgres unchanged_or_run test:postgres-upgrade
@@ -168,7 +200,7 @@ done
 remove_images
 
 if ((${#FAILED[@]})); then
-  printf '\nFailed: %s\nLogs: %s\n' "${FAILED[*]}" "$LOGS"
+  printf '\nFailed: %s\nChecked: %s\nLogs: %s\n' "${FAILED[*]}" "$STATE" "$LOGS"
   exit 1
 fi
 rm -rf "$LOGS"
@@ -177,3 +209,4 @@ if ((${#SKIPPED[@]})); then
 else
   printf '\nAll checks passed in %ss.\n' "$SECONDS"
 fi
+printf 'Checked: %s\n' "$STATE"

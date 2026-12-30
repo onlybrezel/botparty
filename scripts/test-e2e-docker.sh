@@ -88,10 +88,15 @@ if [[ "${E2E_BUILD_ONLY:-false}" == true ]]; then
   exit 0
 fi
 "${COMPOSE[@]}" up -d nginx
+ready=false
 for _ in $(seq 1 60); do
-  [[ "$(docker inspect -f '{{.State.Health.Status}}' "${PROJECT}-nginx-1")" == healthy ]] && break
+  [[ "$(docker inspect -f '{{.State.Health.Status}}' "${PROJECT}-nginx-1")" == healthy ]] && { ready=true; break; }
   sleep 1
 done
+if [[ "$ready" == false ]]; then
+  echo 'nginx did not become healthy within a minute.' >&2
+  exit 1
+fi
 
 if [[ "${1:-}" == --client ]]; then
   # Shares the network of the video server, so video needs no public address.
