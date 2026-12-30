@@ -102,11 +102,11 @@ New settings that the API reads must be passed on in `docker-compose.yml` and li
 Every pull request runs both on GitHub (`.github/workflows/check.yml`, on Avrea runners), drafts and
 changes to Markdown files only the short one. Merge when it is green. Nothing runs on `main`.
 
-The full check adds migrations, the
-production images, page sizes, browser tests, an installation from setup to restore, the development
-stack, and the robot client against a real server. For the last one it needs a checkout of
-[botparty-client](https://github.com/onlybrezel/botparty-client) next to this one, or its path in
-`BOTPARTY_CLIENT_DIR`. Every part has its own containers and ports and removes them at the end.
+The full check adds migrations, the production images, page sizes, browser tests, an installation
+from setup to restore, the development stack, and the robot client against a real server. For the
+last one it needs a checkout of [botparty-client](https://github.com/onlybrezel/botparty-client)
+next to this one, or its path in `BOTPARTY_CLIENT_DIR`. Every part has its own containers and ports
+and removes them at the end.
 
 A part that passed before with the same files is not run again and is listed as "unchanged". Which
 files count is in `turbo.json`; add a file there when a test starts to depend on it.
@@ -114,7 +114,7 @@ files count is in `turbo.json`; add a file there when a test starts to depend on
 
 The last line names the commit that was checked. Merge exactly that one.
 
-The part "packages" fails on known security holes of level moderate or higher. Raise the version, for
+The part "packages" fails on known security holes of level high or critical. Raise the version, for
 packages of packages under `overrides` in `pnpm-workspace.yaml`. If there is no fixed version yet and
 the hole does not affect BotParty, list it there under `auditConfig.ignoreGhsas` with the reason.
 

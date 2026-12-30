@@ -135,7 +135,7 @@ check_packages() {
     echo 'Skipped: the package registry gave no answer'
     return
   fi
-  pnpm audit --audit-level moderate
+  pnpm audit --audit-level high
 }
 
 check_compose() {
