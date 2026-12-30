@@ -99,8 +99,8 @@ New settings that the API reads must be passed on in `docker-compose.yml` and li
 ./check.sh --full   # before a merge or release
 ```
 
-Every pull request runs both on GitHub (`.github/workflows/check.yml`, on Avrea runners), drafts and
-changes to Markdown files only the short one. Merge when it is green. Nothing runs on `main`.
+Every pull request runs the full check on GitHub (`.github/workflows/check.yml`), a draft only the
+short one. Merge when it is green. Changes to Markdown files alone run nothing, and neither does `main`.
 
 The full check adds migrations, the production images, page sizes, browser tests, an installation
 from setup to restore, the development stack, and the robot client against a real server. For the

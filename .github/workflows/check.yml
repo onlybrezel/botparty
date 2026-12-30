@@ -1,9 +1,10 @@
 name: Check
 
-# Runs on Avrea, https://console.avrea.com. Only pull requests: main moves by merging what was checked here.
+# Only pull requests: main moves by merging what was checked here.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**/*.md', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
 
 concurrency:
@@ -15,49 +16,33 @@ permissions:
 
 jobs:
   quick:
-    runs-on: avrea-ubuntu-latest-4-vcpu-8gb
+    if: github.event.pull_request.draft
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      full: ${{ steps.scope.outputs.full }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - run: ./check.sh
-      - name: Does the change need the full check?
-        id: scope
-        env:
-          DRAFT: ${{ github.event.pull_request.draft }}
-        run: |
-          full=true
-          if [[ "$DRAFT" == true ]]; then
-            full=false
-          elif [[ "$GITHUB_EVENT_NAME" == pull_request ]] &&
-            ! git diff --name-only HEAD^1 HEAD | grep -qvE '\.md$|^\.github/ISSUE_TEMPLATE/'; then
-            full=false
-          fi
-          echo "full=$full" | tee -a "$GITHUB_OUTPUT"
 
   full:
-    needs: quick
-    if: needs.quick.outputs.full == 'true'
+    if: ${{ !github.event.pull_request.draft }}
+    # https://console.avrea.com. Takes 5 minutes there and more than 9 on ubuntu-latest, which is free.
     runs-on: avrea-ubuntu-latest-8-vcpu
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
+      - *checkout
+      - *pnpm
+      - *node
+      # check.sh looks for it next to this checkout.
       - run: git clone --quiet --depth 1 https://github.com/onlybrezel/botparty-client ../botparty-client
       - run: ./check.sh --full
         env:
