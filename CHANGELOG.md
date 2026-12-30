@@ -120,7 +120,8 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 
 - `./check.sh` runs only what changed since it last passed, and `./check.sh --full` takes about half the time. Firefox and WebKit run the tests that depend on the browser, Chromium runs all of them.
 - Tests are no longer copied into the images.
-- `./check.sh` replaces the GitHub workflows and the PowerShell runner.
+- `./check.sh` replaces the old GitHub workflows and the PowerShell runner. One small workflow runs it for every pull request.
+- The full check fails on packages with known security holes and names the commit it checked.
 
 ### Added
 

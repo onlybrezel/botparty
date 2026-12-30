@@ -108,6 +108,7 @@ describe('dashboard', () => {
       mocks.request.mockResolvedValue({ ...newRobot, claimToken: 'code-123' });
       render(<DashboardPage />);
       fireEvent.change(await screen.findByLabelText('Name'), { target: { value: ' My Rover ' } });
+      mocks.getMyRobots.mockResolvedValue([newRobot]);
       fireEvent.click(screen.getByRole('button', { name: 'Create robot' }));
 
       expect(await screen.findByText('code-123')).toBeInTheDocument();
@@ -145,6 +146,8 @@ describe('robot page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.location.hash = '';
+    // An empty room, and nothing reported by the robot.
+    mocks.request.mockResolvedValue({ people: [], guests: 0, latest: null });
   });
 
   it('explains a robot taken offline by staff instead of asking to connect it', async () => {

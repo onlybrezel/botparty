@@ -1,0 +1,55 @@
+name: Check
+
+# Only pull requests: main moves by merging what was checked here.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**/*.md', '.github/ISSUE_TEMPLATE/**']
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quick:
+    if: github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: ./check.sh
+
+  full:
+    if: ${{ !github.event.pull_request.draft }}
+    # https://console.avrea.com. Takes 5 minutes there and more than 9 on ubuntu-latest, which is free.
+    runs-on: avrea-ubuntu-latest-8-vcpu
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      # check.sh looks for it next to this checkout.
+      - run: git clone --quiet --depth 1 https://github.com/onlybrezel/botparty-client ../botparty-client
+      - run: ./check.sh --full
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: logs
+          path: ${{ runner.temp }}/botparty-check-*
+          retention-days: 5
