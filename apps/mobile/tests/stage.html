@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- The parts of the robot page that the iPhone app has to handle, without a robot. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stage</title>
+    <style>
+      body { margin: 0; font: 1rem system-ui; background: #1c1b22; color: #efeef4; }
+      #stage { display: flex; height: 14rem; align-items: end; justify-content: space-between; background: linear-gradient(90deg, #6536d8, #f59e0b); }
+      button { min-height: 3rem; margin: 0.5rem; font: inherit; }
+      #stage { -webkit-user-select: none; user-select: none; }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <button class="touch-none">Forward</button>
+      <p>Your turn</p>
+      <button id="toggle">Fullscreen</button>
+    </div>
+    <script>
+      document.documentElement.dataset.theme = 'dark';
+      const toggle = document.getElementById('toggle');
+      toggle.addEventListener('click', () => {
+        if (document.fullscreenElement) document.exitFullscreen();
+        else document.getElementById('stage').requestFullscreen();
+      });
+      document.addEventListener('fullscreenchange', () => {
+        toggle.textContent = document.fullscreenElement ? 'Close' : 'Fullscreen';
+      });
+    </script>
+  </body>
+</html>

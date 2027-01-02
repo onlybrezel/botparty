@@ -143,9 +143,9 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
     stageClass =
       'fixed inset-y-0 left-0 right-72 z-[60] bg-black [--stream-stats-top:5.25rem] [--own-buttons-top:max(7.75rem,calc((100vw-18rem)*0.1875+1rem))]';
   } else if (overlay) {
-    stageClass = `fixed inset-0 z-[60] bg-black [--stream-stats-top:5.25rem] max-sm:[--stream-stats-top:7.5rem] max-sm:[--second-camera-top:7.5rem] max-sm:[--own-buttons-top:calc(8.5rem+19vw)] ${
+    stageClass = `fixed inset-0 z-[60] bg-black [--stream-stats-top:5.25rem] max-sm:[--stream-stats-top:7.5rem] max-sm:[--second-camera-top:7.5rem] max-sm:portrait:[--own-buttons-top:calc(8.5rem+19vw)] max-sm:landscape:[--own-buttons-top:5.25rem] ${
       sideways ? 'sm:[--own-buttons-top:3.75rem]' : ''
-    } ${hasOwnButtons ? 'sm:[--second-camera-right:14.5rem]' : sideways ? 'sm:[--second-camera-right:5.5rem]' : ''}`;
+    } ${hasOwnButtons ? 'landscape:[--second-camera-right:14.5rem] sm:[--second-camera-right:14.5rem]' : sideways ? 'sm:[--second-camera-right:5.5rem]' : ''}`;
   }
 
   return (
@@ -168,8 +168,12 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                 actions={actions}
               />
             </div>
-            {/* Video, arrows, time and Stop stay on screen while the own buttons and the chat scroll. */}
-            <div ref={stage.stageRef} className={stageClass}>
+            {/* Video, arrows, time and Stop stay on screen while the own buttons and the chat scroll.
+                A finger that holds an arrow must not select the text next to it. */}
+            <div
+              ref={stage.stageRef}
+              className={`${stageClass} ${state.isDriver ? 'select-none' : ''}`}
+            >
               <div
                 className={
                   overlay
@@ -244,7 +248,11 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
 
               {overlay ? (
                 <>
-                  <div className="absolute left-2 top-2 z-20 rounded-lg bg-[var(--card)] px-3 py-1.5 max-sm:right-2 sm:max-w-[calc(100%-min(33.4%,18rem)-var(--second-camera-right,0.5rem)-1.25rem)]">
+                  <div
+                    className={`absolute left-2 top-2 z-20 rounded-lg bg-[var(--card)] px-3 py-1.5 sm:max-w-[calc(100%-min(33.4%,18rem)-var(--second-camera-right,0.5rem)-1.25rem)] ${
+                      sideways && !chatOpen ? 'max-sm:right-[5.5rem]' : 'max-sm:right-2'
+                    }`}
+                  >
                     {statusLine}
                   </div>
                   <OverlayControls state={state} />
@@ -278,7 +286,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                   </div>
                   <StopButton
                     state={state}
-                    className={`max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 sm:h-[114px] sm:w-32 sm:shrink-0 ${
+                    className={`max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 max-sm:px-1 sm:h-[114px] sm:w-32 sm:shrink-0 ${
                       steering
                         ? 'max-sm:h-[134px] max-[359px]:px-0 max-[359px]:text-xs'
                         : 'max-sm:h-14'

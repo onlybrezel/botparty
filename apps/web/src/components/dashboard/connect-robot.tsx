@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,6 +10,8 @@ import { INSTALL_COMMAND, readError, type OwnerRobot } from '@/lib/api/owner';
 import { timeAgo } from '@/lib/relative-time';
 import { pushToast } from '@/lib/toast';
 import { CopyLine } from './copy-line';
+
+const PhoneCode = dynamic(() => import('./phone-code'), { ssr: false });
 
 export function NewCodeButton({
   robot,
@@ -77,6 +80,12 @@ export function ConnectRobot({
           <NewCodeButton robot={robot} onCode={onCode} />
         )}
       </div>
+      {code ? (
+        <div className="space-y-2">
+          <p className="text-sm">Or use a phone as the robot: scan this with the BotParty Robot app.</p>
+          <PhoneCode code={code} />
+        </div>
+      ) : null}
       <p role="status" className="flex items-center gap-2 text-sm font-medium">
         <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
         Waiting for {robot.name}...

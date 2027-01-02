@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From apps/web/src/app/globals.css -->
+<resources>
+    <color name="background_light">#ffffff</color>
+    <color name="background_dark">#1c1b22</color>
+    <color name="background">@color/background_light</color>
+    <color name="icon_background">#efe9fd</color>
+    <color name="primary">#6536d8</color>
+</resources>

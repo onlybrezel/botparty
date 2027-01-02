@@ -41,6 +41,7 @@ is set. `SEED_DEMO_DATA=true` in `.env` adds example robots.
 | `apps/web/src/components`                    | Product views; dashboard and robot-room workflows live in named feature folders |
 | `apps/web/src/lib/api`                       | The only browser HTTP client path, including cookies, CSRF and error mapping    |
 | `apps/arena`                                 | Game server of the robot football at `/arena`: physics, bots, matches           |
+| `apps/mobile`                                | App for Android and iPhone that shows the website                               |
 | `packages/shared`                            | Runtime schemas, protocol constants and cross-application contract types        |
 | `packages/prisma`                            | PostgreSQL schema, migrations, generated client and seed                        |
 | `docker-compose*.yml`, `docker/`             | Services, images, nginx                                                         |
@@ -138,6 +139,73 @@ What belongs where:
 - Nothing with faked answers in the browser tests; a unit test does that in milliseconds.
 
 Add a test for every bug you fix, with the real message or request that caused it.
+
+## Phone app
+
+`apps/mobile` is a Capacitor app that opens <https://botparty.live>. A change to the website is in the
+app at once; only a change in `apps/mobile` needs a new version of the app.
+
+`www/app.js` runs in every page before the page's own code. It adds the browser functions that the web
+views of phones do not have (fullscreen, wake lock, sharing, vibration, downloads) and tells the phone
+what the page shows. The website needs no code for the app. In the two places where it has to know,
+it asks `apps/web/src/lib/phone-app.ts`. `www/index.html` is the page for a missing connection.
+
+The phone's side is one class per system: `MainActivity.java` and `MainViewController.swift`.
+
+```bash
+pnpm --filter @botparty/mobile test
+# Android: needs Java 21 and the Android SDK (ANDROID_HOME)
+pnpm --filter @botparty/mobile android   # apps/mobile/android/app/build/outputs/apk/debug
+# A test app for the website on your computer
+adb reverse tcp:3000 tcp:3000
+BOTPARTY_APP_URL=http://127.0.0.1:3000 pnpm --filter @botparty/mobile android
+# iPhone: on a Mac, then open apps/mobile/ios/App/App.xcodeproj
+pnpm --filter @botparty/mobile exec cap sync ios
+```
+
+`.github/workflows/mobile.yml` builds both apps when `apps/mobile` changes and starts the iPhone app in
+the simulator. The run has these files:
+
+- `android-test-app`: can be installed, only for tests. Every run has another key, so remove the old test
+  app first.
+- `iphone-unsigned-app`: has to be signed before it runs on an iPhone.
+- `screenshots-iPhone-17` and `screenshots-iPhone-SE-3rd-generation`
+
+Signed app for Android: start the workflow by hand (**Run workflow**). It needs these secrets of the
+repository, without them it builds only the test apps:
+
+| Secret                      |                                    |
+| --------------------------- | ---------------------------------- |
+| `ANDROID_KEYSTORE_BASE64`   | The key file, `base64 -w0 <file>`  |
+| `ANDROID_KEYSTORE_PASSWORD` | Password of the file               |
+| `ANDROID_KEY_ALIAS`         | Name of the key in it              |
+| `ANDROID_KEY_PASSWORD`      | Password of the key                |
+
+Keep the key file. Android installs an update only when it has the same key.
+
+The version is in `apps/mobile/package.json`. Raise it for every release.
+
+Links to botparty.live open the app once the website names it:
+
+- Android: put the fingerprint of the release key (`keytool -list -v -keystore <file>`) into
+  `apps/web/public/.well-known/assetlinks.json`. With Google Play, add the one from **App signing** there.
+
+  ```json
+  [{
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "live.botparty.app",
+      "sha256_cert_fingerprints": ["AA:BB:..."]
+    }
+  }]
+  ```
+
+  Until then, a user can allow it in the Android settings of the app under **Open by default**.
+- iPhone: needs a paid Apple team. Put
+  `{ "applinks": { "details": [{ "appIDs": ["<team id>.live.botparty.app"], "components": [{ "/": "*" }] }] } }`
+  into `apple-app-site-association` next to it, and set `CODE_SIGN_ENTITLEMENTS` to `App/App.entitlements`
+  in Xcode.
 
 ## Dependencies
 

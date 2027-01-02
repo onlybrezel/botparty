@@ -13,6 +13,7 @@ import { chipClass } from '@/components/ui/selected';
 import { Switch } from '@/components/ui/switch';
 import { Dialog } from '@/components/ui/dialog';
 import { usePreferences } from '@/lib/preferences';
+import { isPhoneApp } from '@/lib/phone-app';
 import { loginPath } from '@/lib/next-path';
 import { paymentsEnabled } from '@/lib/release-features';
 import { ChangePasswordForm } from './change-password-form';
@@ -63,9 +64,9 @@ export default function SettingsPage() {
   const [exportingData, setExportingData] = useState(false);
   const [exportPassword, setExportPassword] = useState('');
   const [revokingSessions, setRevokingSessions] = useState(false);
-  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>(
-    'default',
-  );
+  const [notificationPermission, setNotificationPermission] = useState<
+    NotificationPermission | 'unsupported' | 'app'
+  >('default');
   const [notificationPreferences, setNotificationPreferences] = useState(defaultNotificationPreferences);
 
   useEffect(() => {
@@ -81,7 +82,8 @@ export default function SettingsPage() {
     let active = true;
 
     if (typeof window !== 'undefined') {
-      setNotificationPermission('Notification' in window ? Notification.permission : 'unsupported');
+      const permission = 'Notification' in window ? Notification.permission : 'unsupported';
+      setNotificationPermission(isPhoneApp() ? 'app' : permission);
     }
 
     api.setToken(accessToken);
@@ -387,7 +389,7 @@ export default function SettingsPage() {
             <p className="text-sm text-[var(--muted-foreground)]">
               Browser notifications are blocked. Allow them in your browser settings.
             </p>
-          ) : notificationPermission === 'granted' ? null : (
+          ) : notificationPermission === 'granted' || notificationPermission === 'app' ? null : (
             <Button type="button" variant="secondary" onClick={() => void requestNotificationPermission()}>
               Turn on browser notifications
             </Button>

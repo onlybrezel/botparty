@@ -54,7 +54,7 @@ export default async function HomePage({
         <div>
           <h1 className="text-[22px] font-bold leading-tight">{heading}</h1>
           <p className="mt-0.5 text-[15px] text-[var(--muted-foreground)]">
-            Pick a robot, wait for your turn and drive it from your browser.
+            Pick a robot, wait for your turn and drive it.
           </p>
         </div>
         <form action="/" method="get" className="flex w-full gap-2 sm:w-auto">

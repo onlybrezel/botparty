@@ -77,7 +77,7 @@ export function ExtraButtons({ state }: { state: RobotViewState }) {
   const { extraButtonControls, sliderControls, xyControls } = state.widgets;
   if (extraButtonControls.length + sliderControls.length + xyControls.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-2.5">
+    <div className="flex select-none flex-wrap items-center gap-x-2 gap-y-2.5">
       {extraButtonControls.map((button) => (
         <button
           key={button.id}
@@ -135,7 +135,7 @@ export function OverlayControls({ state }: { state: RobotViewState }) {
         <div className="min-h-0 overflow-y-auto rounded-lg bg-[var(--card)] p-2 empty:hidden">
           <ExtraButtons state={state} />
         </div>
-        <StopButton state={state} className="h-20 w-28 shrink-0" />
+        <StopButton state={state} className="min-h-20 w-min min-w-28 shrink-0" />
       </div>
     </>
   );
