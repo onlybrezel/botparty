@@ -244,7 +244,11 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
 
               {overlay ? (
                 <>
-                  <div className="absolute left-2 top-2 z-20 rounded-lg bg-[var(--card)] px-3 py-1.5 max-sm:right-2 sm:max-w-[calc(100%-min(33.4%,18rem)-var(--second-camera-right,0.5rem)-1.25rem)]">
+                  <div
+                    className={`absolute left-2 top-2 z-20 rounded-lg bg-[var(--card)] px-3 py-1.5 sm:max-w-[calc(100%-min(33.4%,18rem)-var(--second-camera-right,0.5rem)-1.25rem)] ${
+                      sideways && !chatOpen ? 'max-sm:right-[5.5rem]' : 'max-sm:right-2'
+                    }`}
+                  >
                     {statusLine}
                   </div>
                   <OverlayControls state={state} />

@@ -38,6 +38,7 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @botparty/mobile
       - run: pnpm test
       - run: pnpm exec cap sync android
+        working-directory: apps/mobile
       - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
       # Without a key the release only shows that it still builds.
       - run: ./gradlew --console=plain lintDebug assembleDebug assembleRelease
@@ -83,6 +84,7 @@ jobs:
       - *install
       - &sync-ios
         run: pnpm exec cap sync ios
+        working-directory: apps/mobile
       - name: Build without a signature
         run: |
           version="$(node -p 'require("../../package.json").version')"
