@@ -47,6 +47,7 @@ public class MainActivity extends BridgeActivity {
     private static final String LAST_PAGE = "page";
     private static final long FIRST_PAGE_MS = 20_000;
     private static final long PAGE_ANSWER_MS = 1_000;
+    private static final long COOKIES_MS = 3_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean ready;
@@ -104,7 +105,11 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
-        // Android saves cookies only every 30 seconds. Losing the newest one means signing in again.
+        saveCookies();
+    }
+
+    /** Android does it only every 30 seconds. Losing the newest cookie means signing in again. */
+    private void saveCookies() {
         CookieManager.getInstance().flush();
     }
 
@@ -233,6 +238,8 @@ public class MainActivity extends BridgeActivity {
         @Override
         public void onPageFinished(WebView view, String address) {
             super.onPageFinished(view, address);
+            // The website renews the sign-in right after loading.
+            handler.postDelayed(MainActivity.this::saveCookies, COOKIES_MS);
             if (unreachable == null || address.equals(bridge.getErrorUrl())) return;
             // "Back" must not lead to the page without a connection.
             unreachable = null;
