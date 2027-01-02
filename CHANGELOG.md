@@ -6,6 +6,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 
 ### For viewers
 
+- BotParty app for Android and iPhone. The video fills the whole screen while you drive, the phone turns by itself, and the controls can be felt.
 - New look for the whole site, light and dark. In the room, the video is as large as the screen allows, with the line and the chat next to it. On phones, the room has no menu bar.
 - On phones, the video, the controls and the chat are on one page instead of behind tabs.
 - Robot football at `/arena`: three against three, live in the browser, without an account. Computer players fill the free places.
@@ -48,6 +49,7 @@ All notable operator-facing changes are recorded here. Releases use semantic ver
 
 ### For robot owners
 
+- A phone can be the robot: scan the code next to the connection code with the BotParty Robot app.
 - Robot settings are one simple list. Unsaved changes are shown and can be discarded.
 - Under **Advanced**, choose the picture of each camera (Smooth, Balanced, Sharp or Data saver) and whether all cameras are sent or only one. Each choice says what it costs. Needs robot client 0.4.
 - The same place shows how many pictures per second really arrive, and says so when cameras get in each other's way on USB, the processor is busy or the room is too dark.
