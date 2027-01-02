@@ -135,7 +135,7 @@ export function OverlayControls({ state }: { state: RobotViewState }) {
         <div className="min-h-0 overflow-y-auto rounded-lg bg-[var(--card)] p-2 empty:hidden">
           <ExtraButtons state={state} />
         </div>
-        <StopButton state={state} className="h-20 w-28 shrink-0" />
+        <StopButton state={state} className="min-h-20 w-min min-w-28 shrink-0" />
       </div>
     </>
   );

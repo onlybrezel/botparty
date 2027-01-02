@@ -282,7 +282,7 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                   </div>
                   <StopButton
                     state={state}
-                    className={`max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 sm:h-[114px] sm:w-32 sm:shrink-0 ${
+                    className={`max-sm:order-3 max-sm:min-w-0 max-sm:flex-1 max-sm:px-1 sm:h-[114px] sm:w-32 sm:shrink-0 ${
                       steering
                         ? 'max-sm:h-[134px] max-[359px]:px-0 max-[359px]:text-xs'
                         : 'max-sm:h-14'

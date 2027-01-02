@@ -5,7 +5,7 @@ import UIKit
 final class PhonePlugin: CAPInstancePlugin, CAPBridgedPlugin {
     let identifier = "PhonePlugin"
     let jsName = "Phone"
-    let pluginMethods = ["show", "ready", "retry", "tap", "buzz", "save"].map {
+    let pluginMethods = ["show", "ready", "retry", "tap", "buzz", "save"].compactMap {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
