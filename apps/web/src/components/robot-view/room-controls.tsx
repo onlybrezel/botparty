@@ -77,7 +77,7 @@ export function ExtraButtons({ state }: { state: RobotViewState }) {
   const { extraButtonControls, sliderControls, xyControls } = state.widgets;
   if (extraButtonControls.length + sliderControls.length + xyControls.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-2.5">
+    <div className="flex select-none flex-wrap items-center gap-x-2 gap-y-2.5">
       {extraButtonControls.map((button) => (
         <button
           key={button.id}

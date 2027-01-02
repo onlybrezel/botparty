@@ -168,8 +168,12 @@ export default function RobotView({ robot }: { robot: RobotPublic }) {
                 actions={actions}
               />
             </div>
-            {/* Video, arrows, time and Stop stay on screen while the own buttons and the chat scroll. */}
-            <div ref={stage.stageRef} className={stageClass}>
+            {/* Video, arrows, time and Stop stay on screen while the own buttons and the chat scroll.
+                A finger that holds an arrow must not select the text next to it. */}
+            <div
+              ref={stage.stageRef}
+              className={`${stageClass} ${state.isDriver ? 'select-none' : ''}`}
+            >
               <div
                 className={
                   overlay

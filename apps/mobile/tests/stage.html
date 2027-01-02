@@ -8,12 +8,14 @@
     <style>
       body { margin: 0; font: 1rem system-ui; background: #1c1b22; color: #efeef4; }
       #stage { display: flex; height: 14rem; align-items: end; justify-content: space-between; background: linear-gradient(90deg, #6536d8, #f59e0b); }
-      button { min-height: 3rem; margin: 0.5rem; font: inherit; -webkit-user-select: none; user-select: none; }
+      button { min-height: 3rem; margin: 0.5rem; font: inherit; }
+      #stage { -webkit-user-select: none; user-select: none; }
     </style>
   </head>
   <body>
     <div id="stage">
       <button class="touch-none">Forward</button>
+      <p>Your turn</p>
       <button id="toggle">Fullscreen</button>
     </div>
     <script>
