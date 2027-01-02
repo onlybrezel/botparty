@@ -1,0 +1,139 @@
+name: Mobile app
+
+on:
+  pull_request:
+    paths: ['apps/mobile/**', '.github/workflows/mobile.yml', '.node-version']
+  # Started by hand it also builds the signed app for Android, when the key is there.
+  workflow_dispatch:
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/mobile/android
+    env:
+      HAS_KEY: ${{ github.event_name == 'workflow_dispatch' && secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - &install
+        run: pnpm install --frozen-lockfile --filter @botparty/mobile
+      - run: pnpm test
+      - run: pnpm exec cap sync android
+      - run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+      # Without a key the release only shows that it still builds.
+      - run: ./gradlew --console=plain lintDebug assembleDebug assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-test-app
+          path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build the signed app
+        if: env.HAS_KEY == 'true'
+        run: |
+          base64 --decode <<< "$KEYSTORE" > "$ANDROID_KEYSTORE_FILE"
+          ./gradlew --console=plain assembleRelease bundleRelease
+          rm "$ANDROID_KEYSTORE_FILE"
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.HAS_KEY == 'true'
+        with:
+          name: android-signed-app
+          path: |
+            apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            apps/mobile/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
+
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 20
+    defaults: &in-ios
+      run:
+        working-directory: apps/mobile/ios/App
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - &sync-ios
+        run: pnpm exec cap sync ios
+      - name: Build without a signature
+        run: |
+          version="$(node -p 'require("../../package.json").version')"
+          IFS=. read -r major minor patch <<< "$version"
+          xcodebuild build -project App.xcodeproj -scheme App -configuration Release \
+            -destination generic/platform=iOS -derivedDataPath build \
+            MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION=$((major * 10000 + minor * 100 + patch)) \
+            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { grep -E 'error:' build.log; tail -n 40 build.log; exit 1; }
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry BotParty-unsigned.ipa Payload
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iphone-unsigned-app
+          path: apps/mobile/ios/App/BotParty-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+  iphone-test:
+    runs-on: macos-26
+    timeout-minutes: 35
+    defaults: *in-ios
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - *sync-ios
+      - name: Build for the simulator
+        run: |
+          # The test page comes from this computer, without https.
+          plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking": true}' App/Info.plist
+          xcodebuild build-for-testing -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            > build.log 2>&1 || { grep -E 'error:' build.log; tail -n 40 build.log; exit 1; }
+      - name: Test on a large and a small iPhone
+        run: |
+          small="$(xcrun simctl create 'iPhone SE' com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation)"
+          python3 -m http.server 8123 --bind 127.0.0.1 --directory ../../tests > /dev/null 2>&1 &
+          mkdir "$TEST_RUNNER_SCREENSHOTS"
+          for device in 'name=iPhone 17' "id=$small"; do
+            xcodebuild test-without-building -project App.xcodeproj -scheme App -destination "platform=iOS Simulator,$device" \
+              -derivedDataPath build -resultBundlePath "results-${#device}" > test.log 2>&1 && code=0 || code=$?
+            grep -E "^Test (Case|Suite)|error:" test.log || true
+            ((code == 0)) || { tail -n 40 test.log; exit 1; }
+          done
+        env:
+          TEST_RUNNER_SCREENSHOTS: ${{ runner.temp }}/screenshots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: iphone-screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 14

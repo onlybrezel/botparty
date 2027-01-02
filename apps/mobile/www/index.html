@@ -1,0 +1,108 @@
+<!doctype html>
+<!-- Shown when the website cannot be reached. Everything is in this file, because nothing else loads then. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BotParty</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --background: #1c1b22;
+        --foreground: #efeef4;
+        --muted-foreground: #aaa7b8;
+        --primary: #7446e8;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --background: #ffffff;
+          --foreground: #1e1c27;
+          --muted-foreground: #615e6e;
+          --primary: #6536d8;
+        }
+      }
+      body {
+        box-sizing: border-box;
+        display: flex;
+        min-height: 100vh;
+        margin: 0;
+        padding: 1.5rem;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        background: var(--background);
+        color: var(--foreground);
+        font: 1rem/1.5 system-ui, sans-serif;
+        text-align: center;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      svg {
+        width: 6rem;
+      }
+      h1 {
+        margin: 1.25rem 0 0.25rem;
+        font-size: 1.375rem;
+        line-height: 1.3;
+      }
+      p {
+        margin: 0;
+        color: var(--muted-foreground);
+      }
+      button {
+        min-width: 11rem;
+        min-height: 3rem;
+        margin-top: 1.75rem;
+        padding: 0 1.5rem;
+        border: 0;
+        border-radius: 0.5rem;
+        background: var(--primary);
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        -webkit-tap-highlight-color: transparent;
+      }
+      button:disabled {
+        opacity: 0.6;
+      }
+      @media (max-height: 400px) {
+        svg {
+          width: 4rem;
+        }
+        h1 {
+          margin-top: 0.75rem;
+        }
+        button {
+          margin-top: 1rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg viewBox="0 0 64 56" aria-hidden="true">
+      <path d="M32 11.5v7" stroke="#7c3aed" stroke-width="3" stroke-linecap="round" />
+      <circle cx="32" cy="9.5" r="2.9" fill="#6b6879" />
+      <rect x="3" y="25" width="9" height="17" rx="4" fill="#5b21b6" />
+      <rect x="52" y="25" width="9" height="17" rx="4" fill="#5b21b6" />
+      <rect x="7" y="16" width="50" height="38" rx="14" fill="#7c3aed" />
+      <g stroke="#09090b" stroke-width="3" stroke-linecap="round">
+        <path d="M20.5 34h7M36.5 34h7M26 44.5h12" />
+      </g>
+    </svg>
+    <h1>BotParty can't be reached</h1>
+    <p>Check your internet connection.</p>
+    <button type="button">Try again</button>
+    <script>
+      const button = document.querySelector('button');
+      const retry = () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        button.textContent = 'Connecting…';
+        window.Capacitor.nativePromise('Phone', 'retry');
+      };
+      button.addEventListener('click', retry);
+      window.addEventListener('online', retry);
+    </script>
+  </body>
+</html>

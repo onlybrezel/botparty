@@ -1,0 +1,53 @@
+import groovy.json.JsonSlurper
+
+apply plugin: 'com.android.application'
+
+def app = new JsonSlurper().parse(file('../../package.json'))
+def (major, minor, patch) = app.version.tokenize('.')*.toInteger()
+// The key is only on the machine that builds a release, see docs/development.md.
+def keystore = System.getenv('ANDROID_KEYSTORE_FILE')
+
+android {
+    namespace = 'live.botparty.app'
+    compileSdk = rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId = 'live.botparty.app'
+        minSdk = rootProject.ext.minSdkVersion
+        targetSdk = rootProject.ext.targetSdkVersion
+        versionName = app.version
+        versionCode = major * 10000 + minor * 100 + patch
+    }
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile = file(keystore)
+                storePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword = System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig = signingConfigs.findByName('release')
+        }
+    }
+    lint {
+        // Only a release build runs this. New library versions are no reason to fail.
+        disable += ['GradleDependency', 'AndroidGradlePluginVersion', 'NewerVersionAvailable']
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:${rootProject.ext.androidxAppCompatVersion}"
+    implementation "androidx.activity:activity:${rootProject.ext.androidxActivityVersion}"
+    implementation "androidx.core:core-splashscreen:${rootProject.ext.coreSplashScreenVersion}"
+    implementation "androidx.webkit:webkit:${rootProject.ext.androidxWebkitVersion}"
+    implementation project(':capacitor-android')
+}
+
+apply from: 'capacitor.build.gradle'

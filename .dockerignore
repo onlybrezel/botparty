@@ -25,6 +25,7 @@ data
 .local-ci-tmp
 
 assets
+apps/mobile
 
 # Tests are not part of the images, and changing one does not build them again.
 **/*.spec.ts

@@ -1,0 +1,27 @@
+# Written by "cap sync"
+android/capacitor.settings.gradle
+android/capacitor-cordova-android-plugins/
+android/app/capacitor.build.gradle
+android/app/src/main/assets/
+android/app/src/main/res/xml/config.xml
+ios/capacitor-cordova-ios-plugins/
+ios/App/CapApp-SPM/Package.swift
+ios/App/CapApp-SPM/symlinks/
+ios/App/App/capacitor.config.json
+ios/App/App/config.xml
+ios/App/App/public/
+
+# Builds
+.gradle/
+.idea/
+build/
+DerivedData/
+local.properties
+xcuserdata/
+Package.resolved
+
+# Keys
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
