@@ -7,7 +7,6 @@ final class AppTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .light
     }
 
     func testWebsite() {
@@ -22,16 +21,16 @@ final class AppTests: XCTestCase {
         XCTAssert(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         email.typeText("somebody")
         app.webViews.secureTextFields.firstMatch.tap()
+        Thread.sleep(forTimeInterval: 3)
         picture("sign-in")
         XCTAssert(app.webViews.secureTextFields.firstMatch.isHittable)
 
-        XCUIDevice.shared.appearance = .dark
         app.terminate()
         app.launch()
         picture("start")
         XCTAssert(app.buttons["Open navigation menu"].waitForExistence(timeout: 60))
-        picture("home-dark")
         app.buttons["Open navigation menu"].tap()
+        XCTAssert(app.buttons["Close navigation menu"].waitForExistence(timeout: 10))
         picture("menu")
         XCUIDevice.shared.orientation = .landscapeLeft
         picture("home-sideways")
@@ -56,7 +55,7 @@ final class AppTests: XCTestCase {
     }
 
     func testNoConnection() {
-        open("http://localhost:9")
+        open("http://localhost:8124")
         let retry = app.buttons["Try again"]
         XCTAssert(retry.waitForExistence(timeout: 30))
         picture("offline")

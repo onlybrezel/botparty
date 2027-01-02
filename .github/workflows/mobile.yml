@@ -122,15 +122,22 @@ jobs:
             > build.log 2>&1 || { grep -E 'error:' build.log; tail -n 40 build.log; exit 1; }
       - name: Test on a large and a small iPhone
         run: |
-          small="$(xcrun simctl create 'iPhone SE' com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation)"
           python3 -m http.server 8123 --bind 127.0.0.1 --directory ../../tests > /dev/null 2>&1 &
           mkdir "$TEST_RUNNER_SCREENSHOTS"
-          for device in 'name=iPhone 17' "id=$small"; do
-            xcodebuild test-without-building -project App.xcodeproj -scheme App -destination "platform=iOS Simulator,$device" \
-              -derivedDataPath build -resultBundlePath "results-${#device}" > test.log 2>&1 && code=0 || code=$?
+          failed=0
+          test_on() {
+            id="$(xcrun simctl create "$1" "com.apple.CoreSimulator.SimDeviceType.$2")"
+            xcrun simctl bootstatus "$id" -b > /dev/null
+            xcrun simctl ui "$id" appearance "$3"
+            echo "$1"
+            xcodebuild test-without-building -project App.xcodeproj -scheme App -destination "platform=iOS Simulator,id=$id" \
+              -derivedDataPath build -resultBundlePath "results-$2" > test.log 2>&1 || { failed=1; tail -n 40 test.log; }
             grep -E "^Test (Case|Suite)|error:" test.log || true
-            ((code == 0)) || { tail -n 40 test.log; exit 1; }
-          done
+            xcrun simctl shutdown "$id"
+          }
+          test_on 'iPhone 17' iPhone-17 light
+          test_on 'iPhone SE' iPhone-SE-3rd-generation dark
+          exit "$failed"
         env:
           TEST_RUNNER_SCREENSHOTS: ${{ runner.temp }}/screenshots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
