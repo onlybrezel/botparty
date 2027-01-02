@@ -74,7 +74,9 @@ final class MainViewController: UIViewController {
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(cover)
         timeout = .scheduledTimer(withTimeInterval: Self.firstPageSeconds, repeats: false) { [weak self] _ in
-            self?.site.showOffline()
+            guard let self else { return }
+            // A page that is only slow goes on loading.
+            if self.page.backForwardList.currentItem == nil { self.site.showOffline() } else { self.ready() }
         }
     }
 

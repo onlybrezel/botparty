@@ -85,7 +85,10 @@ public class MainActivity extends BridgeActivity {
         String last = state == null ? null : state.getString(LAST_PAGE);
         open(last == null ? getIntent().getData() : Uri.parse(last));
         handler.postDelayed(() -> {
-            if (!ready) showOffline(page.getUrl());
+            if (ready) return;
+            // A page that is only slow goes on loading.
+            if (page.copyBackForwardList().getCurrentItem() == null) showOffline(page.getUrl());
+            else ready = true;
         }, FIRST_PAGE_MS);
     }
 
@@ -173,6 +176,12 @@ public class MainActivity extends BridgeActivity {
 
     void ready() {
         ready = true;
+        WebView page = bridge.getWebView();
+        if (unreachable != null && !bridge.getErrorUrl().equals(page.getUrl())) {
+            // "Back" must not lead to the page without a connection.
+            unreachable = null;
+            page.clearHistory();
+        }
         // Android writes the time since the start to its log.
         reportFullyDrawn();
     }
@@ -240,10 +249,6 @@ public class MainActivity extends BridgeActivity {
             super.onPageFinished(view, address);
             // The website renews the sign-in right after loading.
             handler.postDelayed(MainActivity.this::saveCookies, COOKIES_MS);
-            if (unreachable == null || address.equals(bridge.getErrorUrl())) return;
-            // "Back" must not lead to the page without a connection.
-            unreachable = null;
-            view.clearHistory();
         }
 
         @Override

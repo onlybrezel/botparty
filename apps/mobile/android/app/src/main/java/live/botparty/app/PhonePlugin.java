@@ -2,6 +2,7 @@ package live.botparty.app;
 
 import android.annotation.SuppressLint;
 import androidx.webkit.WebViewCompat;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -51,6 +52,12 @@ public class PhonePlugin extends Plugin {
     @PluginMethod
     public void ready(PluginCall call) {
         answer(call, activity()::ready);
+    }
+
+    /** The page for a missing connection has its own address here. */
+    @PluginMethod
+    public void website(PluginCall call) {
+        call.resolve(new JSObject().put("address", getBridge().getServerUrl()));
     }
 
     @PluginMethod

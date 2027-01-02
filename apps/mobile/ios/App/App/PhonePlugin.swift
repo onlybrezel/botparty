@@ -5,7 +5,7 @@ import UIKit
 final class PhonePlugin: CAPInstancePlugin, CAPBridgedPlugin {
     let identifier = "PhonePlugin"
     let jsName = "Phone"
-    let pluginMethods = ["show", "ready", "retry", "tap", "buzz", "save"].compactMap {
+    let pluginMethods = ["show", "ready", "website", "retry", "tap", "buzz", "save"].compactMap {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
 
@@ -32,6 +32,10 @@ final class PhonePlugin: CAPInstancePlugin, CAPBridgedPlugin {
 
     @objc func ready(_ call: CAPPluginCall) {
         answer(call) { $0.main?.ready() }
+    }
+
+    @objc func website(_ call: CAPPluginCall) {
+        call.resolve(["address": bridge?.config.serverURL.absoluteString ?? ""])
     }
 
     @objc func retry(_ call: CAPPluginCall) {

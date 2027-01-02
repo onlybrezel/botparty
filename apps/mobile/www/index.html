@@ -94,15 +94,47 @@
     <p>Check your internet connection.</p>
     <button type="button">Try again</button>
     <script>
+      const CHECK_MS = 3000;
+      const CHECK_LIMIT_MS = 10000;
+      const BUTTON_MS = 6000;
+      const LOAD_MS = 20000;
+
       const button = document.querySelector('button');
-      const retry = () => {
-        if (button.disabled) return;
+      const phone = (method) => window.Capacitor.nativePromise('Phone', method);
+      let openedAt = -LOAD_MS;
+
+      // This page stays until the website answers, also when that takes longer than the button waits.
+      const open = () => {
+        openedAt = performance.now();
+        void phone('retry');
+      };
+
+      button.addEventListener('click', () => {
         button.disabled = true;
         button.textContent = 'Connecting…';
-        window.Capacitor.nativePromise('Phone', 'retry');
+        setTimeout(() => {
+          button.disabled = false;
+          button.textContent = 'Try again';
+        }, BUTTON_MS);
+        open();
+      });
+      window.addEventListener('online', open);
+
+      // Often the phone was never offline, so nothing says that the website can be reached again.
+      // A small picture shows it. Error pages and sign-in pages of a Wi-Fi are no picture.
+      const check = async (address) => {
+        const found = !document.hidden && (await new Promise((resolve) => {
+          const picture = new Image();
+          picture.onload = () => resolve(true);
+          picture.onerror = () => resolve(false);
+          setTimeout(() => resolve(false), CHECK_LIMIT_MS);
+          picture.src = new URL(`/brand/favicon-16x16.png?${Date.now()}`, address);
+        }));
+        // A slow page that is already on its way is not started again.
+        if (found && performance.now() - openedAt >= LOAD_MS) open();
+        setTimeout(check, CHECK_MS, address);
       };
-      button.addEventListener('click', retry);
-      window.addEventListener('online', retry);
+      void phone('website').then(({ address }) => setTimeout(check, CHECK_MS, address));
     </script>
   </body>
 </html>
