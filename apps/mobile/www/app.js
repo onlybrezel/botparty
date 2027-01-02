@@ -137,15 +137,25 @@
     { capture: true, passive: true },
   );
 
-  // Web views cannot download what the page made itself.
+  // Web views cannot download what the page made itself. The page may not fetch its own "blob:" addresses either.
+  const files = new Map();
+  const { createObjectURL, revokeObjectURL } = URL;
+  URL.createObjectURL = (file) => {
+    const address = createObjectURL.call(URL, file);
+    files.set(address, file);
+    return address;
+  };
+  URL.revokeObjectURL = (address) => {
+    files.delete(address);
+    revokeObjectURL.call(URL, address);
+  };
   const click = HTMLAnchorElement.prototype.click;
   define(HTMLAnchorElement.prototype, 'click', {
     value() {
-      if (!this.download || !this.href.startsWith('blob:')) return click.call(this);
+      const file = this.download ? files.get(this.href) : undefined;
+      if (!file) return click.call(this);
       const name = this.download;
-      fetch(this.href)
-        .then((file) => file.text())
-        .then((text) => send('save', { name, text }));
+      void file.text().then((text) => send('save', { name, text }));
     },
   });
 

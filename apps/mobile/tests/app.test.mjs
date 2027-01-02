@@ -20,6 +20,8 @@ async function start(page = '', { userAgent = ANDROID, theme } = {}) {
   window.requestAnimationFrame = (next) => setTimeout(next);
   window.CSSStyleSheet.prototype.replaceSync = () => undefined;
   window.document.adoptedStyleSheets = [];
+  window.URL.createObjectURL = () => 'blob:http://localhost/1';
+  window.URL.revokeObjectURL = () => undefined;
   Object.defineProperty(window.navigator, 'userAgent', { value: userAgent });
   setHidden(false);
 
@@ -118,8 +120,9 @@ test('Android shares a link with its text', async () => {
 });
 
 test('a file made by the page goes to the phone', async () => {
-  const { calls } = await start('<a href="blob:http://localhost/1" download="data.json"></a>');
-  window.fetch = () => Promise.resolve({ text: () => Promise.resolve('{}') });
+  const { calls } = await start('<a download="data.json"></a>');
+  find('a').href = window.URL.createObjectURL({ text: () => Promise.resolve('{}') });
   find('a').click();
+  window.URL.revokeObjectURL(find('a').href);
   await vi.waitFor(() => expect(calls('save')).toEqual([{ name: 'data.json', text: '{}' }]));
 });

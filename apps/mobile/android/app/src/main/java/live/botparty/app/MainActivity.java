@@ -46,6 +46,7 @@ public class MainActivity extends BridgeActivity {
 
     private static final String LAST_PAGE = "page";
     private static final long FIRST_PAGE_MS = 20_000;
+    private static final long PAGE_ANSWER_MS = 1_000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean ready;
@@ -167,6 +168,8 @@ public class MainActivity extends BridgeActivity {
 
     void ready() {
         ready = true;
+        // Android writes the time since the start to its log.
+        reportFullyDrawn();
     }
 
     void tap() {
@@ -245,17 +248,29 @@ public class MainActivity extends BridgeActivity {
 
     private class BackButton extends OnBackPressedCallback {
 
+        private final Runnable leave = () -> {
+            waiting = false;
+            WebView page = bridge.getWebView();
+            if (page.canGoBack()) page.goBack();
+            else moveTaskToBack(true);
+        };
+        private boolean waiting;
+
         BackButton() {
             super(true);
         }
 
         @Override
         public void handleOnBackPressed() {
-            WebView page = bridge.getWebView();
-            page.evaluateJavascript("window.botpartyBack?.()", closed -> {
-                if ("true".equals(closed)) return;
-                if (page.canGoBack()) page.goBack();
-                else moveTaskToBack(true);
+            if (waiting) return;
+            waiting = true;
+            // A page that hangs gives no answer.
+            handler.postDelayed(leave, PAGE_ANSWER_MS);
+            bridge.getWebView().evaluateJavascript("window.botpartyBack?.()", closed -> {
+                if (!waiting) return;
+                handler.removeCallbacks(leave);
+                if ("true".equals(closed)) waiting = false;
+                else leave.run();
             });
         }
     }
