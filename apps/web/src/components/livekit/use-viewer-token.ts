@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { usePhoneAppLeft } from '@/lib/phone-app';
 
 export type ViewerCredentials = { id: number; token: string; url: string };
 
@@ -19,7 +20,7 @@ async function loadToken(robotId: string, signedIn: boolean) {
 /** Gets a video token and keeps trying, a little slower each time, until the video plays. */
 export function useViewerToken({
   robotId,
-  enabled,
+  enabled: allowed,
   userId = null,
   roomAccessToken = null,
 }: {
@@ -28,6 +29,8 @@ export function useViewerToken({
   userId?: string | null;
   roomAccessToken?: string | null;
 }) {
+  const left = usePhoneAppLeft();
+  const enabled = allowed && !left;
   const [credentials, setCredentials] = useState<ViewerCredentials | null>(null);
   const [videoMissing, setVideoMissing] = useState(false);
   const [openElsewhere, setOpenElsewhere] = useState(false);

@@ -121,6 +121,11 @@ const nextConfig: NextConfig = {
         source: '/((?!embed/).*)',
         headers: [{ key: 'X-Frame-Options', value: 'DENY' }],
       },
+      {
+        // Apple wants this name without ".json".
+        source: '/.well-known/apple-app-site-association',
+        headers: [{ key: 'Content-Type', value: 'application/json' }],
+      },
     ];
   },
 };
