@@ -169,7 +169,7 @@ the simulator. The run has these files:
 - `android-test-app`: can be installed, only for tests. Every run has another key, so remove the old test
   app first.
 - `iphone-unsigned-app`: has to be signed before it runs on an iPhone.
-- `iphone-screenshots`
+- `screenshots-iPhone-17` and `screenshots-iPhone-SE-3rd-generation`
 
 Signed app for Android: start the workflow by hand (**Run workflow**). It needs these secrets of the
 repository, without them it builds only the test apps:

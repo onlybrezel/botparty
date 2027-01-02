@@ -105,20 +105,17 @@ jobs:
 
   iphone-test:
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 30
+    # The first start of a simulator takes about eight minutes, and two at once slow each other down.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { phone: iPhone 17, type: iPhone-17, appearance: light }
+          - { phone: iPhone SE, type: iPhone-SE-3rd-generation, appearance: dark }
     defaults: *in-ios
     steps:
       - *checkout
-      # Their first start takes minutes. It goes on while the app is built.
-      - name: Start a large and a small iPhone
-        run: |
-          start() {
-            id="$(xcrun simctl create "$1" "com.apple.CoreSimulator.SimDeviceType.$2")"
-            xcrun simctl boot "$id"
-            echo "$3=$id" >> "$GITHUB_ENV"
-          }
-          start 'iPhone 17' iPhone-17 LARGE
-          start 'iPhone SE' iPhone-SE-3rd-generation SMALL
       - *pnpm
       - *node
       - *install
@@ -130,28 +127,22 @@ jobs:
           xcodebuild build-for-testing -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
             > build.log 2>&1 || { grep -E 'error:' build.log; tail -n 40 build.log; exit 1; }
-      - name: Test on both
+      - name: Test
         run: |
           python3 -m http.server 8123 --bind 127.0.0.1 --directory ../../tests > /dev/null 2>&1 &
           mkdir "$TEST_RUNNER_SCREENSHOTS"
-          failed=0
-          test_on() {
-            xcrun simctl bootstatus "$1" > /dev/null
-            xcrun simctl ui "$1" appearance "$2"
-            echo "$2"
-            xcodebuild test-without-building -project App.xcodeproj -scheme App -destination "platform=iOS Simulator,id=$1" \
-              -derivedDataPath build -resultBundlePath "results-$2" > test.log 2>&1 || { failed=1; tail -n 40 test.log; }
-            grep -E "^Test (Case|Suite)|error:" test.log || true
-            xcrun simctl shutdown "$1"
-          }
-          test_on "$LARGE" light
-          test_on "$SMALL" dark
-          exit "$failed"
+          id="$(xcrun simctl create '${{ matrix.phone }}' 'com.apple.CoreSimulator.SimDeviceType.${{ matrix.type }}')"
+          xcrun simctl bootstatus "$id" -b > /dev/null
+          xcrun simctl ui "$id" appearance ${{ matrix.appearance }}
+          xcodebuild test-without-building -project App.xcodeproj -scheme App -destination "platform=iOS Simulator,id=$id" \
+            -derivedDataPath build > test.log 2>&1 && code=0 || code=$?
+          grep -E "^Test (Case|Suite)|error:" test.log || true
+          ((code == 0)) || { tail -n 40 test.log; exit "$code"; }
         env:
           TEST_RUNNER_SCREENSHOTS: ${{ runner.temp }}/screenshots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: iphone-screenshots
+          name: screenshots-${{ matrix.type }}
           path: ${{ runner.temp }}/screenshots
           retention-days: 14

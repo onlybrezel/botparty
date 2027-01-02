@@ -1,3 +1,4 @@
+import Network
 import XCTest
 
 /// Starts the app in the simulator. The pictures go to the folder in SCREENSHOTS.
@@ -45,8 +46,10 @@ final class AppTests: XCTestCase {
         fullscreen.tap()
         XCTAssert(app.buttons["Close"].waitForExistence(timeout: 10))
         wait(for: "the phone to turn") { self.isSideways }
-        app.buttons["Forward"].press(forDuration: 1)
+        app.buttons["Forward"].press(forDuration: 2)
         picture("stage")
+        // The menu for selected text.
+        XCTAssertFalse(app.descendants(matching: .any)["Copy"].exists)
 
         app.buttons["Close"].tap()
         wait(for: "the phone to turn back") { !self.isSideways }
@@ -54,14 +57,36 @@ final class AppTests: XCTestCase {
         picture("room-after-stage")
     }
 
-    func testNoConnection() {
+    func testNoConnection() throws {
         open("http://localhost:8124")
         let retry = app.buttons["Try again"]
         XCTAssert(retry.waitForExistence(timeout: 30))
         picture("offline")
         retry.tap()
-        XCTAssert(retry.waitForExistence(timeout: 30))
-        XCTAssert(retry.isEnabled)
+        wait(for: "the button") { retry.exists && retry.isEnabled }
+
+        // Nobody touches the phone, the website is just there again.
+        let website = try startWebsite(port: 8124)
+        defer { website.cancel() }
+        XCTAssert(app.staticTexts["Back again"].waitForExistence(timeout: 30))
+    }
+
+    /// Answers every address with a page, and the addresses of pictures with a picture.
+    private func startWebsite(port: NWEndpoint.Port) throws -> NWListener {
+        let picture = Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")!
+        let listener = try NWListener(using: .tcp, on: port)
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { request, _, _, _ in
+                let isPicture = String(decoding: request ?? Data(), as: UTF8.self).hasPrefix("GET /brand/")
+                let body = isPicture ? picture : Data("<!doctype html><title>Website</title><p>Back again</p>".utf8)
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: \(isPicture ? "image/gif" : "text/html")\r\n"
+                    + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: .global())
+        return listener
     }
 
     private var isSideways: Bool { app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height }
